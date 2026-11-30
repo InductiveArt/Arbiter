@@ -106,7 +106,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     }
     let mentions = mentions(&tree, source);
     let idents: HashSet<String> = mentions.iter().map(|(name, _)| name.clone()).collect();
-    let (comments, quoted) = trees::prose_parts(&grammar(), PROSE, &tree, source);
+    let (comments, quoted) = trees::prose_parts(PROSE, &tree, source);
     for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
         reading.overreaches.push(Overreach { token, line });
     }
@@ -124,12 +124,12 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
 }
 
 fn definitions(tree: &Tree, source: &str) -> Vec<(String, usize)> {
-    trees::texts(&grammar(), DEFINITIONS, tree, source, "def")
+    trees::texts(DEFINITIONS, tree, source, "def")
         .into_iter()
         .filter(|(name, _)| !name.starts_with('_'))
         .collect()
 }
 
 fn mentions(tree: &Tree, source: &str) -> Vec<(String, usize)> {
-    trees::texts(&grammar(), MENTIONS, tree, source, "mention")
+    trees::texts(MENTIONS, tree, source, "mention")
 }

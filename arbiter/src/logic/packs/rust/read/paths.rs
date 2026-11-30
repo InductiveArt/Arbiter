@@ -2,28 +2,26 @@ use tree_sitter::Node;
 use tree_sitter::Tree;
 
 use crate::logic::core::trees;
-use crate::logic::packs::rust::language::grammar;
 use crate::logic::packs::rust::reading::Alias;
 
 const USES: &str = include_str!("../../../../../packs/rust/uses.scm");
 
 pub fn uses(tree: &Tree, source: &str) -> Vec<(String, String, usize, bool)> {
-    let mut found: Vec<(String, String, usize, bool)> =
-        trees::matches(&grammar(), USES, tree, source)
-            .into_iter()
-            .filter_map(|captures| {
-                let module = captures.iter().find(|capture| {
-                    capture.name == "module" || capture.name == "declared_module"
-                })?;
-                let name = captures.iter().find(|capture| capture.name == "name")?;
-                Some((
-                    from_root(&module.text),
-                    name.text.clone(),
-                    name.line,
-                    module.name == "declared_module",
-                ))
-            })
-            .collect();
+    let mut found: Vec<(String, String, usize, bool)> = trees::matches(USES, tree, source)
+        .into_iter()
+        .filter_map(|captures| {
+            let module = captures
+                .iter()
+                .find(|capture| capture.name == "module" || capture.name == "declared_module")?;
+            let name = captures.iter().find(|capture| capture.name == "name")?;
+            Some((
+                from_root(&module.text),
+                name.text.clone(),
+                name.line,
+                module.name == "declared_module",
+            ))
+        })
+        .collect();
     found.extend(
         macro_paths(tree.root_node(), source)
             .into_iter()
@@ -36,7 +34,7 @@ pub fn uses(tree: &Tree, source: &str) -> Vec<(String, String, usize, bool)> {
 // _ brings its methods without any name to hide.
 pub fn aliases(tree: &Tree, source: &str) -> Vec<Alias> {
     let mut found = Vec::new();
-    for captures in trees::matches(&grammar(), USES, tree, source) {
+    for captures in trees::matches(USES, tree, source) {
         for capture in captures {
             if capture.name != "alias" {
                 continue;

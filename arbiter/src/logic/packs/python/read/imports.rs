@@ -1,17 +1,16 @@
 use tree_sitter::Tree;
 
 use crate::logic::core::trees;
-use crate::logic::packs::python::language::grammar;
 use crate::logic::packs::python::language::BAR;
 
 const USES: &str = include_str!("../../../../../packs/python/uses.scm");
 
 pub fn captured(tree: &Tree, source: &str, wanted: &str) -> Vec<(String, usize)> {
-    trees::texts(&grammar(), USES, tree, source, wanted)
+    trees::texts(USES, tree, source, wanted)
 }
 
 pub fn imports(tree: &Tree, source: &str) -> Vec<(String, String, usize)> {
-    trees::matches(&grammar(), USES, tree, source)
+    trees::matches(USES, tree, source)
         .into_iter()
         .filter_map(|captures| {
             let module = captures.iter().find(|capture| capture.name == "module")?;
@@ -24,7 +23,7 @@ pub fn imports(tree: &Tree, source: &str) -> Vec<(String, String, usize)> {
 // Run-time imports: Some(module) when the call names a literal, None when
 // the value only run time resolves.
 pub fn loaded(tree: &Tree, source: &str) -> Vec<(Option<String>, usize)> {
-    trees::matches(&grammar(), USES, tree, source)
+    trees::matches(USES, tree, source)
         .into_iter()
         .filter_map(|captures| {
             let loader = captures.iter().find(|capture| capture.name == "loader")?;

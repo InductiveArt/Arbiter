@@ -46,14 +46,8 @@ pub fn parse(language: &Language, source: &str) -> Option<Tree> {
 }
 
 // The text and line of every capture bearing one name.
-pub fn texts(
-    language: &Language,
-    query: &str,
-    tree: &Tree,
-    source: &str,
-    wanted: &str,
-) -> Vec<(String, usize)> {
-    matches(language, query, tree, source)
+pub fn texts(query: &str, tree: &Tree, source: &str, wanted: &str) -> Vec<(String, usize)> {
+    matches(query, tree, source)
         .into_iter()
         .flatten()
         .filter(|capture| capture.name == wanted)
@@ -62,15 +56,10 @@ pub fn texts(
 }
 
 // A file's comments with their lines, and everything it quotes as one text.
-pub fn prose_parts(
-    language: &Language,
-    query: &str,
-    tree: &Tree,
-    source: &str,
-) -> (Vec<(String, usize)>, String) {
+pub fn prose_parts(query: &str, tree: &Tree, source: &str) -> (Vec<(String, usize)>, String) {
     let mut comments = Vec::new();
     let mut quoted = String::new();
-    for captures in matches(language, query, tree, source) {
+    for captures in matches(query, tree, source) {
         for capture in captures {
             match capture.name.as_str() {
                 "comment" => comments.push((capture.text, capture.line)),
@@ -85,13 +74,10 @@ pub fn prose_parts(
     (comments, quoted)
 }
 
-pub fn matches(
-    language: &Language,
-    query_source: &str,
-    tree: &Tree,
-    source: &str,
-) -> Vec<Vec<Capture>> {
-    let query = compiled(language, query_source);
+// Every match of the query over the tree, compiled under the grammar that
+// parsed the tree, so a query never reads a tree another grammar built.
+pub fn matches(query_source: &str, tree: &Tree, source: &str) -> Vec<Vec<Capture>> {
+    let query = compiled(&tree.language(), query_source);
     let mut cursor = QueryCursor::new();
     let mut found = Vec::new();
     let mut iterated = cursor.matches(&query, tree.root_node(), source.as_bytes());
@@ -244,7 +230,7 @@ mod tests {
     fn a_kept_query_matches_each_file_it_is_run_over() {
         let found = |source: &str| -> Vec<String> {
             let tree = parse(&rust(), source).expect("the source parses");
-            matches(&rust(), FUNCTIONS, &tree, source)
+            matches(FUNCTIONS, &tree, source)
                 .into_iter()
                 .flatten()
                 .map(|capture| capture.text)

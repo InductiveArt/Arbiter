@@ -47,7 +47,7 @@ pub fn instances(
         let Ok(source) = std::fs::read_to_string(root.join(&file)) else {
             continue;
         };
-        let Some(tree) = trees::parse(&grammar(), &source) else {
+        let Some(tree) = trees::parse(&grammar(&file), &source) else {
             continue;
         };
         let unit = repo.unit_of(&file);

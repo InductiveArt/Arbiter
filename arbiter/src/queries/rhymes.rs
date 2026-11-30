@@ -95,7 +95,7 @@ pub fn rhymes(found: &Graph) -> Vec<Group> {
         let Ok(source) = fs::read_to_string(found.root.join(file)) else {
             continue;
         };
-        for shape in found.packs[index].shapes(&source) {
+        for shape in found.packs[index].shapes(file, &source) {
             by_bones.entry(shape.bones).or_default().push((
                 Place {
                     file: file.clone(),

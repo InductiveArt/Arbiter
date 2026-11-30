@@ -128,8 +128,8 @@ impl<R: Reader> Language for Packed<R> {
         self.reader.references(root, repo)
     }
 
-    fn shapes(&self, source: &str) -> Vec<Shape> {
-        self.reader.shapes(source)
+    fn shapes(&self, file: &Path, source: &str) -> Vec<Shape> {
+        self.reader.shapes(file, source)
     }
 
     fn roots(&self, root: &Path, repo: &Repo) -> Vec<PathBuf> {

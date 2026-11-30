@@ -22,14 +22,14 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
         file: file.to_path_buf(),
         ..Reading::default()
     };
-    for (name, line) in trees::texts(&grammar(), USES, &tree, source, "typeref") {
+    for (name, line) in trees::texts(USES, &tree, source, "typeref") {
         reading.typerefs.push(TypeRef { name, line });
     }
-    for (path, _) in trees::texts(&grammar(), USES, &tree, source, "import") {
+    for (path, _) in trees::texts(USES, &tree, source, "import") {
         reading.imports.push(path.trim_matches('"').to_string());
     }
     // A buf:lint:ignore comment quiets the rules it names, or all of them.
-    for captures in trees::matches(&grammar(), SUPPRESSIONS, &tree, source) {
+    for captures in trees::matches(SUPPRESSIONS, &tree, source) {
         for capture in captures {
             let told = capture.text.trim_start_matches('/').trim().to_string();
             let Some(rest) = told.strip_prefix("buf:lint:ignore") else {
@@ -61,9 +61,9 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
 }
 
 fn definitions(tree: &Tree, source: &str) -> Vec<(String, usize)> {
-    trees::texts(&grammar(), DEFINITIONS, tree, source, "def")
+    trees::texts(DEFINITIONS, tree, source, "def")
 }
 
 fn mentions(tree: &Tree, source: &str) -> Vec<(String, usize)> {
-    trees::texts(&grammar(), MENTIONS, tree, source, "mention")
+    trees::texts(MENTIONS, tree, source, "mention")
 }

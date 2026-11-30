@@ -34,7 +34,7 @@ const PROSE: &str = include_str!("../../../../packs/typescript/prose.scm");
 // One file read whole: its reading, and the definitions it offers when it is
 // a surface. A file the grammar cannot parse leaves nothing.
 pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<Definition>)> {
-    let tree = trees::parse(&grammar(), source)?;
+    let tree = trees::parse(&grammar(file), source)?;
     let mut reading = Reading {
         file: file.to_path_buf(),
         ..Reading::default()
@@ -54,7 +54,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     if !surface {
         return Some((reading, Vec::new()));
     }
-    for captures in trees::matches(&grammar(), REEXPORTS, &tree, source) {
+    for captures in trees::matches(REEXPORTS, &tree, source) {
         for capture in captures {
             reading.reexports.push(Reexport {
                 star: capture.name == "star",
@@ -78,7 +78,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     }
     let mentions = mentions(&tree, source);
     let idents: HashSet<String> = mentions.iter().map(|(name, _)| name.clone()).collect();
-    let (comments, quoted) = trees::prose_parts(&grammar(), PROSE, &tree, source);
+    let (comments, quoted) = trees::prose_parts(PROSE, &tree, source);
     for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
         reading.overreaches.push(Overreach { token, line });
     }
@@ -96,9 +96,46 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
 }
 
 pub fn definitions(tree: &Tree, source: &str) -> Vec<(String, usize)> {
-    trees::texts(&grammar(), DEFINITIONS, tree, source, "def")
+    trees::texts(DEFINITIONS, tree, source, "def")
 }
 
 fn mentions(tree: &Tree, source: &str) -> Vec<(String, usize)> {
-    trees::texts(&grammar(), MENTIONS, tree, source, "mention")
+    trees::texts(MENTIONS, tree, source, "mention")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::read;
+
+    // A story as Storybook reads one: each named export renders JSX, and
+    // the words inside an element are text, never a use of a name.
+    const STORY: &str = "\
+export const Colour = { render: () => <Pairs /> };
+export const Skip = {
+  render: () => <a href=\"#content\">Skip to content</a>,
+};
+";
+
+    #[test]
+    fn a_file_that_may_hold_jsx_is_read_by_the_grammar_that_reads_jsx() {
+        let (_, offered) = read(Path::new("Forms.stories.tsx"), STORY, true).expect("it parses");
+        let read: Vec<(&str, bool)> = offered
+            .iter()
+            .map(|definition| (definition.name.as_str(), definition.self_used))
+            .collect();
+        assert_eq!(read, [("Colour", false), ("Skip", false)]);
+    }
+
+    #[test]
+    fn a_file_that_never_holds_jsx_may_cast_with_angle_brackets() {
+        let source = "export const width = <number>measured();\n";
+        let (_, offered) = read(Path::new("size.ts"), source, true).expect("it parses");
+        let names: Vec<&str> = offered
+            .iter()
+            .map(|definition| definition.name.as_str())
+            .collect();
+        assert_eq!(names, ["width"]);
+    }
 }

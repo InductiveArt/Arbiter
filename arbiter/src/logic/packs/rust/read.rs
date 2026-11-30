@@ -91,7 +91,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     if !surface {
         return Some((reading, Vec::new()));
     }
-    for captures in trees::matches(&grammar(), REEXPORTS, &tree, source) {
+    for captures in trees::matches(REEXPORTS, &tree, source) {
         for capture in captures {
             reading.reexports.push(Reexport {
                 argument: capture.text,
@@ -106,7 +106,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
         .collect();
     let mentions = mentions(&tree, source);
     let idents: HashSet<String> = mentions.iter().map(|(name, _)| name.clone()).collect();
-    let (comments, quoted) = trees::prose_parts(&grammar(), PROSE, &tree, source);
+    let (comments, quoted) = trees::prose_parts(PROSE, &tree, source);
     for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
         reading.overreaches.push(Overreach { token, line });
     }
@@ -124,9 +124,9 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
 }
 
 fn definitions(tree: &Tree, source: &str) -> Vec<(String, usize)> {
-    trees::texts(&grammar(), DEFINITIONS, tree, source, "def")
+    trees::texts(DEFINITIONS, tree, source, "def")
 }
 
 fn mentions(tree: &Tree, source: &str) -> Vec<(String, usize)> {
-    trees::texts(&grammar(), MENTIONS, tree, source, "mention")
+    trees::texts(MENTIONS, tree, source, "mention")
 }

@@ -57,7 +57,7 @@ impl Language for Rust {
         mend::mend(root, repo)
     }
 
-    fn shapes(&self, source: &str) -> Vec<trees::Shape> {
+    fn shapes(&self, _file: &Path, source: &str) -> Vec<trees::Shape> {
         trees::shapes(&language::grammar(), source)
     }
 

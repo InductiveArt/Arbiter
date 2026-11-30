@@ -1,14 +1,13 @@
 use tree_sitter::Tree;
 
 use crate::logic::core::trees;
-use crate::logic::packs::typescript::language::grammar;
 use crate::logic::packs::typescript::reading::Alias;
 use crate::logic::packs::typescript::reading::Computed;
 
 const USES: &str = include_str!("../../../../../packs/typescript/uses.scm");
 
 pub fn imports(tree: &Tree, source: &str) -> Vec<(String, String, usize, bool)> {
-    trees::matches(&grammar(), USES, tree, source)
+    trees::matches(USES, tree, source)
         .into_iter()
         .filter_map(|captures| {
             // A dynamic literal import and a namespace import take names only
@@ -50,7 +49,7 @@ pub fn module(specifier: &str) -> &str {
 // Each name an import binds under another name.
 pub fn aliases(tree: &Tree, source: &str) -> Vec<Alias> {
     let mut found = Vec::new();
-    for captures in trees::matches(&grammar(), USES, tree, source) {
+    for captures in trees::matches(USES, tree, source) {
         for capture in captures {
             if capture.name == "aliased" {
                 let alias = capture
@@ -73,7 +72,7 @@ pub fn aliases(tree: &Tree, source: &str) -> Vec<Alias> {
 // Each import of a module through a value only run time resolves.
 pub fn computed(tree: &Tree, source: &str) -> Vec<Computed> {
     let mut found = Vec::new();
-    for captures in trees::matches(&grammar(), USES, tree, source) {
+    for captures in trees::matches(USES, tree, source) {
         for capture in captures {
             if capture.name == "computed" {
                 found.push(Computed { line: capture.line });

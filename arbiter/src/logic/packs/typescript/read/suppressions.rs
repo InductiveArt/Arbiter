@@ -4,7 +4,6 @@ use tree_sitter::Tree;
 
 use crate::logic::core::suppression::Suppression;
 use crate::logic::core::trees;
-use crate::logic::packs::typescript::language::grammar;
 
 const SUPPRESSIONS: &str = include_str!("../../../../../packs/typescript/suppressions.scm");
 
@@ -12,7 +11,7 @@ const SUPPRESSIONS: &str = include_str!("../../../../../packs/typescript/suppres
 // compiler, and a test skipped, focused or postponed.
 pub fn suppressions(file: &Path, tree: &Tree, source: &str) -> Vec<Suppression> {
     let mut found = Vec::new();
-    for captures in trees::matches(&grammar(), SUPPRESSIONS, tree, source) {
+    for captures in trees::matches(SUPPRESSIONS, tree, source) {
         for capture in captures {
             if let Some(blanket) = suppression_of(&capture.text) {
                 found.push(Suppression {

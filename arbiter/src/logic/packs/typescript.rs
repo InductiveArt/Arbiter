@@ -60,8 +60,8 @@ impl Language for TypeScript {
         Some(laws::dials(home, folder))
     }
 
-    fn shapes(&self, source: &str) -> Vec<trees::Shape> {
-        trees::shapes(&language::grammar(), source)
+    fn shapes(&self, file: &Path, source: &str) -> Vec<trees::Shape> {
+        trees::shapes(&language::grammar(file), source)
     }
 
     fn roots(&self, _root: &Path, _repo: &Repo) -> Vec<PathBuf> {

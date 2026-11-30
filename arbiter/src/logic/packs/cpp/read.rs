@@ -21,7 +21,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
         includes: Vec::new(),
         calls: Vec::new(),
     };
-    for captures in trees::matches(&grammar(), USES, &tree, source) {
+    for captures in trees::matches(USES, &tree, source) {
         for capture in captures {
             match capture.name.as_str() {
                 "include" => reading
@@ -50,5 +50,5 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
 }
 
 fn definitions(tree: &Tree, source: &str) -> Vec<(String, usize)> {
-    trees::texts(&grammar(), DEFINITIONS, tree, source, "def")
+    trees::texts(DEFINITIONS, tree, source, "def")
 }

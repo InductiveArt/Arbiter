@@ -55,7 +55,7 @@ impl Language for Python {
         Some((laws::dials(home, folder), Vec::new()))
     }
 
-    fn shapes(&self, source: &str) -> Vec<trees::Shape> {
+    fn shapes(&self, _file: &Path, source: &str) -> Vec<trees::Shape> {
         trees::shapes(&language::grammar(), source)
     }
 

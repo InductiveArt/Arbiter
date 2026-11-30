@@ -31,7 +31,7 @@ pub fn mend(root: &Path, repo: &Repo) -> Vec<String> {
         let Ok(source) = std::fs::read_to_string(&path) else {
             continue;
         };
-        let Some(tree) = trees::parse(&grammar(), &source) else {
+        let Some(tree) = trees::parse(&grammar(file), &source) else {
             continue;
         };
         let shapes = import_shapes(&tree, &source);

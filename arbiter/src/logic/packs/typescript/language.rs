@@ -1,3 +1,6 @@
+use std::ffi::OsStr;
+use std::path::Path;
+
 use tree_sitter::Language;
 
 use crate::logic::core::stance::Stance::Held;
@@ -53,8 +56,18 @@ pub const CONFIGS: &[(&str, &str)] = &[(
 // The compiler options the bar demands.
 pub const BAR: &str = include_str!("../../../../packs/typescript/bar.toml");
 
-pub fn grammar() -> Language {
-    tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()
+// The grammar a file is parsed by, as the compiler reads it: a `.ts`, `.mts`
+// or `.cts` file never holds JSX and may cast with `<T>`, and any other file
+// may hold JSX.
+pub fn grammar(file: &Path) -> Language {
+    let jsx_free = file
+        .extension()
+        .is_some_and(|extension| ["ts", "mts", "cts"].map(OsStr::new).contains(&extension));
+    if jsx_free {
+        tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()
+    } else {
+        tree_sitter_typescript::LANGUAGE_TSX.into()
+    }
 }
 
 pub fn handles(name: &str) -> bool {
