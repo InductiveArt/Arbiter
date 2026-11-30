@@ -6,10 +6,13 @@
       "**/src/**/*.tsx",
       "!**/dist",
       "!**/node_modules",
+      // Kept out of the scan itself: arbiter hands this file from there, and a
+      // unit at the repository's root would meet it again as a nested config.
+      "!!**/.arbiter",
       // Generated code answers for its contract; the proto file is what is judged.
       "!**/*_pb.ts",
       "!**/*.pb.ts",
-      "!**/gen/**"
+      "!**/gen"
     ]
   },
   "formatter": {
