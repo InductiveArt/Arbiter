@@ -64,8 +64,8 @@ impl Language for TypeScript {
         trees::shapes(&language::grammar(file), source)
     }
 
-    fn roots(&self, _root: &Path, _repo: &Repo) -> Vec<PathBuf> {
-        Vec::new()
+    fn roots(&self, _root: &Path, repo: &Repo) -> Vec<PathBuf> {
+        language::roots(repo)
     }
 
     fn outputs(&self) -> &'static [&'static str] {

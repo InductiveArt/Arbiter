@@ -1,8 +1,10 @@
 use std::ffi::OsStr;
 use std::path::Path;
+use std::path::PathBuf;
 
 use tree_sitter::Language;
 
+use crate::logic::core::repository::Repo;
 use crate::logic::core::stance::Stance::Held;
 use crate::logic::core::stance::Stance::Never;
 use crate::logic::core::stance::Stance::Open;
@@ -72,6 +74,20 @@ pub fn grammar(file: &Path) -> Language {
 
 pub fn handles(name: &str) -> bool {
     !name.ends_with(".d.ts") && (name.ends_with(".ts") || name.ends_with(".tsx"))
+}
+
+// Storybook's convention: each named export of a stories file is a story the
+// runner loads by its own glob, and no import ever names one.
+pub fn roots(repo: &Repo) -> Vec<PathBuf> {
+    repo.files
+        .iter()
+        .filter(|file| {
+            file.file_name()
+                .and_then(OsStr::to_str)
+                .is_some_and(|name| handles(name) && name.contains(".stories."))
+        })
+        .cloned()
+        .collect()
 }
 
 // What protobuf's generators write for TypeScript, by file name.
