@@ -14,6 +14,8 @@ use crate::domain::diagnostic::Diagnostic;
 use crate::domain::ecosystem::Reader;
 use crate::domain::finding::Finding;
 use crate::domain::folder::Folder;
+use crate::domain::github_annotations::read_github_annotations;
+use crate::domain::github_annotations::rendered_annotations;
 use crate::domain::planned_checks::PlannedChecks;
 use crate::domain::read_checks::CheckVerdict;
 use crate::domain::read_checks::ReadChecks;
@@ -35,7 +37,8 @@ pub fn read_checks_task() -> Task {
     .line(
         "what each check's programs left, read as the check's reading says: whether the check \
          passed, all it told when it did not, and its findings, their files placed from the \
-         root printed for them; a check with no reading passes when its program exits with 0, \
+         root printed for them or else from the unit; a check with no reading passes when its \
+         program exits with 0, \
          and generated code staged is held to the unit's own by the unit's language; every \
          check is read even after one could not be",
     )
@@ -110,6 +113,26 @@ fn read_check(
             let printed = format!("{}{}", rendered(&exit.stdout), exit.stderr);
             Ok((exited(exit, printed), found))
         }
+        Some(CheckReading::Findings {
+            reader: Reader::GithubAnnotations,
+            root: None,
+        }) => {
+            let diagnostics = read_github_annotations(&exit.stdout);
+            let found = placed(
+                &check.check,
+                diagnostics,
+                &check.subprocess.folder,
+                &folder.path,
+            )?;
+            let printed = format!("{}{}", rendered_annotations(&exit.stdout), exit.stderr);
+            Ok((exited(exit, printed), found))
+        }
+        Some(CheckReading::Findings {
+            reader: Reader::GithubAnnotations,
+            root: Some(_),
+        }) => Err(TaskFailure::from(
+            "github annotations name their files whole or from the unit, so no root is read",
+        )),
         Some(CheckReading::GeneratedCode) => Ok((generated(check, exit)?, Vec::new())),
     }
 }
@@ -233,6 +256,7 @@ mod tests {
     use crate::domain::diagnostic::Diagnostic;
     use crate::domain::ecosystem::Reader;
     use crate::domain::file::File;
+    use crate::domain::finding::Finding;
     use crate::domain::folder::Folder;
     use crate::domain::read_checks::CheckVerdict;
     use crate::domain::subprocess::Subprocess;
@@ -510,6 +534,55 @@ mod tests {
         assert_eq!(
             read.verdicts,
             [verdict(false, "error: told\nerror: could not compile\n")]
+        );
+        let _ = fs::remove_dir_all(&listed);
+    }
+
+    #[test]
+    fn a_check_read_as_github_annotations_names_each_warning_from_the_listed_folder() {
+        let listed = listed("annotations");
+        fs::create_dir_all(listed.join("a")).expect("the unit is made");
+        let mut check = lint("a", &listed);
+        check.reading = Some(CheckReading::Findings {
+            reader: Reader::GithubAnnotations,
+            root: None,
+        });
+        let printed = format!(
+            "::warning title=lint/style/useConst,file={},line=5::Use const.\n",
+            listed.join("a/src/shell.ts").display()
+        );
+        let failing = SubprocessExit {
+            stderr: "Some warnings were emitted.\n".to_string(),
+            ..exit(1, &printed)
+        };
+        let read = read_checks(
+            &mut context(),
+            &Folder {
+                path: listed.clone(),
+            },
+            &[check],
+            &[failing],
+        )
+        .expect("the check is read");
+        assert_eq!(
+            read.findings,
+            [Finding {
+                check: "lint_rust".to_string(),
+                rule: Some("lint/style/useConst".to_string()),
+                file: PathBuf::from("a/src/shell.ts"),
+                line: Some(5),
+                reason: "Use const.".to_string(),
+            }]
+        );
+        assert_eq!(
+            read.verdicts,
+            [verdict(
+                false,
+                &format!(
+                    "{}:5: warning: lint/style/useConst: Use const.\nSome warnings were emitted.\n",
+                    listed.join("a/src/shell.ts").display()
+                )
+            )]
         );
         let _ = fs::remove_dir_all(&listed);
     }

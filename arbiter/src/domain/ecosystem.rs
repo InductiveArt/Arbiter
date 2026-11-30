@@ -58,6 +58,9 @@ pub enum Reader {
     // The JSON lines cargo prints with `--message-format=json`, and the root
     // as `cargo locate-project --message-format json` prints it.
     CargoJson,
+    // The workflow commands GitHub reads annotations from, one a line, each
+    // file whole or from the folder the tool ran in, so no root is read.
+    GithubAnnotations,
 }
 
 // A file the tools of an ecosystem read their settings from.

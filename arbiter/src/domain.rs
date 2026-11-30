@@ -7,6 +7,7 @@ pub mod file;
 pub mod finding;
 pub mod folder;
 pub mod found_units;
+pub mod github_annotations;
 pub mod law;
 pub mod marker;
 pub mod planned_checks;

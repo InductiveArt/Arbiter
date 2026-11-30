@@ -170,9 +170,9 @@ mod tests {
     }
 
     #[test]
-    fn only_the_rust_lint_has_its_findings_read_and_from_the_json_cargo_prints() {
+    fn each_lint_has_its_findings_read_in_the_format_its_tool_prints() {
         let loaded = load_ecosystems().expect("the records are read");
-        let read: Vec<(&str, Reader, String, Option<String>)> = loaded
+        let read: Vec<(&str, Reader, Option<String>)> = loaded
             .iter()
             .flat_map(|ecosystem| ecosystem.tools.iter())
             .filter_map(|tool| {
@@ -180,7 +180,6 @@ mod tests {
                     (
                         tool.name.as_str(),
                         readable.reader,
-                        readable.run.join(" "),
                         readable.root.as_ref().map(|root| root.join(" ")),
                     )
                 })
@@ -188,15 +187,43 @@ mod tests {
             .collect();
         assert_eq!(
             read,
-            [(
-                "lint_rust",
-                Reader::CargoJson,
-                "cargo clippy --all-targets --quiet --message-format=json -- -D warnings \
-                 -D clippy::wildcard_imports"
-                    .to_string(),
-                Some("cargo locate-project --workspace --message-format json".to_string())
-            )]
+            [
+                ("lint_python", Reader::GithubAnnotations, None),
+                (
+                    "lint_rust",
+                    Reader::CargoJson,
+                    Some("cargo locate-project --workspace --message-format json".to_string())
+                ),
+                ("lint_typescript", Reader::GithubAnnotations, None),
+            ]
         );
+    }
+
+    #[test]
+    fn a_run_read_into_findings_is_the_tool_s_own_run_and_one_word_naming_the_format() {
+        let loaded = load_ecosystems().expect("the records are read");
+        for tool in loaded.iter().flat_map(|ecosystem| ecosystem.tools.iter()) {
+            let Some(readable) = &tool.findings else {
+                continue;
+            };
+            let added: Vec<&String> = readable
+                .run
+                .iter()
+                .filter(|word| !tool.run.contains(word))
+                .collect();
+            let kept: Vec<&String> = readable
+                .run
+                .iter()
+                .filter(|word| tool.run.contains(word))
+                .collect();
+            assert_eq!(added.len(), 1, "{} adds one word: {added:?}", tool.name);
+            assert_eq!(
+                kept,
+                tool.run.iter().collect::<Vec<_>>(),
+                "{} runs as its own run does",
+                tool.name
+            );
+        }
     }
 
     #[test]

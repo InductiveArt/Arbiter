@@ -432,7 +432,8 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          read_checks\n  \
          what each check's programs left, read as the check's reading says: whether the check \
          passed, all it told when it did not, and its findings, their files placed from the \
-         root printed for them; a check with no reading passes when its program exits with 0, \
+         root printed for them or else from the unit; a check with no reading passes when its \
+         program exits with 0, \
          and generated code staged is held to the unit's own by the unit's language; every \
          check is read even after one could not be\n  \
          reads   Folder, PlannedChecks, Vec<SubprocessExit>\n  \
