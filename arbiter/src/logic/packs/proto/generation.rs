@@ -15,6 +15,7 @@ use crate::logic::packs::proto::buf::buf;
 use crate::logic::packs::proto::contracts::cone;
 use crate::logic::packs::proto::files::files_under;
 use crate::logic::packs::proto::files::under_unread;
+use crate::logic::packs::proto::language::MANIFEST;
 
 const CHECK: &str = "stale-generated";
 
@@ -29,14 +30,15 @@ const GENERATED: [&str; 5] = ["_pb2.py", "_pb2.pyi", "_pb2_grpc.py", "_pb.ts", "
 // folder, read as generated code, and buf generating in place as its repair.
 // Generation reaches plugins over the network, so its cone is only what it
 // reads, the contracts and the generation config: the same ones are never
-// generated twice, whatever else the unit holds.
+// generated twice, whatever else the unit holds. buf reads the contracts of
+// the workspace around the unit, any of which a generated one may import.
 pub fn check(root: &Path, folder: &Path) -> Option<DriftCheck> {
     let generation = folder.join(GENERATION);
     if !generation.is_file() {
         return None;
     }
     let name = named(CHECK, root, folder);
-    let cone = cone(folder, &generation);
+    let cone = cone(&workspace(root, folder), &generation);
     Some(DriftCheck {
         check: CHECK,
         subprocess: buf(&["generate", "--output", STAGED]).subprocess(
@@ -47,6 +49,18 @@ pub fn check(root: &Path, folder: &Path) -> Option<DriftCheck> {
         reading: Some(CheckReading::GeneratedCode),
         repair: Some(buf(&["generate"]).subprocess(name, folder, None)),
     })
+}
+
+// The folder buf takes as the workspace of a generation started in the
+// unit: the nearest one at or above it, within the listed folder, holding a
+// buf.yaml, or the unit itself when none does.
+fn workspace(root: &Path, folder: &Path) -> PathBuf {
+    folder
+        .ancestors()
+        .take_while(|above| above.starts_with(root))
+        .find(|above| above.join(MANIFEST).is_file())
+        .unwrap_or(folder)
+        .to_path_buf()
 }
 
 // How the unit's own generated code differs from what its contracts
@@ -181,6 +195,58 @@ mod tests {
         assert!(
             check(&root, &root.join("plain")).is_none(),
             "a unit with no generation config generates nothing"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_generation_inside_a_workspace_reads_every_contract_of_the_workspace() {
+        let root = folder("workspace");
+        planted(
+            &root,
+            "buf.yaml",
+            "version: v2\nmodules:\n  - path: core/proto\n  - path: shop/proto\n",
+        );
+        planted(
+            &root,
+            "core/proto/core/v1/money.proto",
+            "syntax = \"proto3\";\n",
+        );
+        planted(&root, "shop/buf.gen.yaml", "version: v2\n");
+        planted(
+            &root,
+            "shop/proto/shop/v1/order.proto",
+            "syntax = \"proto3\";\n",
+        );
+        let unit = root.join("shop");
+        let cone_now = || {
+            check(&root, &unit)
+                .expect("the unit generates")
+                .subprocess
+                .cone
+        };
+
+        let before = cone_now();
+        planted(
+            &root,
+            "core/proto/core/v1/money.proto",
+            "syntax = \"proto3\";\nmessage Money {}\n",
+        );
+        assert_ne!(
+            cone_now(),
+            before,
+            "a contract the generation may import from another module chills it"
+        );
+        let after_contract = cone_now();
+        planted(
+            &root,
+            "buf.yaml",
+            "version: v2\nmodules:\n  - path: shop/proto\n",
+        );
+        assert_ne!(
+            cone_now(),
+            after_contract,
+            "the workspace's config is read too"
         );
         let _ = fs::remove_dir_all(&root);
     }
