@@ -520,7 +520,7 @@ fn the_languages_view_tells_each_language_s_marker_rule_checks_needs_locks_and_o
             vec![
                 "proto",
                 "buf.yaml",
-                "has modules",
+                "never",
                 "format_proto, lint_proto",
                 "npx",
                 "none",

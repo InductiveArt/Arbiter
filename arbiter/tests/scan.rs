@@ -401,8 +401,8 @@ fn a_contracts_import_outside_its_module_needs_a_declared_dependency() {
 }
 
 #[test]
-fn a_buf_workspace_bounds_its_modules_without_being_checked() {
-    assert!(lists_members(
+fn a_buf_workspace_is_the_unit_its_modules_are_checked_in() {
+    assert!(!lists_members(
         "buf.yaml",
         "version: v2\nmodules:\n  - path: billing\n"
     ));

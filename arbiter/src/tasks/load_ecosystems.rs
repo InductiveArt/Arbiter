@@ -67,7 +67,7 @@ mod tests {
         assert_eq!(
             told,
             [
-                ("proto", "buf.yaml", "has modules; lacks ".to_string()),
+                ("proto", "buf.yaml", "never".to_string()),
                 (
                     "python",
                     "pyproject.toml",

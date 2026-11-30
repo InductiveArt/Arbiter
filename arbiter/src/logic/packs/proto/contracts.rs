@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
+use crate::domain::unit::shown;
 use crate::logic::core::digest::Digest;
 use crate::logic::core::drift::named;
 use crate::logic::core::drift::DriftCheck;
@@ -29,10 +30,9 @@ pub fn check(root: &Path, folder: &Path, notes: &mut Vec<String>) -> Option<Drif
     }
     let image = image_path(root, folder);
     if !image.is_file() {
-        let shown = folder.strip_prefix(root).unwrap_or(folder);
         notes.push(format!(
             "{} has no contracts reference; arbiter ledger sign records today's",
-            shown.to_string_lossy()
+            shown(folder.strip_prefix(root).unwrap_or(folder))
         ));
         return None;
     }
@@ -64,7 +64,7 @@ pub fn references(root: &Path, repo: &Repo) -> Vec<Reference> {
         }
         let folder = root.join(unit);
         let image = image_path(root, &folder);
-        let what = format!("contracts of {}", unit.to_string_lossy());
+        let what = format!("contracts of {}", shown(unit));
         references.push(Reference {
             file: image.strip_prefix(root).unwrap_or(&image).to_path_buf(),
             subprocess: buf(&["build", "-o", &image.to_string_lossy()]).subprocess(

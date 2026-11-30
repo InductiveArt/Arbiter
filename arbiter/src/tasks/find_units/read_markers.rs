@@ -351,20 +351,20 @@ mod tests {
         let (root, listed) = written(
             "yaml",
             &[
-                ("a/buf.yaml", "version: v2\nmodules:\n  - path: proto\n"),
+                ("a/unit.yaml", "version: 1\nmembers:\n  - path: inner\n"),
                 (
-                    "b/buf.yaml",
-                    "version: v2\n# modules: none\nlint:\n  use:\n    - modules\n",
+                    "b/unit.yaml",
+                    "version: 1\n# members: none\nchecks:\n  use:\n    - members\n",
                 ),
             ],
         );
-        let ruled = vec![ecosystem("proto", "buf.yaml", Some((&["modules"], &[])))];
+        let ruled = vec![ecosystem("yamled", "unit.yaml", Some((&["members"], &[])))];
         let markers = performed(&mut context(), &root, &listed, &ruled).expect("both read");
         assert_eq!(
             markers,
             [
-                marker("a/buf.yaml", "proto", true),
-                marker("b/buf.yaml", "proto", false),
+                marker("a/unit.yaml", "yamled", true),
+                marker("b/unit.yaml", "yamled", false),
             ],
             "a key at no indent counts; a comment or a nested key does not"
         );
