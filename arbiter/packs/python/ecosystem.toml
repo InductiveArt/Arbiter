@@ -19,10 +19,13 @@ tool = "lint_python"
 run = ["uvx", "ruff@0.17.1", "check", "--config", "{pack}/ruff.toml", "."]
 fix = ["uvx", "ruff@0.17.1", "check", "--fix", "--config", "{pack}/ruff.toml", "."]
 
+# uv itself is pinned for the runs layered on a unit's environment: an
+# older uv writes the layer into one environment it caches for every
+# project, so two projects checked at once read each other's packages.
 [[check]]
 tool = "check_python_types"
-run = ["uv", "run", "--no-sync", "--with", "basedpyright==1.40.2", "basedpyright"]
+run = ["uvx", "uv@0.11.5", "run", "--no-sync", "--with", "basedpyright==1.40.2", "basedpyright"]
 
 [[check]]
 tool = "test_python"
-run = ["uv", "run", "--no-sync", "--with", "pytest==9.1.1", "pytest", "-q"]
+run = ["uvx", "uv@0.11.5", "run", "--no-sync", "--with", "pytest==9.1.1", "pytest", "-q"]
