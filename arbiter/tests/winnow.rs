@@ -190,6 +190,8 @@ fn integrity_names_the_cycle_and_each_reexport() {
              and declared only under devDependencies",
             "web/src/sneak.ts goes into @demo/ui past its routes; \
              a unit is entered through the routes its manifest declares",
+            "web/src/styled.ts reaches ui/src/parts/button.ts inside ui; \
+             a unit is entered through the routes its manifest declares",
         ]
     );
 }

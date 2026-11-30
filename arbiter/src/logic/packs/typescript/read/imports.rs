@@ -35,7 +35,16 @@ pub fn imports(tree: &Tree, source: &str) -> Vec<(String, String, usize, bool)> 
             let name = captures.iter().find(|capture| capture.name == "name")?;
             Some((from.text.clone(), name.text.clone(), name.line, typed))
         })
+        .map(|(from, name, line, typed)| (module(&from).to_string(), name, line, typed))
         .collect()
+}
+
+// The module a specifier names, less the query a bundler reads after a `?`:
+// `./tokens.css?raw` is the file `./tokens.css`, loaded as text.
+pub fn module(specifier: &str) -> &str {
+    specifier
+        .split_once('?')
+        .map_or(specifier, |(module, _)| module)
 }
 
 // Each name an import binds under another name.

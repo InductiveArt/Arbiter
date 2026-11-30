@@ -16,6 +16,7 @@ use crate::logic::packs::typescript::language::grammar;
 use crate::logic::packs::typescript::read::doors::doors;
 use crate::logic::packs::typescript::read::imports::aliases;
 use crate::logic::packs::typescript::read::imports::computed;
+use crate::logic::packs::typescript::read::imports::module;
 use crate::logic::packs::typescript::read::suppressions::suppressions;
 use crate::logic::packs::typescript::read::tautologies::tautologies;
 use crate::logic::packs::typescript::reading::CrowdedImport;
@@ -57,7 +58,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
         for capture in captures {
             reading.reexports.push(Reexport {
                 star: capture.name == "star",
-                from: capture.text,
+                from: module(&capture.text).to_string(),
                 line: capture.line,
             });
         }
