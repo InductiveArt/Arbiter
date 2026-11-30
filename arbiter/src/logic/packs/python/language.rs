@@ -65,3 +65,38 @@ pub fn handles(name: &str) -> bool {
 pub fn generated(name: &str) -> bool {
     name.ends_with("_pb2.py") || name.ends_with("_pb2_grpc.py") || name.ends_with("_pb2.pyi")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::ADAPTER;
+    use crate::domain::ecosystem::Ecosystem;
+
+    #[test]
+    fn every_run_layered_on_a_unit_s_environment_is_started_by_one_pinned_uv() {
+        let record: Ecosystem = toml::from_str(ADAPTER).expect("the record reads");
+        let mut pins = Vec::new();
+        for tool in &record.tools {
+            let findings = tool.findings.as_ref().map(|readable| &readable.run);
+            for words in [Some(&tool.run), tool.fix.as_ref(), findings]
+                .into_iter()
+                .flatten()
+            {
+                assert_ne!(
+                    words.first().map(String::as_str),
+                    Some("uv"),
+                    "{} runs the machine's own uv",
+                    tool.name
+                );
+                if words.first().map(String::as_str) == Some("uvx")
+                    && words.get(1).is_some_and(|word| word.starts_with("uv@"))
+                {
+                    pins.push(words[1].as_str());
+                }
+            }
+        }
+        assert!(!pins.is_empty(), "the record starts uv for some check");
+        pins.sort_unstable();
+        pins.dedup();
+        assert_eq!(pins.len(), 1, "one uv starts every layered run: {pins:?}");
+    }
+}
