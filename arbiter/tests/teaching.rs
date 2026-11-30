@@ -92,7 +92,7 @@ fn a_gated_law_drills_but_is_not_findable() {
 #[test]
 fn a_stamp_names_the_arbiter_that_wrote_the_file() {
     let page = stamped("SKILL.md", "---\nname: x\n---\nthe law\n");
-    let hook = stamped("arbiter-stop.sh", "#!/bin/bash\nexit 0\n");
+    let hook = stamped("arbiter-session.sh", "#!/bin/bash\nexit 0\n");
     assert!(page
         .trim_end()
         .ends_with(&format!("<!-- arbiter {VERSION} -->")));

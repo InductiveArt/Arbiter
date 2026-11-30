@@ -68,9 +68,11 @@ pinned sysroot is the cell's job, not this repository's.
 
 ## For agents
 
-`adopt` installs the rules file, the arbiter-quality skill and a stop hook:
-the entry protocol, each finding's expected fix, and what only the user
-decides. The skill is the agent layer's and refreshes with the binary, never
+`adopt` installs the rules file, the arbiter-quality skill and a session
+hook: the entry protocol, each finding's expected fix, and what only the
+user decides. The hook records the findings standing when a session starts
+and blocks its stop on any new one, so a session leaves nothing it caused
+and is never held by what stood before it. The skill is the agent layer's and refreshes with the binary, never
 backwards: each adopted file's last line names the arbiter that wrote it,
 and a stale binary is told to update instead of writing. A test holds the
 skill to each command's own line, so the taught word cannot drift.
