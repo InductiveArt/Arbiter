@@ -3,6 +3,7 @@ use std::path::Path;
 use crate::domain::ecosystem::Config;
 use crate::domain::ecosystem::Ecosystem;
 use crate::domain::subprocess::Subprocess;
+use crate::domain::subprocess::PACK;
 
 // How a tool is started from the words its record writes: the program, the
 // arguments handed to it, and the configs of its ecosystem when a word points
@@ -17,7 +18,7 @@ impl ToolRun {
     // None when the words name no program.
     pub fn of(words: &[String], ecosystem: &Ecosystem) -> Option<ToolRun> {
         let (program, arguments) = words.split_first()?;
-        let pointed = words.iter().any(|word| word.contains("{pack}"));
+        let pointed = words.iter().any(|word| word.contains(PACK));
         Some(ToolRun {
             program: program.clone(),
             arguments: arguments.to_vec(),

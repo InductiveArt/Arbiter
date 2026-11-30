@@ -1,11 +1,11 @@
 use std::path::Path;
 
-use crate::core::graph::Graph;
-use crate::core::task::Node;
 use crate::domain::check_outcome::CheckOutcome;
 use crate::domain::finding::Finding;
 use crate::domain::repairs::Repairs;
-use crate::ledger::LedgerAccount;
+use crate::logic::core::graph::Graph;
+use crate::logic::ledger::LedgerAccount;
+use crate::report::run_tree::Node;
 
 // One gate run as its report is written from: the graph it read, how each
 // check ended in each unit, what the gate told along the way, every finding

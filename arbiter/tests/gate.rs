@@ -13,21 +13,20 @@ use arbiter::domain::file::File;
 use arbiter::domain::finding::Finding;
 use arbiter::domain::folder::Folder;
 use arbiter::domain::found_units::FoundUnits;
-use arbiter::domain::gate_mode::GateMode;
-use arbiter::domain::generated_checks::GeneratedChecks;
 use arbiter::domain::law::LawFindings;
 use arbiter::domain::law::LawName;
+use arbiter::domain::read_checks::ReadChecks;
 use arbiter::domain::repairs::Repairs;
 use arbiter::domain::subprocess::Subprocess;
 use arbiter::domain::subprocess::SubprocessExit;
 use arbiter::domain::unit::Unit;
-use arbiter::gate::listed;
-use arbiter::gate::load_ecosystems::load_ecosystems;
-use arbiter::packs::all;
-use arbiter::packs::graphed;
+use arbiter::logic::laws;
+use arbiter::logic::packs::all;
+use arbiter::logic::packs::graphed;
 use arbiter::report::files;
 use arbiter::report::of_plan;
-use arbiter::tasks::laws;
+use arbiter::tasks::listed;
+use arbiter::tasks::load_ecosystems::load_ecosystems;
 
 use task_runner::context::task_context::TaskContext;
 use task_runner::contract::RunId;
@@ -254,7 +253,7 @@ fn each_law_held_in_a_process_of_its_own_finds_what_the_laws_find_in_one() {
 }
 
 #[test]
-fn the_dials_and_the_generated_code_are_read_unit_by_unit_and_fixtures_never() {
+fn the_dials_are_read_unit_by_unit_and_fixtures_never() {
     let repository = folder("dialed");
     for (path, content) in [
         (
@@ -266,8 +265,6 @@ fn the_dials_and_the_generated_code_are_read_unit_by_unit_and_fixtures_never() {
             "[package]\nname = \"lowered\"\n\n[lints.clippy]\ncmp_owned = \"allow\"\n",
         ),
         ("lowered/src/lib.rs", "pub fn one() {}\n"),
-        ("contracts/buf.yaml", "version: v2\n"),
-        ("contracts/shop.proto", "syntax = \"proto3\";\n"),
         (
             "tests/fixture/Cargo.toml",
             "[package]\nname = \"fixture\"\n\n[lints.rust]\nwarnings = \"allow\"\n",
@@ -279,24 +276,17 @@ fn the_dials_and_the_generated_code_are_read_unit_by_unit_and_fixtures_never() {
             .expect("a folder is made");
         fs::write(file, content).expect("a file is written");
     }
-    let mut seeds = seeded(&repository);
-    seeds
-        .put(&GateMode { cold: false })
-        .expect("a mode encodes");
     let plan = Plan::new(
         "dials",
         &listed(),
-        &[
-            "load_ecosystems",
-            "find_units",
-            "read_dials",
-            "check_generated",
-        ],
+        &["load_ecosystems", "find_units", "read_dials"],
     )
     .expect("the tasks wire into a plan");
     let runs = folder("dial-runs");
 
-    let (report, store) = runner().run(&plan, seeds, &runs).expect("the plan is run");
+    let (report, store) = runner()
+        .run(&plan, seeded(&repository), &runs)
+        .expect("the plan is run");
 
     assert_eq!(*report.outcome(), RunRecord::passed());
     let dials = store.get::<Dials>().expect("the dials are kept");
@@ -319,14 +309,6 @@ fn the_dials_and_the_generated_code_are_read_unit_by_unit_and_fixtures_never() {
             "lints.clippy.cmp_owned is allow; the bar denies every warning"
         )],
         "a workspace that only lists members and a fixture have no dials of their own"
-    );
-    let generated = store
-        .get::<GeneratedChecks>()
-        .expect("the generated checks are kept");
-    assert!(generated.outcomes.is_empty(), "nothing here is generated");
-    assert_eq!(
-        generated.notes,
-        ["contracts has no contracts reference; arbiter ledger sign records today's"]
     );
     let _ = fs::remove_dir_all(&repository);
     let _ = fs::remove_dir_all(&runs);
@@ -364,12 +346,21 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          leaves  FoundUnits\n  \
          limits  no time limit, one attempt, computed every run\n\
          \n\
+         list_regenerations\n  \
+         the program staging what a unit's contracts generate now, for each drift check a \
+         program repairs, unit by unit, as the gate runs the same check; a fixture is never \
+         regenerated, and it starts nothing\n  \
+         reads   Folder, FoundUnits\n  \
+         leaves  Vec<Subprocess>\n  \
+         limits  no time limit, one attempt, computed every run\n\
+         \n\
          repair_units\n  \
          every repair arbiter can make, one after another since each rewrites the folder the \
-         next reads: the languages mend their own findings, the generated code is written again \
-         from its contracts, then each tool that can repair what it finds does, unit by unit; a \
-         fixture is never repaired, and a repair that does not succeed is told\n  \
-         reads   Folder, FoundUnits, Vec<Ecosystem>, GateMode\n  \
+         next reads: the languages mend their own findings, the generated code differing from \
+         the code staged for it is written again from its contracts, then each tool that can \
+         repair what it finds does, unit by unit; a fixture is never repaired, and a repair \
+         that does not succeed is told\n  \
+         reads   Folder, FoundUnits, Vec<Ecosystem>, Vec<SubprocessExit>\n  \
          leaves  Repairs\n  \
          limits  no time limit, one attempt, computed every run\n\
          \n\
@@ -403,14 +394,6 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          leaves  Dials\n  \
          limits  no time limit, one attempt, computed every run\n\
          \n\
-         check_generated\n  \
-         each unit's generated code compared with what its contracts generate, and its \
-         contracts with the image the user signed, by every language that compares any; it \
-         rewrites nothing, and a unit on a test path is a fixture and is never compared\n  \
-         reads   Folder, FoundUnits, GateMode\n  \
-         leaves  GeneratedChecks\n  \
-         limits  no time limit, one attempt, computed every run\n\
-         \n\
          digest_unit_cones\n  \
          each unit's input cone as one digest: its own files, the files of every unit it stands \
          on through the graph, and every lockfile, each file by its path and content\n  \
@@ -422,8 +405,9 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          each tool of each ecosystem once in every unit of that ecosystem, except a fixture and \
          a unit whose marker only lists members, as the program running it there, handed the \
          configs its words point at and the unit's input cone, with the reader of what it \
-         prints and the program printing its root when it has them, and a note for each unit an \
-         ecosystem plans nothing in; it starts nothing\n  \
+         prints and the program printing its root when it has them, then each program a \
+         language holds a unit to what it must not drift from by, and a note for each unit an \
+         ecosystem plans nothing in or a language cannot hold yet; it starts nothing\n  \
          reads   Folder, FoundUnits, Vec<Ecosystem>, Vec<UnitCone>\n  \
          leaves  PlannedChecks\n  \
          limits  no time limit, one attempt, computed every run\n\
@@ -437,18 +421,22 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          \n\
          run_subprocess\n  \
          starts one program in its folder, the configs it is handed written in its own folder, \
-         keeps all it prints and tells how it ended; an exit other than 0 is told, never \
-         failed, and only an exit with 0 is taken from the cache\n  \
+         keeps all it prints and tells how it ended, with every file it left in the staging \
+         folder it was handed; an exit other than 0 is told, never failed, and only an exit \
+         with 0 is taken from the cache\n  \
          reads   Subprocess\n  \
          leaves  SubprocessExit\n  \
          limits  1800s at most, one attempt, replayed for the same inputs once its cache test \
          accepted the output\n\
          \n\
-         read_check_findings\n  \
-         what each check printed, read into findings when it has a reader, their files placed \
-         from the root printed for them; every check is read even after one could not be\n  \
+         read_checks\n  \
+         what each check's programs left, read as the check's reading says: whether the check \
+         passed, all it told when it did not, and its findings, their files placed from the \
+         root printed for them; a check with no reading passes when its program exits with 0, \
+         and generated code staged is held to the unit's own by the unit's language; every \
+         check is read even after one could not be\n  \
          reads   Folder, PlannedChecks, Vec<SubprocessExit>\n  \
-         leaves  Vec<Finding>\n  \
+         leaves  ReadChecks\n  \
          limits  no time limit, one attempt, computed every run\n\
          \n\
          account_ledger\n  \
@@ -686,7 +674,7 @@ fn the_tools_an_ecosystem_declares_are_run_in_every_unit_each_program_as_an_item
             "plan_unit_checks",
             "list_check_subprocesses",
             "run_subprocess",
-            "read_check_findings",
+            "read_checks",
         ],
     );
     let runs = folder("runs");
@@ -724,7 +712,10 @@ fn the_tools_an_ecosystem_declares_are_run_in_every_unit_each_program_as_an_item
             .is_some_and(|attempt| attempt.process_record.is_some())),
         "each program ran in a process of its own"
     );
-    let findings = store.get::<Vec<Finding>>().expect("the findings are kept");
+    let findings = store
+        .get::<ReadChecks>()
+        .expect("the checks are read")
+        .findings;
     assert!(
         findings.is_empty(),
         "a program with no reader is told by how it ended, never as a finding"
@@ -841,18 +832,17 @@ fn a_program_that_exited_with_0_is_taken_from_the_cache_until_its_unit_s_cone_mo
 }
 
 // The gate's tasks over a folder whose ecosystems are seeded, in plan order.
-const GATE: [&str; 12] = [
+const GATE: [&str; 11] = [
     "find_units",
     "read_graph",
     "list_laws",
     "find_law_instances",
     "read_dials",
-    "check_generated",
     "digest_unit_cones",
     "plan_unit_checks",
     "list_check_subprocesses",
     "run_subprocess",
-    "read_check_findings",
+    "read_checks",
     "account_ledger",
 ];
 
@@ -897,9 +887,6 @@ fn the_report_is_written_from_the_values_the_plan_left_and_the_record_of_its_run
     }
     let mut seeds = seeded(&repository);
     seeds.put(&ecosystems).expect("the ecosystems encode");
-    seeds
-        .put(&GateMode { cold: false })
-        .expect("the mode encodes");
     let tasks = GATE;
     let plan = gate_plan();
     let runs = folder("runs");
@@ -961,7 +948,7 @@ fn the_report_is_written_from_the_values_the_plan_left_and_the_record_of_its_run
         tasks,
         "the steps are the plan's tasks"
     );
-    let programs = &run.steps[9];
+    let programs = &run.steps[8];
     assert_eq!(
         programs
             .children
@@ -1032,12 +1019,16 @@ fn a_fixing_run_repairs_one_thing_at_a_time_before_the_gate_and_a_failed_repair_
         let mut seeds = seeded(&repository);
         seeds.put(&ecosystems).expect("the ecosystems encode");
         seeds
-            .put(&GateMode { cold: false })
-            .expect("the mode encodes");
-        seeds
     };
-    let repair = Plan::new("repair", &listed(), &["find_units", "repair_units"])
-        .expect("the tasks wire into a plan");
+    let repair = fanned(
+        "repair",
+        &[
+            "find_units",
+            "list_regenerations",
+            "run_subprocess",
+            "repair_units",
+        ],
+    );
 
     let (record, store) = runner()
         .run(&repair, seeds(), &runs)
@@ -1166,7 +1157,7 @@ fn the_rust_tools_as_the_built_in_record_writes_them_place_each_fault_in_its_fil
             "plan_unit_checks",
             "list_check_subprocesses",
             "run_subprocess",
-            "read_check_findings",
+            "read_checks",
         ],
     );
     let runs = folder("runs");
@@ -1183,7 +1174,10 @@ fn the_rust_tools_as_the_built_in_record_writes_them_place_each_fault_in_its_fil
         "three tools in each of four units, and a root for each lint: {:?}",
         ran.iter().map(|(name, _)| name).collect::<Vec<_>>()
     );
-    let findings = store.get::<Vec<Finding>>().expect("the findings are kept");
+    let findings = store
+        .get::<ReadChecks>()
+        .expect("the checks are read")
+        .findings;
     assert_eq!(
         found(&findings),
         [

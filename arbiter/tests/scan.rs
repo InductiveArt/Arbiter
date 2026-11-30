@@ -1,7 +1,7 @@
 use std::fs;
 use std::process::Command;
 
-use arbiter::packs::graphed;
+use arbiter::logic::packs::graphed;
 
 #[test]
 fn a_git_ignored_folder_is_not_the_repository() {
@@ -114,12 +114,12 @@ fn a_published_unit_keeps_its_unused_surface() {
     let path = root.to_string_lossy();
 
     let graph = graphed(&path).expect("the folder exists");
-    let flagged = arbiter::tasks::laws::economy::winnow(&graph);
+    let flagged = arbiter::logic::laws::economy::winnow(&graph);
     assert_eq!(flagged.len(), 1, "an unused symbol is a finding");
 
     fs::write(root.join("PUBLISHED"), "").expect("the folder is writable");
     let declared = graphed(&path).expect("the folder exists");
-    let kept = arbiter::tasks::laws::economy::winnow(&declared);
+    let kept = arbiter::logic::laws::economy::winnow(&declared);
     assert!(kept.is_empty(), "a published surface holds no finding");
 
     let _ = fs::remove_dir_all(&root);
@@ -179,7 +179,7 @@ fn the_first_gate_seeds_the_decision_files_and_never_overwrites() {
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("the folder is writable");
 
-    arbiter::core::seeds::seeded(&root);
+    arbiter::gate::seeds::seeded(&root);
     let units = fs::read_to_string(root.join(".arbiter/units.toml")).expect("units.toml seeded");
     assert!(units.starts_with("# The unit graph, declared."));
     assert!(
@@ -199,7 +199,7 @@ fn the_first_gate_seeds_the_decision_files_and_never_overwrites() {
         "[units.\"libs/x\"]\ndeps = []\n",
     )
     .expect("the folder is writable");
-    arbiter::core::seeds::seeded(&root);
+    arbiter::gate::seeds::seeded(&root);
     let kept = fs::read_to_string(root.join(".arbiter/units.toml")).expect("still readable");
     assert!(
         kept.starts_with("[units."),
@@ -513,7 +513,7 @@ fn a_broken_unit_declaration_is_named_never_read_as_virgin() {
     fs::write(root.join(".arbiter/units.toml"), "[units. not toml")
         .expect("the folder is writable");
     let found = graphed(&root.to_string_lossy()).expect("the folder exists");
-    let findings = arbiter::tasks::laws::findings(&found);
+    let findings = arbiter::logic::laws::findings(&found);
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0].rule.as_deref(), Some("unparsable-user-record"));
     assert!(findings[0]
@@ -528,12 +528,12 @@ fn a_broken_reference_is_named_never_read_as_virgin() {
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join(".arbiter")).expect("the folder is writable");
     fs::write(root.join(".arbiter/reference.json"), "{ not json").expect("the folder is writable");
-    let broken = arbiter::ledger::broken_record(&root);
+    let broken = arbiter::logic::ledger::broken_record(&root);
     assert_eq!(broken.len(), 1);
     assert_eq!(broken[0].rule.as_deref(), Some("unparsable-user-record"));
     assert!(broken[0].reason.contains("the signature cannot be read"));
     fs::write(root.join(".arbiter/reference.json"), "{}").expect("the folder is writable");
-    assert!(arbiter::ledger::broken_record(&root).is_empty());
+    assert!(arbiter::logic::ledger::broken_record(&root).is_empty());
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -547,16 +547,22 @@ fn lists_members(marker: &str, content: &str) -> bool {
     fs::create_dir_all(&root).expect("the folder is writable");
     fs::write(root.join(marker), content).expect("the folder is writable");
     let root = fs::canonicalize(&root).expect("the folder resolves");
-    let listing =
-        arbiter::core::listing::list(&root, &[], &std::collections::BTreeSet::new(), &mut || {
-            Ok(())
-        })
-        .expect("the folder is listed");
-    let records =
-        arbiter::core::ecosystems::ecosystems(&arbiter::packs::all()).expect("the records read");
-    let markers =
-        arbiter::core::markers::read_markers(&root, &listing.files, &records, &mut || Ok(()))
-            .expect("the marker is read");
+    let listing = arbiter::logic::core::listing::list(
+        &root,
+        &[],
+        &std::collections::BTreeSet::new(),
+        &mut || Ok(()),
+    )
+    .expect("the folder is listed");
+    let records = arbiter::logic::core::ecosystems::ecosystems(&arbiter::logic::packs::all())
+        .expect("the records read");
+    let markers = arbiter::logic::core::markers::read_markers(
+        &root,
+        &listing.files,
+        &records,
+        &mut || Ok(()),
+    )
+    .expect("the marker is read");
     let _ = fs::remove_dir_all(&root);
     markers.iter().any(|marker| marker.members_only)
 }

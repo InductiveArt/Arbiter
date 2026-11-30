@@ -5,7 +5,7 @@ use task_runner::declaration::read::Read;
 use task_runner::declaration::read::When;
 use task_runner::declaration::task::Task;
 
-use crate::gate::listed;
+use crate::tasks::listed;
 
 pub fn run() -> ExitCode {
     print!("{}", shown(&listed()));

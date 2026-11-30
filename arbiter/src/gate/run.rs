@@ -8,7 +8,6 @@ use task_runner::execution::runner::Runner;
 use task_runner::value::run_store::RunStore;
 
 use crate::domain::folder::Folder;
-use crate::domain::gate_mode::GateMode;
 use crate::domain::repairs::Repairs;
 use crate::gate::plans;
 use crate::gate::store;
@@ -31,15 +30,14 @@ pub fn run(asked: &str, fixing: bool, cold: bool, runner: Runner) -> Result<Gate
         )
     })?;
     let runner = if cold { runner.cold() } else { runner };
-    let mode = GateMode { cold };
     let repaired = if fixing {
-        let (record, values) = ran(&runner, plans::repairs(), &folder, mode, &store)?;
+        let (record, values) = ran(&runner, plans::repairs(), &folder, &store)?;
         let repairs = values.get::<Repairs>().ok_or_else(|| unfinished(&record))?;
         Some((record, repairs))
     } else {
         None
     };
-    let (record, values) = ran(&runner, plans::gate(), &folder, mode, &store)?;
+    let (record, values) = ran(&runner, plans::gate(), &folder, &store)?;
     let gated = of_plan::gate_run(&values, &record)?;
     Ok(match repaired {
         None => gated,
@@ -53,13 +51,12 @@ pub fn run(asked: &str, fixing: bool, cold: bool, runner: Runner) -> Result<Gate
     })
 }
 
-// The plan run over the folder in the mode, refused as a whole when it cannot
-// run, and as unfinished when a task did not pass.
+// The plan run over the folder, refused as a whole when it cannot run, and
+// as unfinished when a task did not pass.
 fn ran(
     runner: &Runner,
     plan: Result<Plan, InvalidPlan>,
     folder: &Path,
-    mode: GateMode,
     store: &Path,
 ) -> Result<(RunReport, RunStore), String> {
     let plan = plan.map_err(|invalid| format!("the plan does not hold: {invalid:?}"))?;
@@ -68,8 +65,7 @@ fn ran(
         .put(&Folder {
             path: folder.to_path_buf(),
         })
-        .and_then(|()| seeds.put(&mode))
-        .map_err(|error| format!("the seeds do not encode: {error}"))?;
+        .map_err(|error| format!("the seed does not encode: {error}"))?;
     let (record, values) = runner.run(&plan, seeds, store).map_err(|refusal| {
         format!(
             "the {} plan was refused: {}",

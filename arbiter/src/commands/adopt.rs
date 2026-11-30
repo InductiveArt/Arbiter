@@ -70,7 +70,7 @@ fn adopted(root: &Path) -> (Vec<String>, bool) {
                 told.push(format!(
                     "left {place}: written by arbiter {major}.{minor}.{patch}, and this \
                      binary is {} — update the binary, not the file",
-                    crate::core::VERSION
+                    crate::logic::core::VERSION
                 ));
                 stale = true;
                 continue;
@@ -128,9 +128,9 @@ fn adopted(root: &Path) -> (Vec<String>, bool) {
 // file's own syntax reads.
 pub fn stamped(place: &str, body: &str) -> String {
     let mark = if place.ends_with(".sh") {
-        format!("# arbiter {}", crate::core::VERSION)
+        format!("# arbiter {}", crate::logic::core::VERSION)
     } else {
-        format!("<!-- arbiter {} -->", crate::core::VERSION)
+        format!("<!-- arbiter {} -->", crate::logic::core::VERSION)
     };
     format!("{}\n{mark}\n", body.trim_end())
 }
@@ -149,7 +149,7 @@ pub fn written_by(text: &str) -> Option<(u64, u64, u64)> {
 // Whether a file's stamp names a newer arbiter than this binary: writing
 // over it would move the law backwards.
 pub fn ahead(text: &str) -> bool {
-    match (written_by(text), triple(crate::core::VERSION)) {
+    match (written_by(text), triple(crate::logic::core::VERSION)) {
         (Some(theirs), Some(mine)) => theirs > mine,
         _ => false,
     }

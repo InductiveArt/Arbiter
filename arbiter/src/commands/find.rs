@@ -2,16 +2,16 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::domain::finding::Finding;
-use crate::packs::graphed;
+use crate::logic::packs::graphed;
 
-// The one query door: a task name names a report, a rule names one law's
-// instances, bare is every tool-free finding. find routes to the task that owns
-// the name and never reads what the task reads; a find reads, never writes.
+// The one query door: a query's name names a report, a rule names one law's
+// instances, bare is every tool-free finding. find routes to the query that owns
+// the name and never reads what the query reads; a find reads, never writes.
 pub fn run(rest: &[String]) -> ExitCode {
     let subcommand = rest.first().map(String::as_str);
-    for task in crate::tasks::all() {
-        if Some(task.name) == subcommand {
-            return (task.run)(&rest[1..]);
+    for query in crate::queries::all() {
+        if Some(query.name) == subcommand {
+            return (query.run)(&rest[1..]);
         }
     }
     bare(rest)
@@ -23,8 +23,8 @@ fn bare(rest: &[String]) -> ExitCode {
     let folder = |at: usize| rest.get(at).cloned().unwrap_or_else(|| ".".to_string());
     let (rule, asked) = match rest.first().map(String::as_str) {
         None => (None, ".".to_string()),
-        Some(word) if crate::tasks::laws::findable(word) => (Some(word.to_string()), folder(1)),
-        Some(word) if crate::tasks::laws::drillable(word) => {
+        Some(word) if crate::logic::laws::findable(word) => (Some(word.to_string()), folder(1)),
+        Some(word) if crate::logic::laws::drillable(word) => {
             eprintln!(
                 "find: {word} fires through the gate's outcomes; \
                  run arbiter gate . and read .arbiter/last/report.md"
@@ -34,8 +34,8 @@ fn bare(rest: &[String]) -> ExitCode {
         Some(word) if Path::new(word).is_dir() => (None, word.to_string()),
         Some(word) => {
             eprintln!("find: nothing named {word}; find takes a rule from arbiter rules, or:");
-            for task in crate::tasks::all() {
-                eprintln!("  {:8} {}", task.name, task.line);
+            for query in crate::queries::all() {
+                eprintln!("  {:8} {}", query.name, query.line);
             }
             return ExitCode::from(2);
         }
@@ -44,7 +44,7 @@ fn bare(rest: &[String]) -> ExitCode {
         eprintln!("find: no folder at {asked}");
         return ExitCode::from(2);
     };
-    let all = crate::tasks::laws::findings(&found);
+    let all = crate::logic::laws::findings(&found);
     emit(&all, rule.as_deref());
     ExitCode::SUCCESS
 }

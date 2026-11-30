@@ -8,7 +8,7 @@ use crate::domain::law::LawFindings;
 use crate::domain::law::LawName;
 use crate::domain::subprocess::Subprocess;
 use crate::domain::subprocess::SubprocessExit;
-use crate::gate::listed;
+use crate::tasks::listed;
 
 // The task leaving the ecosystems, which a plan begins with unless they are
 // seeded.
@@ -16,23 +16,29 @@ pub const ECOSYSTEMS: &str = "load_ecosystems";
 
 // The tasks of a gate over a folder once its ecosystems are known, in the
 // order a run records them.
-pub const GATE: [&str; 12] = [
+pub const GATE: [&str; 11] = [
     "find_units",
     "read_graph",
     "list_laws",
     "find_law_instances",
     "read_dials",
-    "check_generated",
     "digest_unit_cones",
     "plan_unit_checks",
     "list_check_subprocesses",
     "run_subprocess",
-    "read_check_findings",
+    "read_checks",
     "account_ledger",
 ];
 
-// The tasks of a fixing run's repairs once the ecosystems are known.
-pub const REPAIRS: [&str; 2] = ["find_units", "repair_units"];
+// The tasks of a fixing run's repairs once the ecosystems are known. The
+// programs staging generated code are the gate's own, so the gate that
+// follows replays each one the repairs ran.
+pub const REPAIRS: [&str; 4] = [
+    "find_units",
+    "list_regenerations",
+    "run_subprocess",
+    "repair_units",
+];
 
 // A plan of the tasks named, each task run once per item fanned out over its
 // list when the plan holds it: each law apart, and each program apart.

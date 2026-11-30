@@ -3,8 +3,8 @@ use std::process::ExitCode;
 
 use task_runner::execution::runner::Runner;
 
-use crate::core::seeds;
 use crate::gate;
+use crate::gate::seeds;
 use crate::report::dashboard;
 use crate::report::files;
 
@@ -18,7 +18,7 @@ pub fn run(arguments: &[String]) -> ExitCode {
             .find(|argument| !argument.starts_with("--"))
             .cloned()
             .unwrap_or_else(|| ".".to_string());
-        let gaps = crate::tasks::preflight::preflight(Path::new(&asked));
+        let gaps = crate::gate::preflight::preflight(Path::new(&asked));
         if !gaps.is_empty() {
             for gap in &gaps {
                 eprintln!("{command}: {gap}");

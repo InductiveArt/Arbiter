@@ -2,7 +2,7 @@ use arbiter::commands::adopt::ahead;
 use arbiter::commands::adopt::stamped;
 use arbiter::commands::adopt::written_by;
 use arbiter::commands::table::COMMANDS;
-use arbiter::core::VERSION;
+use arbiter::logic::core::VERSION;
 
 #[test]
 fn the_skill_speaks_each_command_with_its_own_line() {
@@ -41,7 +41,7 @@ fn the_skill_gives_each_rule_its_expected_fix_and_names_no_other() {
             }
         }
     }
-    let known: std::collections::BTreeSet<String> = arbiter::tasks::laws::matrix()
+    let known: std::collections::BTreeSet<String> = arbiter::logic::laws::matrix()
         .iter()
         .map(|rule| rule.name.to_string())
         .collect();
@@ -54,12 +54,12 @@ fn the_skill_gives_each_rule_its_expected_fix_and_names_no_other() {
 #[test]
 fn every_rule_sits_in_exactly_one_group() {
     let mut counts = std::collections::HashMap::new();
-    for (_, members) in arbiter::tasks::laws::groups() {
+    for (_, members) in arbiter::logic::laws::groups() {
         for rule in members {
             *counts.entry(rule.name).or_insert(0) += 1;
         }
     }
-    for rule in arbiter::tasks::laws::matrix() {
+    for rule in arbiter::logic::laws::matrix() {
         assert_eq!(
             counts.get(rule.name),
             Some(&1),
@@ -71,17 +71,17 @@ fn every_rule_sits_in_exactly_one_group() {
 
 #[test]
 fn a_gated_law_drills_but_is_not_findable() {
-    for rule in arbiter::tasks::laws::matrix() {
+    for rule in arbiter::logic::laws::matrix() {
         assert!(
-            arbiter::tasks::laws::drillable(rule.name),
+            arbiter::logic::laws::drillable(rule.name),
             "{} names no rule",
             rule.name
         );
         if rule.gated {
-            assert!(!arbiter::tasks::laws::findable(rule.name));
+            assert!(!arbiter::logic::laws::findable(rule.name));
         } else {
             assert!(
-                arbiter::tasks::laws::findable(rule.name),
+                arbiter::logic::laws::findable(rule.name),
                 "{} should be findable",
                 rule.name
             );

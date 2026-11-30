@@ -7,62 +7,45 @@ use task_runner::contract::TaskAttempt;
 use task_runner::contract::TaskInvocation;
 use task_runner::value::run_store::RunStore;
 
-use crate::core::graph_data::GraphData;
-use crate::core::task::Node;
-use crate::core::task::Outcome;
-use crate::domain::cargo_json::rendered;
 use crate::domain::check_outcome::CheckOutcome;
 use crate::domain::dials::Dials;
-use crate::domain::ecosystem::Reader;
-use crate::domain::finding::Finding;
-use crate::domain::generated_checks::GeneratedChecks;
 use crate::domain::law::LawFindings;
 use crate::domain::planned_checks::PlannedChecks;
-use crate::domain::subprocess::SubprocessExit;
+use crate::domain::read_checks::CheckVerdict;
+use crate::domain::read_checks::ReadChecks;
 use crate::domain::unit_check::UnitCheck;
-use crate::ledger::LedgerAccount;
-use crate::packs;
+use crate::logic::core::graph_data::GraphData;
+use crate::logic::ledger::LedgerAccount;
+use crate::logic::packs;
 use crate::report::gate_run::GateRun;
+use crate::report::run_tree::Node;
+use crate::report::run_tree::Outcome;
 
 // The task whose record tells how long each program took and whether the
 // cache answered for it.
 const PROGRAMS: &str = "run_subprocess";
 
 // The gate run a plan made: the values its tasks left, and its record for what
-// only the run knows, the time each program took and whether the cache
-// answered for it. A value missing means its task did not pass, and no report
-// is written from half a run.
+// only the run knows. A value missing means its task did not pass, and no
+// report is written from half a run.
 pub fn gate_run(store: &RunStore, record: &RunReport) -> Result<GateRun, String> {
     let graph = left::<GraphData>(store)?.into_graph(packs::all())?;
     let planned = left::<PlannedChecks>(store)?;
-    let exits = left::<Vec<SubprocessExit>>(store)?;
-    let generated = left::<GeneratedChecks>(store)?;
+    let read = left::<ReadChecks>(store)?;
     let dials = left::<Dials>(store)?;
     let laws = left::<Vec<LawFindings>>(store)?;
-    let checked = left::<Vec<Finding>>(store)?;
     let ledger = left::<LedgerAccount>(store)?;
-    // Unit by unit as the units stand, a unit's tools before its generated
-    // code, each in the order planned.
+    // Unit by unit as the units stand, each unit's checks in the order
+    // planned: its tools, then what its languages hold it to.
     let place = |unit: &Path| graph.repo.units.iter().position(|held| held.path == unit);
-    let mut tagged: Vec<(bool, CheckOutcome)> = ran(&planned.checks, &exits, record)?
-        .into_iter()
-        .map(|outcome| (false, outcome))
-        .chain(
-            generated
-                .outcomes
-                .into_iter()
-                .map(|outcome| (true, outcome)),
-        )
-        .collect();
-    tagged.sort_by_key(|(generated, outcome)| (place(&outcome.unit), *generated));
-    let outcomes: Vec<CheckOutcome> = tagged.into_iter().map(|(_, outcome)| outcome).collect();
+    let mut outcomes = ran(&planned.checks, &read.verdicts, record)?;
+    outcomes.sort_by_key(|outcome| place(&outcome.unit));
     let mut findings = dials.findings;
     findings.extend(laws.into_iter().flat_map(|law| law.findings));
-    findings.extend(checked);
+    findings.extend(read.findings);
     findings.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
     let mut notes = dials.notes;
     notes.extend(planned.notes);
-    notes.extend(generated.notes);
     Ok(GateRun {
         graph,
         outcomes,
@@ -84,53 +67,38 @@ fn left<T: DeserializeOwned + 'static>(store: &RunStore) -> Result<T, String> {
         .ok_or_else(|| format!("the run left no {}", type_name::<T>()))
 }
 
-// How each check ended, from its own program's exit, in the order the checks
-// were planned. The exits come as the checks list their programs.
+// How each check ended, in the order the checks were planned: its verdict as
+// it was read, and from the record what only the run knows, the time its own
+// program took and whether the cache answered for it.
 fn ran(
     checks: &[UnitCheck],
-    exits: &[SubprocessExit],
+    verdicts: &[CheckVerdict],
     record: &RunReport,
 ) -> Result<Vec<CheckOutcome>, String> {
-    let listed: usize = checks.iter().map(|check| check.subprocesses().len()).sum();
-    if exits.len() != listed {
+    if verdicts.len() != checks.len() {
         return Err(format!(
-            "the checks list {listed} programs, and the run left the exits of {}",
-            exits.len()
+            "{} checks were planned, and the run left the verdicts of {}",
+            checks.len(),
+            verdicts.len()
         ));
     }
     let programs = record.invocation(PROGRAMS);
-    let mut exits = exits.iter();
-    let mut outcomes = Vec::with_capacity(checks.len());
-    for check in checks {
-        let mine: Vec<&SubprocessExit> = exits.by_ref().take(check.subprocesses().len()).collect();
-        let exit = mine[0];
-        let attempt = programs.and_then(|programs| item(programs, &check.subprocess.name));
-        let passed = exit.exited_with_zero();
-        outcomes.push(CheckOutcome {
-            check: check.check.clone(),
-            unit: check.unit.clone(),
-            language: check.ecosystem.clone(),
-            passed,
-            seconds: attempt.map_or(0.0, program_seconds),
-            output: if passed {
-                String::new()
-            } else {
-                readable(check, exit)
-            },
-            warm: attempt.is_some_and(|attempt| attempt.replayed),
-        });
-    }
-    Ok(outcomes)
-}
-
-// All a check's program printed, as a person reads it: what its reader
-// renders of what it printed, then what it printed beside.
-fn readable(check: &UnitCheck, exit: &SubprocessExit) -> String {
-    let printed = match check.reading.as_ref().map(|reading| reading.reader) {
-        None => exit.stdout.clone(),
-        Some(Reader::CargoJson) => rendered(&exit.stdout),
-    };
-    format!("{printed}{}", exit.stderr)
+    Ok(checks
+        .iter()
+        .zip(verdicts)
+        .map(|(check, verdict)| {
+            let attempt = programs.and_then(|programs| item(programs, &check.subprocess.name));
+            CheckOutcome {
+                check: check.check.clone(),
+                unit: check.unit.clone(),
+                language: check.language.clone(),
+                passed: verdict.passed,
+                seconds: attempt.map_or(0.0, program_seconds),
+                output: verdict.output.clone(),
+                warm: attempt.is_some_and(|attempt| attempt.replayed),
+            }
+        })
+        .collect())
 }
 
 // The last attempt of the item a fanned task ran under the key.

@@ -8,31 +8,54 @@
 # # finding, and so is declaring one never used.
 # deps = ["libs/other"]
 
-[units."arbiter".inner."src/core"]
+[units."arbiter".inner."src/logic"]
 deps = ["src/domain"]
 
-[units."arbiter".inner."src/packs"]
-deps = ["src/domain", "src/core"]
+[units."arbiter".inner."src/logic/core"]
+deps = ["src/domain"]
 
-[units."arbiter".inner."src/tasks/laws"]
-deps = ["src/domain", "src/core", "src/ledger.rs"]
+[units."arbiter".inner."src/logic/core.rs"]
+deps = []
 
+[units."arbiter".inner."src/logic/packs"]
+deps = ["src/domain", "src/logic/core"]
 
-[units."arbiter".inner."src/ledger.rs"]
-deps = ["src/domain", "src/core"]
+[units."arbiter".inner."src/logic/packs.rs"]
+deps = ["src/domain", "src/logic/core", "src/logic/packs"]
+
+[units."arbiter".inner."src/logic/laws"]
+deps = ["src/domain", "src/logic/core", "src/logic/ledger.rs"]
+
+[units."arbiter".inner."src/logic/laws.rs"]
+deps = ["src/domain", "src/logic/core", "src/logic/laws"]
+
+[units."arbiter".inner."src/logic/ledger.rs"]
+deps = ["src/domain", "src/logic/core"]
+
+[units."arbiter".inner."src/tasks"]
+deps = [
+  "src/domain",
+  "src/logic/core",
+  "src/logic/laws.rs",
+  "src/logic/ledger.rs",
+  "src/logic/packs.rs",
+  "//task_runner/proto",
+  "//task_runner/src/record",
+  "//task_runner/src/context",
+  "//task_runner/src/declaration",
+]
+
+[units."arbiter".inner."src/tasks.rs"]
+deps = ["src/tasks", "//task_runner/src/declaration"]
 
 [units."arbiter".inner."src/gate"]
 deps = [
   "src/domain",
-  "src/core",
-  "src/tasks",
-  "src/tasks/laws",
-  "src/ledger.rs",
-  "src/packs",
+  "src/logic/core",
+  "src/logic/packs.rs",
+  "src/tasks.rs",
   "src/report",
   "//task_runner/proto",
-  "//task_runner/src/record",
-  "//task_runner/src/context",
   "//task_runner/src/declaration",
   "//task_runner/src/execution",
   "//task_runner/src/value",
@@ -41,30 +64,43 @@ deps = [
 [units."arbiter".inner."src/report"]
 deps = [
   "src/domain",
-  "src/core",
-  "src/ledger.rs",
-  "src/packs",
+  "src/logic/core",
+  "src/logic/ledger.rs",
+  "src/logic/packs.rs",
   "//task_runner/proto",
   "//task_runner/src/value",
 ]
 
-[units."arbiter".inner."src/court"]
-deps = ["src/domain", "src/core", "src/tasks/laws", "src/report", "src/packs"]
+[units."arbiter".inner."src/court.rs"]
+deps = [
+  "src/domain",
+  "src/logic/core",
+  "src/logic/core.rs",
+  "src/logic/laws.rs",
+  "src/logic/packs.rs",
+  "src/report",
+]
 
-[units."arbiter".inner."src/tasks"]
-deps = ["src/domain", "src/core", "src/ledger.rs", "src/packs"]
+[units."arbiter".inner."src/queries"]
+deps = ["src/logic/core", "src/logic/packs.rs"]
+
+[units."arbiter".inner."src/queries.rs"]
+deps = ["src/queries"]
 
 [units."arbiter".inner."src/commands"]
 deps = [
-  "src/core",
-  "src/tasks/laws",
-  "src/ledger.rs",
-  "src/gate",
-  "src/court",
-  "src/report",
-  "src/packs",
-  "src/tasks",
   "src/domain",
+  "src/logic/core",
+  "src/logic/core.rs",
+  "src/logic/laws.rs",
+  "src/logic/ledger.rs",
+  "src/logic/packs.rs",
+  "src/tasks",
+  "src/tasks.rs",
+  "src/gate",
+  "src/queries.rs",
+  "src/report",
+  "src/court.rs",
   "//task_runner/src/declaration",
   "//task_runner/src/execution",
 ]

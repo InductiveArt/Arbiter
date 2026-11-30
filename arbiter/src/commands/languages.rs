@@ -1,9 +1,9 @@
 use std::process::ExitCode;
 
-use crate::core::pack::Pack;
 use crate::domain::ecosystem::Ecosystem;
-use crate::gate::load_ecosystems::load_ecosystems;
-use crate::packs::all;
+use crate::logic::core::pack::Pack;
+use crate::logic::packs::all;
+use crate::tasks::load_ecosystems::load_ecosystems;
 
 const HEADS: [&str; 7] = [
     "language",

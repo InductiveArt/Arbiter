@@ -1,5 +1,5 @@
-use arbiter::packs::graphed;
-use arbiter::tasks::rhymes::rhymes;
+use arbiter::logic::packs::graphed;
+use arbiter::queries::rhymes::rhymes;
 
 const RHYME: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rhyme");
 

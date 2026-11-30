@@ -1,8 +1,8 @@
 use std::process::ExitCode;
 
-use crate::core::rule::Power;
-use crate::core::stance::Stance;
-use crate::tasks::laws;
+use crate::logic::core::rule::Power;
+use crate::logic::core::stance::Stance;
+use crate::logic::laws;
 
 pub fn run(arguments: &[String]) -> ExitCode {
     if arguments.first().map(String::as_str) == Some("rules") {
@@ -23,7 +23,7 @@ pub fn run(arguments: &[String]) -> ExitCode {
 // The tag column answers origin and power at a glance: a core row holds
 // on one graph, a record row waits for the user's record.
 fn matrix() {
-    let packs = crate::packs::all();
+    let packs = crate::logic::packs::all();
     let width = laws::matrix()
         .iter()
         .map(|rule| rule.name.len())
@@ -94,7 +94,7 @@ fn ruled(asked: &str) -> ExitCode {
         if laws::per_language(asked) {
             labeled("found", "by each language's pack, stance by stance");
             println!();
-            for pack in crate::packs::all() {
+            for pack in crate::logic::packs::all() {
                 match pack.stances().of(asked) {
                     Some(Stance::Held) => println!("  {:10} held", pack.label()),
                     Some(Stance::Never(why)) => println!("  {:10} never — {why}", pack.label()),

@@ -4,13 +4,22 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::domain::ecosystem::Config;
+use crate::domain::file::File;
+
+// The word a program is handed the folder of its config files by.
+pub const PACK: &str = "{pack}";
+
+// The word a program is handed its staging folder by.
+pub const STAGED: &str = "{staged}";
 
 // One program to start: the name its run goes by in the record, the program
 // with the words handed to it, the folder it is started in, by its absolute
 // path, the config files handed to it, written where a word holding `{pack}`
-// points once it starts, and, when its run stands for a fact about the files
-// of the unit it runs in, the digest of that unit's input cone, so a run over
-// other files is another value.
+// points once it starts, and, when its run stands for a fact about files, the
+// digest of those files, so a run over other files is another value: a
+// unit's input cone for a tool run in it. A word holding `{staged}` is given
+// an empty folder of the run's own, and every file the program leaves there
+// is told with how it ended.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Subprocess {
     pub name: String,
@@ -21,15 +30,26 @@ pub struct Subprocess {
     pub cone: Option<String>,
 }
 
-// How one program ended and all it printed, held as text so the value reads
-// back whole wherever it is handed; a byte that is not UTF-8 reads as the
-// replacement character.
+impl Subprocess {
+    // Whether a word hands the program a staging folder.
+    pub fn stages(&self) -> bool {
+        self.arguments.iter().any(|word| word.contains(STAGED))
+    }
+}
+
+// How one program ended, all it printed, held as text so the value reads
+// back whole wherever it is handed, a byte that is not UTF-8 read as the
+// replacement character, and every file it left in its staging folder: each
+// by its path from that folder, its size and the digest of its content, in
+// the order of their paths. A run replayed from the cache tells the files
+// without holding them, so a later read compares by digest.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SubprocessExit {
     pub code: Option<i32>,
     pub signal: Option<i32>,
     pub stdout: String,
     pub stderr: String,
+    pub staged: Vec<File>,
 }
 
 impl SubprocessExit {
@@ -43,5 +63,10 @@ impl SubprocessExit {
             (None, Some(signal)) => format!("{program} was ended by signal {signal}"),
             (None, None) => format!("{program} ended with no exit code"),
         }
+    }
+
+    // All the program printed, on both streams.
+    pub fn printed(&self) -> String {
+        format!("{}{}", self.stdout, self.stderr)
     }
 }

@@ -1,8 +1,12 @@
+use std::fs;
+use std::path::Path;
+use std::process::Command;
 use std::process::ExitCode;
 
-use crate::core::suppression::Suppression;
-use crate::ledger;
-use crate::packs::graphed;
+use crate::logic::core::reference::Reference;
+use crate::logic::core::suppression::Suppression;
+use crate::logic::ledger;
+use crate::logic::packs::graphed;
 
 pub fn run(arguments: &[String]) -> ExitCode {
     if arguments.first().map(String::as_str) == Some("ledger") {
@@ -34,8 +38,8 @@ pub fn run(arguments: &[String]) -> ExitCode {
                         path.to_string_lossy()
                     );
                     for pack in &found.packs {
-                        for line in pack.record(&found.root, &found.repo) {
-                            println!("sign: {line}");
+                        for reference in pack.references(&found.root, &found.repo) {
+                            println!("sign: {}", recorded(&found.root, &reference));
                         }
                     }
                     return ExitCode::SUCCESS;
@@ -57,9 +61,41 @@ pub fn run(arguments: &[String]) -> ExitCode {
     ExitCode::from(2)
 }
 
+// One reference a language keeps, written by the program the language
+// names: the line telling it was recorded, or why it could not be. Signing
+// is the user's own act, outside any gate, so its program is started here.
+fn recorded(root: &Path, reference: &Reference) -> String {
+    let program = &reference.subprocess;
+    if let Some(folder) = root.join(&reference.file).parent() {
+        let _ = fs::create_dir_all(folder);
+    }
+    let finished = Command::new(&program.program)
+        .args(&program.arguments)
+        .current_dir(&program.folder)
+        .output();
+    let refused = match finished {
+        Err(_) => format!("{} did not start", program.program),
+        Ok(output) if output.status.success() => {
+            return format!(
+                "{} recorded in {}",
+                reference.what,
+                reference.file.to_string_lossy()
+            );
+        }
+        Ok(output) => format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .trim()
+        .to_string(),
+    };
+    format!("{} could not be recorded: {refused}", reference.what)
+}
+
 // The signature's account: everything signing records, counted against what
 // stands today, with each delta listed where one exists.
-fn ledgered(found: &crate::core::graph::Graph) -> ExitCode {
+fn ledgered(found: &crate::logic::core::graph::Graph) -> ExitCode {
     let counted = ledger::counted(found);
     let reference = ledger::reference(&found.root);
     match &reference {

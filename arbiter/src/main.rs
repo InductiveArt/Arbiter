@@ -2,7 +2,7 @@ use std::env;
 use std::process::ExitCode;
 
 use arbiter::commands;
-use arbiter::gate::listed;
+use arbiter::tasks::listed;
 use task_runner::attempt::task_process::run_task_process;
 
 fn main() -> ExitCode {

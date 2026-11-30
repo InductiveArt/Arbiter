@@ -1,6 +1,6 @@
-use arbiter::packs::graphed;
-use arbiter::tasks::laws;
-use arbiter::tasks::laws::economy::winnow;
+use arbiter::logic::laws;
+use arbiter::logic::laws::economy::winnow;
+use arbiter::logic::packs::graphed;
 
 const DEMO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/demo");
 
@@ -37,15 +37,15 @@ fn the_fixture_yields_its_known_findings() {
 
 #[test]
 fn a_graph_written_out_and_read_back_finds_what_it_found() {
-    use arbiter::core::graph_data::GraphData;
+    use arbiter::logic::core::graph_data::GraphData;
     let found = graphed(DEMO).expect("the fixture folder exists");
     let text = serde_json::to_string(&GraphData::of(&found).expect("the graph writes out"))
         .expect("the graph is json");
     let back: GraphData = serde_json::from_str(&text).expect("the json reads back");
     let again = back
-        .into_graph(arbiter::packs::all())
+        .into_graph(arbiter::logic::packs::all())
         .expect("each language takes its readings back");
-    let sorted = |graph: &arbiter::core::graph::Graph| {
+    let sorted = |graph: &arbiter::logic::core::graph::Graph| {
         let mut all: Vec<(String, Option<u32>, Option<String>, String)> = laws::findings(graph)
             .into_iter()
             .map(|finding| {
@@ -65,8 +65,8 @@ fn a_graph_written_out_and_read_back_finds_what_it_found() {
         sorted(&found),
         "the same laws find the same"
     );
-    let counted = |graph: &arbiter::core::graph::Graph| -> Vec<String> {
-        arbiter::ledger::counted(graph)
+    let counted = |graph: &arbiter::logic::core::graph::Graph| -> Vec<String> {
+        arbiter::logic::ledger::counted(graph)
             .iter()
             .map(|suppression| suppression.text.clone())
             .collect()
@@ -88,11 +88,11 @@ fn a_graph_written_out_and_read_back_finds_what_it_found() {
 fn every_finding_names_a_law_the_matrix_drills() {
     let found = graphed(DEMO).expect("the fixture folder exists");
     let mut all = laws::findings(&found);
-    all.extend(arbiter::ledger::blanket_findings(&found));
+    all.extend(arbiter::logic::ledger::blanket_findings(&found));
     assert!(!all.is_empty());
     for finding in &all {
         assert!(
-            arbiter::tasks::laws::drillable(finding.rule.as_deref().unwrap_or("")),
+            arbiter::logic::laws::drillable(finding.rule.as_deref().unwrap_or("")),
             "{} is a finding name no rule answers",
             finding.rule.as_deref().unwrap_or("")
         );
@@ -295,7 +295,7 @@ fn a_namespace_import_keeps_the_whole_surface() {
 #[test]
 fn the_ledger_counts_a_named_suppression_and_refuses_a_blanket() {
     let found = graphed(DEMO).expect("the fixture folder exists");
-    let counted = arbiter::ledger::counted(&found);
+    let counted = arbiter::logic::ledger::counted(&found);
     let texts: Vec<&str> = counted
         .iter()
         .map(|suppression| suppression.text.as_str())
@@ -306,7 +306,7 @@ fn the_ledger_counts_a_named_suppression_and_refuses_a_blanket() {
     assert!(texts.contains(&"#[ignore]"));
     assert!(texts.contains(&"it.skip"));
     assert!(texts.contains(&"buf:lint:ignore ENUM_VALUE_PREFIX"));
-    let blankets = arbiter::ledger::blankets(&found);
+    let blankets = arbiter::logic::ledger::blankets(&found);
     assert_eq!(blankets.len(), 2);
     assert!(blankets
         .iter()
@@ -433,7 +433,7 @@ fn a_record_blanket_is_refused_never_recorded() {
     )
     .expect("the folder is writable");
 
-    let (subjects, findings) = arbiter::core::record::read(&root);
+    let (subjects, findings) = arbiter::logic::core::record::read(&root);
     assert!(subjects.is_empty(), "a refused entry records nothing");
     let named: Vec<&str> = findings
         .iter()
@@ -467,7 +467,7 @@ fn a_record_suppression_is_counted_in_the_account() {
     .expect("the folder is writable");
 
     let found = graphed(&root.to_string_lossy()).expect("the folder exists");
-    let counted = arbiter::ledger::counted(&found);
+    let counted = arbiter::logic::ledger::counted(&found);
     assert_eq!(counted.len(), 1);
     assert_eq!(counted[0].text, "unused-dependency python coverage .");
     let _ = fs::remove_dir_all(&root);
@@ -475,7 +475,7 @@ fn a_record_suppression_is_counted_in_the_account() {
 
 #[test]
 fn the_resolved_graph_draws_itself_declared_against_real() {
-    use arbiter::core::measures::drawn;
+    use arbiter::logic::core::measures::drawn;
     use std::fs;
     let root = std::env::temp_dir().join(format!("arbiter-drawn-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -547,7 +547,7 @@ fn a_declared_folder_consents_both_ways_inside_its_unit() {
     .expect("the folder is writable");
 
     let consenting = graphed(&root.to_string_lossy()).expect("the folder exists");
-    let folder_findings = |found: &arbiter::core::graph::Graph| -> Vec<(String, String)> {
+    let folder_findings = |found: &arbiter::logic::core::graph::Graph| -> Vec<(String, String)> {
         laws::findings(found)
             .iter()
             .filter(|finding| finding.rule.as_deref().unwrap_or("").contains("folder"))
@@ -797,7 +797,7 @@ fn an_exact_member_set_quiets_one_cycle_and_stales_when_it_dissolves() {
 
 #[test]
 fn the_tangles_read_lists_entangled_siblings_largest_first() {
-    use arbiter::core::measures::tangles;
+    use arbiter::logic::core::measures::tangles;
     use std::fs;
     let root = std::env::temp_dir().join(format!("arbiter-tangles-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -833,7 +833,7 @@ fn the_tangles_read_lists_entangled_siblings_largest_first() {
 
 #[test]
 fn the_families_of_every_folder_travel_with_the_snapshot() {
-    use arbiter::core::measures::families;
+    use arbiter::logic::core::measures::families;
     use std::fs;
     let root = std::env::temp_dir().join(format!("arbiter-families-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -1267,7 +1267,7 @@ fn a_rust_file_marked_generated_is_read_for_what_it_uses_and_holds_no_finding() 
     }
 
     let found = graphed(&root.to_string_lossy()).expect("the folder exists");
-    let counted: Vec<String> = arbiter::ledger::counted(&found)
+    let counted: Vec<String> = arbiter::logic::ledger::counted(&found)
         .iter()
         .map(|suppression| suppression.file.to_string_lossy().into_owned())
         .collect();

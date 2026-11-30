@@ -47,7 +47,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
 pub fn taught() {
     println!(
         "arbiter {} gates a repository: the resolved graph held to its laws, and each unit's pinned tools.",
-        crate::core::VERSION
+        crate::logic::core::VERSION
     );
     println!();
     let width = COMMANDS
