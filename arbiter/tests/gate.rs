@@ -359,7 +359,7 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          next reads: the languages mend their own findings, the generated code differing from \
          the code staged for it is written again from its contracts, then each tool that can \
          repair what it finds does, unit by unit; a fixture is never repaired, and a repair \
-         that does not succeed is told\n  \
+         that does not succeed is told, as is each file a program changed\n  \
          reads   Folder, FoundUnits, Vec<Ecosystem>, Vec<SubprocessExit>\n  \
          leaves  Repairs\n  \
          limits  no time limit, one attempt, computed every run\n\

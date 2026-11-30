@@ -5,15 +5,12 @@ use crate::domain::folder::Folder;
 use crate::logic::core::listing::committed::committed;
 use crate::logic::core::listing::list;
 use crate::logic::core::listing::Listing;
+use crate::logic::packs::outputs;
 
 // The listing of the folder, each folder holding a repository of its own
 // noted and the walk's counts measured.
 pub fn list_files(context: &mut TaskContext, folder: &Folder) -> Result<Listing, TaskFailure> {
-    let languages = crate::logic::packs::all();
-    let outputs: Vec<&str> = languages
-        .iter()
-        .flat_map(|language| language.outputs().iter().copied())
-        .collect();
+    let outputs = outputs();
     let carried = committed(&folder.path);
     let listing = list(&folder.path, &outputs, &carried, &mut || {
         context.checkpoint().map_err(|failure| failure.reason)

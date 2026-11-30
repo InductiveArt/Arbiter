@@ -3,10 +3,14 @@ use task_runner::record::task_failure::TaskFailure;
 
 use crate::domain::check_outcome::CheckOutcome;
 use crate::domain::ecosystem::Ecosystem;
+use crate::domain::file::File;
 use crate::domain::folder::Folder;
+use crate::domain::repairs::Repairs;
 use crate::domain::tool_run::ToolRun;
 use crate::domain::unit::shown;
 use crate::domain::unit::Unit;
+use crate::tasks::repair_units::changed;
+use crate::tasks::repair_units::listed;
 use crate::tasks::repair_units::unrepaired;
 
 // Each tool that can repair what it finds, run in every unit of its ecosystem
@@ -14,16 +18,21 @@ use crate::tasks::repair_units::unrepaired;
 // their tools in the order the record writes them. A unit whose marker only
 // lists members is repaired through its members. A repair that does not exit
 // with 0, or cannot start, is one outcome that did not pass; each repair's
-// configs and all it printed are kept in a folder of its own.
+// configs and all it printed are kept in a folder of its own. The unit is
+// listed before its first repair and after each, and a note names every file
+// a repair changed, whether it succeeded or not.
 pub fn fix_tools(
     context: &mut TaskContext,
     folder: &Folder,
     units: &[&Unit],
     ecosystems: &[Ecosystem],
-) -> Result<Vec<CheckOutcome>, TaskFailure> {
+) -> Result<Repairs, TaskFailure> {
+    let mut notes = Vec::new();
     let mut failed = Vec::new();
     let mut ran: u32 = 0;
     for unit in units {
+        let at = folder.path.join(&unit.path);
+        let mut before: Option<Vec<File>> = None;
         for ecosystem in ecosystems {
             let held = unit
                 .markers
@@ -47,8 +56,16 @@ pub fn fix_tools(
                 let name = format!("{} in {}", tool.name, shown(&unit.path));
                 context.note(format!("repairing: {name}"));
                 let kept = context.dir().join("repairs").join(ran.to_string());
-                let subprocess = run.subprocess(name, &folder.path.join(&unit.path), None);
-                if let Some((output, seconds)) = unrepaired(context, &subprocess, &kept) {
+                let was = match before.take() {
+                    Some(files) => files,
+                    None => listed(context, &at)?,
+                };
+                let subprocess = run.subprocess(name.clone(), &at, None);
+                let told = unrepaired(context, &subprocess, &kept);
+                let is = listed(context, &at)?;
+                notes.extend(changed(&name, &unit.path, &was, &is));
+                before = Some(is);
+                if let Some((output, seconds)) = told {
                     failed.push(CheckOutcome {
                         check: tool.name.clone(),
                         unit: unit.path.clone(),
@@ -63,5 +80,92 @@ pub fn fix_tools(
         }
     }
     context.measure("repairs", f64::from(ran));
-    Ok(failed)
+    Ok(Repairs { notes, failed })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::env;
+    use std::fs;
+    use std::path::PathBuf;
+
+    use task_runner::context::stop_token::StopToken;
+    use task_runner::context::task_context::TaskContext;
+    use task_runner::contract::RunId;
+    use task_runner::contract::TaskAttemptId;
+
+    use super::fix_tools;
+    use crate::domain::ecosystem::Ecosystem;
+    use crate::domain::ecosystem::Tool;
+    use crate::domain::folder::Folder;
+    use crate::domain::marker::Marker;
+    use crate::domain::unit::Unit;
+
+    // A tool whose repair is the script given.
+    fn tool(name: &str, script: &str) -> Tool {
+        Tool {
+            name: name.to_string(),
+            run: vec!["true".to_string()],
+            fix: Some(vec!["sh".to_string(), "-c".to_string(), script.to_string()]),
+            findings: None,
+        }
+    }
+
+    #[test]
+    fn each_file_a_repair_changed_is_named_after_it_even_when_the_repair_failed() {
+        let root = env::temp_dir().join(format!(
+            "arbiter-fix-tools-{}-{}",
+            std::process::id(),
+            RunId::next()
+        ));
+        let unit = root.join("app");
+        fs::create_dir_all(unit.join("src")).expect("the unit is made");
+        for (file, content) in [("src/a.py", "a"), ("src/b.py", "b"), ("src/old.py", "old")] {
+            fs::write(unit.join(file), content).expect("a file is written");
+        }
+        let ecosystem = Ecosystem {
+            name: "python".to_string(),
+            marker: "pyproject.toml".to_string(),
+            members_only: None,
+            tools: vec![
+                tool("format_python", "printf A > src/a.py"),
+                tool("lint_python", "true"),
+                tool(
+                    "check_python",
+                    "printf new > src/new.py; rm src/old.py; exit 1",
+                ),
+            ],
+            configs: Vec::new(),
+        };
+        let app = Unit {
+            path: PathBuf::from("app"),
+            markers: vec![Marker {
+                path: PathBuf::from("app/pyproject.toml"),
+                ecosystem: "python".to_string(),
+                members_only: false,
+            }],
+            files: Vec::new(),
+        };
+        let mut context = TaskContext::new(
+            TaskAttemptId::new(RunId::next(), "repair_units", 1),
+            StopToken::new(),
+            root.join("attempt"),
+        );
+        let repairs = fix_tools(
+            &mut context,
+            &Folder { path: root.clone() },
+            &[&app],
+            &[ecosystem],
+        )
+        .expect("the repairs are run");
+        assert_eq!(
+            repairs.notes,
+            [
+                "format_python in app changed app/src/a.py",
+                "check_python in app changed app/src/new.py (new), app/src/old.py (removed)",
+            ]
+        );
+        assert_eq!(repairs.failed.len(), 1, "the repair exiting with 1 is told");
+        let _ = fs::remove_dir_all(&root);
+    }
 }

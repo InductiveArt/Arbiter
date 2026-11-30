@@ -38,6 +38,15 @@ pub fn all() -> Vec<Box<dyn Pack>> {
     ]
 }
 
+// Every folder name a language keeps its build output under, which no
+// listing reads.
+pub fn outputs() -> Vec<&'static str> {
+    all()
+        .iter()
+        .flat_map(|language| language.outputs().iter().copied())
+        .collect()
+}
+
 // The language going by the name, when arbiter reads one.
 pub fn language(name: &str) -> Option<Box<dyn Pack>> {
     all().into_iter().find(|pack| pack.label() == name)

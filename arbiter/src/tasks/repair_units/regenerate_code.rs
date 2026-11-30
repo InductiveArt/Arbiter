@@ -4,8 +4,11 @@ use task_runner::context::task_context::TaskContext;
 use task_runner::record::task_failure::TaskFailure;
 
 use crate::domain::check_outcome::CheckOutcome;
+use crate::domain::repairs::Repairs;
 use crate::domain::subprocess::SubprocessExit;
 use crate::tasks::list_regenerations::Regeneration;
+use crate::tasks::repair_units::changed;
+use crate::tasks::repair_units::listed;
 use crate::tasks::repair_units::unrepaired;
 
 // Each unit's generated code written again where it differs from the code
@@ -15,12 +18,12 @@ use crate::tasks::repair_units::unrepaired;
 // regenerations are listed; a staging or a repair that did not succeed is
 // one outcome that did not pass, and what the repair left is the gate's to
 // compare. A language arbiter does not read fails the repair, as it fails
-// the gate's reading.
+// the gate's reading. A note names every file a regeneration changed.
 pub fn regenerate_code(
     context: &mut TaskContext,
     regenerations: &[Regeneration],
     staged: &[SubprocessExit],
-) -> Result<Vec<CheckOutcome>, TaskFailure> {
+) -> Result<Repairs, TaskFailure> {
     if staged.len() != regenerations.len() {
         return Err(TaskFailure::from(format!(
             "{} regenerations are listed, and the exits of {} were handed",
@@ -28,6 +31,7 @@ pub fn regenerate_code(
             staged.len()
         )));
     }
+    let mut notes = Vec::new();
     let mut failed = Vec::new();
     let mut regenerated: u32 = 0;
     for (regeneration, exit) in regenerations.iter().zip(staged) {
@@ -50,12 +54,20 @@ pub fn regenerate_code(
                 .dir()
                 .join("regenerations")
                 .join(regenerated.to_string());
+            let was = listed(context, home)?;
             let told = unrepaired(context, &regeneration.repair, &kept);
             if told.is_none() {
                 for orphan in &drift.orphans {
                     let _ = fs::remove_file(home.join(orphan));
                 }
             }
+            let is = listed(context, home)?;
+            notes.extend(changed(
+                &regeneration.repair.name,
+                &regeneration.unit,
+                &was,
+                &is,
+            ));
             told
         } else {
             Some((exit.printed(), 0.0))
@@ -73,7 +85,7 @@ pub fn regenerate_code(
         }
     }
     context.measure("regenerated", f64::from(regenerated));
-    Ok(failed)
+    Ok(Repairs { notes, failed })
 }
 
 #[cfg(test)]
@@ -176,13 +188,17 @@ mod tests {
             ],
         );
         let mut context = context(&root);
-        let failed = regenerate_code(
+        let repairs = regenerate_code(
             &mut context,
             &[regeneration(&root, "printf new > gen/shop_pb.ts")],
             &[staged(0, "new")],
         )
         .expect("the repair is run");
-        assert!(failed.is_empty(), "the repair succeeded");
+        assert!(repairs.failed.is_empty(), "the repair succeeded");
+        assert_eq!(
+            repairs.notes,
+            ["stale-generated in work changed work/gen/gone_pb.ts (removed), work/gen/shop_pb.ts"]
+        );
         assert_eq!(read(&root, "gen/shop_pb.ts").as_deref(), Some("new"));
         assert_eq!(read(&root, "gen/gone_pb.ts"), None, "an orphan is deleted");
         assert_eq!(read(&root, "src/own.ts").as_deref(), Some("handwritten"));
@@ -199,13 +215,14 @@ mod tests {
     fn code_differing_nowhere_from_the_code_staged_starts_no_repair() {
         let root = ground("clean", &[("gen/shop_pb.ts", "same")]);
         let mut context = context(&root);
-        let failed = regenerate_code(
+        let repairs = regenerate_code(
             &mut context,
             &[regeneration(&root, "touch repaired")],
             &[staged(0, "same")],
         )
         .expect("nothing is to repair");
-        assert!(failed.is_empty());
+        assert_eq!(repairs.notes, Vec::<String>::new());
+        assert!(repairs.failed.is_empty());
         assert_eq!(read(&root, "repaired"), None, "no program was started");
         let attempt = context.finished(RunRecord::passed());
         assert_eq!(attempt.measures.get("regenerated"), Some(&0.0));
@@ -222,7 +239,7 @@ mod tests {
                 ("gen/gone_pb.ts", "no contract generates this"),
             ],
         );
-        let failed = regenerate_code(
+        let repairs = regenerate_code(
             &mut context(&root),
             &[
                 regeneration(&root, "touch repaired"),
@@ -231,8 +248,10 @@ mod tests {
             &[staged(1, "new"), staged(0, "new")],
         )
         .expect("both are read");
+        assert_eq!(repairs.notes, Vec::<String>::new(), "nothing was changed");
         assert_eq!(
-            failed
+            repairs
+                .failed
                 .iter()
                 .map(|outcome| (
                     outcome.check.as_str(),
