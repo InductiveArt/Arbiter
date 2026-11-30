@@ -138,4 +138,22 @@ export const Skip = {
             .collect();
         assert_eq!(names, ["width"]);
     }
+
+    #[test]
+    fn every_exported_declaration_is_offered_a_type_as_a_value_is() {
+        let source = "\
+export type Fields = { name: string };
+export interface Linking { from: string }
+export enum Performed { Done }
+export abstract class Shape {}
+export const area = 1;
+type Kept = string;
+";
+        let (_, offered) = read(Path::new("ontology.ts"), source, true).expect("it parses");
+        let names: Vec<&str> = offered
+            .iter()
+            .map(|definition| definition.name.as_str())
+            .collect();
+        assert_eq!(names, ["Fields", "Linking", "Performed", "Shape", "area"]);
+    }
 }
