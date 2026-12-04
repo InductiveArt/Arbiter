@@ -72,9 +72,9 @@ mod tests {
     use crate::domain::ecosystem::Ecosystem;
 
     #[test]
-    fn every_run_layered_on_a_unit_s_environment_is_started_by_one_pinned_uv() {
+    fn every_run_layered_on_a_unit_s_environment_is_started_by_a_pinned_uv() {
         let record: Ecosystem = toml::from_str(ADAPTER).expect("the record reads");
-        let mut pins = Vec::new();
+        let mut pinned = 0;
         for tool in &record.tools {
             for words in [Some(&tool.run), tool.fix.as_ref()].into_iter().flatten() {
                 assert_ne!(
@@ -86,13 +86,10 @@ mod tests {
                 if words.first().map(String::as_str) == Some("uvx")
                     && words.get(1).is_some_and(|word| word.starts_with("uv@"))
                 {
-                    pins.push(words[1].as_str());
+                    pinned += 1;
                 }
             }
         }
-        assert!(!pins.is_empty(), "the record starts uv for some check");
-        pins.sort_unstable();
-        pins.dedup();
-        assert_eq!(pins.len(), 1, "one uv starts every layered run: {pins:?}");
+        assert!(pinned > 0, "the record starts a pinned uv for some check");
     }
 }

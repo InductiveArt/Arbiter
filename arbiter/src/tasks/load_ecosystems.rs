@@ -33,6 +33,8 @@ pub fn load_ecosystems() -> Result<Vec<Ecosystem>, TaskFailure> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+    use std::collections::BTreeSet;
     use std::env;
 
     use task_runner::context::stop_token::StopToken;
@@ -197,6 +199,64 @@ mod tests {
                 ("lint_typescript", Reader::GithubAnnotations, None),
             ]
         );
+    }
+
+    // The package a word pins and the version it pins it at, as `name@1.2`,
+    // `@scope/name@1.2`, `--package=name@1.2` or `name==1.2` write it.
+    fn pinned(word: &str) -> Option<(&str, &str)> {
+        let word = word.strip_prefix("--package=").unwrap_or(word);
+        let (package, version) = word.split_once("==").or_else(|| word.rsplit_once('@'))?;
+        let numbered = version.starts_with(|first: char| first.is_ascii_digit());
+        (!package.is_empty() && numbered).then_some((package, version))
+    }
+
+    #[test]
+    fn every_package_a_record_pins_is_pinned_at_one_version_wherever_it_is_started() {
+        let loaded = load_ecosystems().expect("the records are read");
+        let mut versions: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for tool in loaded.iter().flat_map(|ecosystem| ecosystem.tools.iter()) {
+            let root = tool
+                .findings
+                .as_ref()
+                .and_then(|reading| reading.root.as_ref());
+            for words in [Some(&tool.run), tool.fix.as_ref(), root]
+                .into_iter()
+                .flatten()
+            {
+                for (package, version) in words.iter().filter_map(|word| pinned(word)) {
+                    versions.entry(package).or_default().insert(version);
+                }
+            }
+        }
+        assert!(
+            versions.contains_key("ruff") && versions.contains_key("@biomejs/biome"),
+            "the pins are read: {versions:?}"
+        );
+        let split: Vec<_> = versions
+            .iter()
+            .filter(|(_, pinned)| pinned.len() > 1)
+            .collect();
+        assert!(
+            split.is_empty(),
+            "pinned at more than one version: {split:?}"
+        );
+    }
+
+    #[test]
+    fn a_pin_is_read_however_a_run_writes_it() {
+        assert_eq!(pinned("ruff@0.17.1"), Some(("ruff", "0.17.1")));
+        assert_eq!(
+            pinned("@biomejs/biome@2.5.15"),
+            Some(("@biomejs/biome", "2.5.15"))
+        );
+        assert_eq!(
+            pinned("--package=vitest@4.0.17"),
+            Some(("vitest", "4.0.17"))
+        );
+        assert_eq!(pinned("pytest==9.1.1"), Some(("pytest", "9.1.1")));
+        assert_eq!(pinned("@biomejs/biome"), None, "a scope is no version");
+        assert_eq!(pinned("--config-path"), None);
+        assert_eq!(pinned("clippy::wildcard_imports"), None);
     }
 
     #[test]
