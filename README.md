@@ -50,6 +50,27 @@ and the grammar crates' build scripts, which compile each vendored
 system C compiler and its headers (at vendoring: Apple clang 16.0.0); a
 pinned sysroot is the cell's job, not this repository's.
 
+The runner's contract is generated offline as well: `task_runner/buf.gen.yaml`
+runs `protoc-gen-prost` and `protoc-gen-prost-serde` as one binary,
+`generate-contract`, built from `third_party/rust` behind the `generate`
+feature, never on a registry's servers. The full gate therefore runs on this
+repository without the contract leaving the machine. Only that build runs
+the build scripts of `rustix` and `getrandom`; no other build compiles them.
+
+Vendoring covers both projects in one pass, so each crate is copied once:
+
+```
+cargo vendor --manifest-path task_runner/Cargo.toml --sync arbiter/Cargo.toml third_party/rust
+```
+
+A crate both locks hold stays at one version. When a new dependency
+resolves a shared crate to a newer version, pin it back to the other lock's
+version before vendoring, or `third_party` carries both. Run that `cargo
+update --precise` in a copy outside the repository, because inside it the
+registry is the vendored folder. A second version is vendored only where a
+requirement asks for it, as `itertools-0.14.0` sits beside `itertools` for
+`prost-build`.
+
 ## The shape
 
 - A language is a pack - typescript, python, rust, cpp, proto, infra. The
