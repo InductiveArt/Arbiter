@@ -48,8 +48,9 @@ pub fn folders_law() -> Law {
 // The folder grain: inner nodes of a unit hold the same two consents, held
 // over every declared node an edge's end sits under - conjunctively, so a
 // child only tightens what the unit allows. A node governs its border, never
-// its interior. A relative pattern reads in the unit's frame; `//` reaches
-// from the repository root.
+// its interior; a `folder/*` key makes each child of the folder a node of its
+// own, so siblings cross a border to reach one another. A relative pattern
+// reads in the unit's frame; `//` reaches from the repository root.
 fn instances(found: &Graph) -> Vec<Finding> {
     let Ok(text) = fs::read_to_string(found.root.join(DECLARATIONS)) else {
         return Vec::new();
@@ -120,12 +121,12 @@ fn instances(found: &Graph) -> Vec<Finding> {
         let s_repo = edge.file.to_string_lossy().to_string();
         let t_repo = found.defs[edge.def].file.to_string_lossy().to_string();
         for (at, node) in nodes.iter().enumerate() {
+            let source = governed(&node.path, &s_rel);
+            let target = governed(&node.path, &t_rel);
             // An edge wholly inside a node is its interior, not its border.
-            if node.unit == src
-                && covers(&node.path, &s_rel)
-                && !(same && covers(&node.path, &t_rel))
-            {
-                if let Some(deps) = &node.deps {
+            let interior = same && source.is_some() && source == target;
+            if node.unit == src && !interior {
+                if let (Some(home), Some(deps)) = (&source, &node.deps) {
                     let mut consented = false;
                     for (entry, pattern) in deps.iter().enumerate() {
                         if consents(pattern, same, &t_rel, &t_repo) {
@@ -139,8 +140,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
                         } else {
                             format!("//{t_repo}")
                         };
-                        let reason =
-                            format!("{s_rel} uses {shown}, which {} does not declare", node.path);
+                        let reason = format!("{s_rel} uses {shown}, which {home} does not declare");
                         if seen.insert((edge.file.clone(), edge.line, reason.clone())) {
                             findings.push(Finding::integrity(
                                 &edge.file,
@@ -152,11 +152,8 @@ fn instances(found: &Graph) -> Vec<Finding> {
                     }
                 }
             }
-            if node.unit == dst
-                && covers(&node.path, &t_rel)
-                && !(same && covers(&node.path, &s_rel))
-            {
-                if let Some(visibility) = &node.visibility {
+            if node.unit == dst && !interior {
+                if let (Some(_), Some(visibility)) = (&target, &node.visibility) {
                     let mut invited = false;
                     for (entry, pattern) in visibility.iter().enumerate() {
                         if consents(pattern, same, &s_rel, &s_repo) {
@@ -217,6 +214,26 @@ fn instances(found: &Graph) -> Vec<Finding> {
         }
     }
     findings
+}
+
+// The node a declared key makes of a path: the key itself when it covers
+// the path, or for a `folder/*` key the child of the folder the path sits in.
+// A path the key does not reach has no node.
+fn governed(key: &str, path: &str) -> Option<String> {
+    let Some(base) = key.strip_suffix("/*").or((key == "*").then_some("")) else {
+        return covers(key, path).then(|| key.to_string());
+    };
+    let rest = if base.is_empty() {
+        path
+    } else {
+        path.strip_prefix(base)?.strip_prefix('/')?
+    };
+    let child = rest.split('/').next().filter(|child| !child.is_empty())?;
+    Some(if base.is_empty() {
+        child.to_string()
+    } else {
+        format!("{base}/{child}")
+    })
 }
 
 // A folder pattern covers itself and everything below; `*` covers all. The

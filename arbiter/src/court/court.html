@@ -168,6 +168,11 @@ const ownerOf = place => {
   return best;
 };
 const fullOf = (unit, child) => unit === "." ? child : unit + "/" + child;
+// The inner declaration a place answers to: its own key, or a "folder/*" key
+// that makes each child of the folder a node of its own.
+const innerOf = (declared, rel) => declared && rel && declared.inner.find(i =>
+  i.path === rel || (i.path.endsWith("/*") && rel.slice(0, rel.lastIndexOf("/")) === i.path.slice(0, -2))
+  || (i.path === "*" && !rel.includes("/")));
 const CHILDREN = { units: new Set() };
 const register = place => {
   const unit = ownerOf(place);
@@ -272,7 +277,7 @@ function scopePanel(scope) {
       const unit = ownerOf(scope);
       const declared = DATA.declared.find(d => d.name === unit);
       const rel = unit === "." ? scope : scope === unit ? "" : scope.slice(unit.length + 1);
-      const inner = declared && rel && declared.inner.find(i => i.path === rel);
+      const inner = innerOf(declared, rel);
       const intent = scope === unit ? declared : inner;
       if (intent) {
         panelList(panel, "deps (intent)", intent.deps.length ? intent.deps : ["(undeclared)"]);
@@ -583,7 +588,7 @@ function placePanel(place) {
   openPanel(place, "inside unit " + unit, panel => {
     const declared = DATA.declared.find(d => d.name === unit);
     const rel = unit === "." ? place : place.slice(unit.length + 1);
-    const inner = declared && declared.inner.find(i => i.path === rel);
+    const inner = innerOf(declared, rel);
     if (inner) {
       panelList(panel, "deps (intent)", inner.deps.length ? inner.deps : ["(undeclared)"]);
       panelList(panel, "visibility (intent)", inner.visibility.length ? inner.visibility : ["(undeclared)"]);

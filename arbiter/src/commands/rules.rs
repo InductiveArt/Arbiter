@@ -1,5 +1,6 @@
 use std::process::ExitCode;
 
+use crate::gate::seeds;
 use crate::logic::core::rule::Power;
 use crate::logic::core::stance::Stance;
 use crate::logic::laws;
@@ -74,8 +75,9 @@ fn tagged(rule: &str) -> String {
 }
 
 // One rule whole: its law, then each pack's stance - held, open, or never
-// with its why. A core law has no stances; its law is the answer. A
-// group prints every law on its shelf.
+// with its why. A core law has no stances; its law is the answer. A rule
+// the user's record carries ends with that record's form. A group prints
+// every law on its shelf.
 fn ruled(asked: &str) -> ExitCode {
     for (group, members) in laws::groups() {
         if group != asked {
@@ -106,6 +108,19 @@ fn ruled(asked: &str) -> ExitCode {
                 "found",
                 "on the one graph — every unit and import, all languages at once",
             );
+        }
+        if let Power::Record(file) = laws::power(asked) {
+            if let Some(form) = seeds::form(file) {
+                println!();
+                println!("  {file}, its form:");
+                for line in form.lines() {
+                    if line.is_empty() {
+                        println!();
+                    } else {
+                        println!("    {line}");
+                    }
+                }
+            }
         }
         return ExitCode::SUCCESS;
     }

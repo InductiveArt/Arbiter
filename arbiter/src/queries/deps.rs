@@ -4,12 +4,13 @@ use std::process::ExitCode;
 
 use crate::logic::core::measures::drawn;
 use crate::logic::packs::graphed;
+use crate::queries::draft::drafted;
 use crate::queries::query::Query;
 
 pub fn deps_query() -> Query {
     Query {
         name: "deps",
-        line: "what one unit stands on, declared against resolved; bare, the whole graph",
+        line: "what one unit stands on, declared against resolved; a folder drafts its children's entries; bare, the whole graph",
         run: query,
     }
 }
@@ -122,6 +123,8 @@ fn deps(name: &str, found: &crate::logic::core::graph::Graph) -> ExitCode {
             }
         }
     }
+    let home = found.repo.units[unit].path.clone();
+    printed_draft(found, &home);
     ExitCode::SUCCESS
 }
 
@@ -158,7 +161,25 @@ fn scoped(asked: &str, found: &crate::logic::core::graph::Graph) -> ExitCode {
             println!("    {file}");
         }
     }
+    printed_draft(found, &scope);
     ExitCode::SUCCESS
+}
+
+// The folder's children as `.arbiter/units.toml` entries, when it has any
+// child an import crosses into or out of.
+fn printed_draft(found: &crate::logic::core::graph::Graph, scope: &Path) {
+    let draft = drafted(found, scope);
+    if draft.is_empty() {
+        return;
+    }
+    println!("  draft, the inner entries today's imports satisfy:");
+    for line in draft {
+        if line.is_empty() {
+            println!();
+        } else {
+            println!("    {line}");
+        }
+    }
 }
 
 // The whole resolved unit graph as one mermaid fence, declared against real:

@@ -11,10 +11,10 @@ what they decide.
 
 | Command | Does | Changes files |
 |---|---|---|
-| `arbiter gate .` | run every check and every law; red names what stands between the code and clean. Warm by default: a unit green under an unchanged input cone skips its tools. `--cold` reads no store; `--fix` is the same run, repairs first: packs mend their own findings, tools apply safe fixes. | with `--fix` |
+| `arbiter gate .` | run every check and every law over the whole repository the folder sits in; red names what stands between the code and clean. Warm by default: a unit green under an unchanged input cone skips its tools. `--cold` reads no store; `--fix` is the same run, repairs first: packs mend their own findings, tools apply safe fixes. | with `--fix` |
 | `arbiter find [rule] .` | every tool-free finding, as JSON lines, in seconds; a rule names one law's instances. | no |
 | `arbiter find references <name> .` | every definition of a name and each resolved use. | no |
-| `arbiter find deps [unit|path]` | what one unit stands on, declared against resolved; a folder or file at its own grain; bare, the whole graph as mermaid. | no |
+| `arbiter find deps [unit|path]` | what one unit stands on, declared against resolved; a folder or file at its own grain, its children drafted as units.toml entries; bare, the whole graph as mermaid. | no |
 | `arbiter find clones .` | structurally equal functions, largest first; a measure, never findings. An exact clone reads identically; a renamed clone has the same structure with other identifiers or literals. | no |
 | `arbiter ledger .` | the signature's account: suppressions and third parties against the reference. | no |
 | `arbiter ledger sign .` | record today's account as the reference: the user's signature. **Never run it.** | yes |
@@ -160,7 +160,8 @@ Each finding has one expected fix. A suppression is never one of them.
 
 `.arbiter/` holds the written decisions beside the computed facts:
 `units.toml` (the declared unit graph, and each unit's inner folder graph
-under `inner`), `suppressions.toml` (the record suppressions, one rule each),
+under `inner`; `arbiter rules` on any rule it decides prints its form, and
+`arbiter find deps <folder>` drafts the entries today's imports satisfy), `suppressions.toml` (the record suppressions, one rule each),
 `licenses.toml` (the license allow list),
 `reference.json` and `contracts/` (what `ledger sign` recorded) - all
 committed. `last/` is the newest run, overwritten every time, never

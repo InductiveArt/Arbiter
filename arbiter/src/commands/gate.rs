@@ -18,7 +18,20 @@ pub fn run(arguments: &[String]) -> ExitCode {
             .find(|argument| !argument.starts_with("--"))
             .cloned()
             .unwrap_or_else(|| ".".to_string());
-        let gaps = crate::gate::preflight::preflight(Path::new(&asked));
+        let root = match gate::run::root(&asked) {
+            Ok(root) => root,
+            Err(reason) => {
+                eprintln!("{command}: {reason}");
+                return ExitCode::from(2);
+            }
+        };
+        if Path::new(&asked).canonicalize().ok().as_deref() != Some(root.as_path()) {
+            println!(
+                "{command}: {asked} sits in {}; the verdict is the whole of it",
+                root.display()
+            );
+        }
+        let gaps = crate::gate::preflight::preflight(&root);
         if !gaps.is_empty() {
             for gap in &gaps {
                 eprintln!("{command}: {gap}");
@@ -30,7 +43,7 @@ pub fn run(arguments: &[String]) -> ExitCode {
         }
         // This binary performs every attempt of the gate's plans.
         let runner = Runner::new().task_arguments(&["attempt"]);
-        let run = match gate::run::run(&asked, fixing, cold, runner) {
+        let run = match gate::run::run(&root, fixing, cold, runner) {
             Ok(run) => run,
             Err(reason) => {
                 eprintln!("{command}: {reason}");

@@ -3,7 +3,7 @@
 pub const COMMANDS: &[(&str, &str)] = &[
     (
         "gate [--fix] [--cold]",
-        "run every check and every law; red names what stands between the code and clean",
+        "run every check and every law over the whole repository the folder sits in; red names what stands between the code and clean",
     ),
     (
         "find [rule]",
@@ -15,7 +15,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "find deps [unit|path]",
-        "what one unit stands on, declared against resolved; a folder or file at its own grain; bare, the whole graph as mermaid",
+        "what one unit stands on, declared against resolved; a folder or file at its own grain, its children drafted as units.toml entries; bare, the whole graph as mermaid",
     ),
     (
         "find clones",

@@ -1,6 +1,7 @@
 use arbiter::logic::laws;
 use arbiter::logic::laws::economy::winnow;
 use arbiter::logic::packs::graphed;
+use arbiter::queries::draft::drafted;
 
 const DEMO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/demo");
 
@@ -702,6 +703,125 @@ fn a_file_declares_as_a_leaf_of_the_folder_tree() {
         .collect();
     names.sort();
     assert_eq!(names, ["stale-folder-grant", "uninvited-folder-use"]);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_starred_key_keeps_each_child_of_the_folder_apart_from_its_siblings() {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("arbiter-starred-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    for folder in ["app", "services", ".arbiter"] {
+        fs::create_dir_all(root.join(folder)).expect("the folder is writable");
+    }
+    fs::write(
+        root.join("pyproject.toml"),
+        "[project]\nname = \"demo\"\nversion = \"0\"\n",
+    )
+    .expect("the folder is writable");
+    fs::write(
+        root.join("services/billing.py"),
+        "def charge() -> int:\n    return 1\n",
+    )
+    .expect("the folder is writable");
+    fs::write(
+        root.join("services/orders.py"),
+        "def place() -> int:\n    return 2\n",
+    )
+    .expect("the folder is writable");
+    fs::write(
+        root.join("app/main.py"),
+        "from services.billing import charge\nfrom services.orders import place\n\nprint(charge() + place())\n",
+    )
+    .expect("the folder is writable");
+    fs::write(
+        root.join(".arbiter/units.toml"),
+        "[units.\".\".inner.\"services/*\"]\nvisibility = [\"app\"]\n",
+    )
+    .expect("the folder is writable");
+    let folder_reasons = |found: &arbiter::logic::core::graph::Graph| -> Vec<String> {
+        laws::findings(found)
+            .iter()
+            .filter(|finding| finding.rule.as_deref().unwrap_or("").contains("folder"))
+            .map(|finding| finding.reason.clone())
+            .collect()
+    };
+    let apart = graphed(&root.to_string_lossy()).expect("the folder exists");
+    assert_eq!(
+        folder_reasons(&apart),
+        Vec::<String>::new(),
+        "the app enters each service, and no service enters another"
+    );
+
+    fs::write(
+        root.join("services/orders.py"),
+        "from services.billing import charge\n\n\ndef place() -> int:\n    return charge()\n",
+    )
+    .expect("the folder is writable");
+    let crossed = graphed(&root.to_string_lossy()).expect("the folder exists");
+    assert_eq!(
+        folder_reasons(&crossed),
+        ["services/orders.py uses services/billing.py, which only app may"],
+        "a sibling crosses the other's border like any outsider"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_draft_names_each_child_where_its_paths_part_and_holds_today() {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("arbiter-draft-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    for folder in ["pkg/domain", "pkg/services", "tests", ".arbiter"] {
+        fs::create_dir_all(root.join(folder)).expect("the folder is writable");
+    }
+    for (file, content) in [
+        ("pyproject.toml", "[project]\nname = \"demo\"\nversion = \"0\"\n"),
+        ("pkg/messages.py", "class Message:\n    pass\n"),
+        (
+            "pkg/domain/model.py",
+            "from pkg.messages import Message\n\n\ndef build() -> Message:\n    return Message()\n",
+        ),
+        (
+            "pkg/services/orders.py",
+            "from pkg.domain.model import build\n\n\ndef place() -> object:\n    return build()\n",
+        ),
+        (
+            "tests/test_orders.py",
+            "from pkg.services.orders import place\n\n\ndef test_place() -> None:\n    assert place() is not None\n",
+        ),
+    ] {
+        fs::write(root.join(file), content).expect("the folder is writable");
+    }
+    let found = graphed(&root.to_string_lossy()).expect("the folder exists");
+    let draft = drafted(&found, std::path::Path::new("pkg"));
+    assert_eq!(
+        draft,
+        [
+            "[units.\".\".inner.\"pkg/domain\"]",
+            "visibility = [\"pkg/services\"]",
+            "deps = [\"pkg/messages.py\"]",
+            "",
+            "[units.\".\".inner.\"pkg/messages.py\"]",
+            "visibility = [\"pkg/domain\"]",
+            "deps = []",
+            "",
+            "[units.\".\".inner.\"pkg/services\"]",
+            "visibility = [\"tests\"]",
+            "deps = [\"pkg/domain\"]",
+        ]
+    );
+
+    fs::write(root.join(".arbiter/units.toml"), draft.join("\n")).expect("the folder is writable");
+    let declared = graphed(&root.to_string_lossy()).expect("the folder exists");
+    assert!(
+        !laws::findings(&declared).iter().any(|finding| finding
+            .rule
+            .as_deref()
+            .unwrap_or("")
+            .contains("folder")),
+        "every drafted entry holds today, grants and deps alike"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 

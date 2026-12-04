@@ -2,60 +2,120 @@ use std::fs;
 use std::path::Path;
 
 const UNITS_SEED: &str = "\
-# The unit graph, declared. The gate holds the resolved imports to this file\n\
-# one unit at a time: a unit absent here is unchecked, so adopt at your pace.\n\
-#\n\
-# [units.\"libs/example\"]\n\
-# # Who may import this unit: exact paths, a folder and below as \"apps/*\", or \"*\".\n\
-# visibility = [\"apps/*\"]\n\
-# # The units this one uses, held both ways: using an undeclared unit is a\n\
-# # finding, and so is declaring one never used.\n\
-# deps = [\"libs/other\"]\n\
-#\n\
-# [units.\"libs/example\".inner.\"src/api\"]\n\
-# # Inside the unit the same two consents apply to a folder or a file, and a\n\
-# # child only tightens what the unit allows. `//` reaches from the repo root.\n\
-# visibility = [\"src/app/*\"]\n\
-# deps = [\"src/domain\", \"//libs/other\"]\n";
+# The unit graph, declared. The gate holds the resolved imports to this file
+# one unit at a time: a unit absent here is unchecked, so adopt at your pace.
+# `arbiter find deps <folder>` prints the entries today's imports satisfy;
+# what is left to decide is what to take away.
+#
+# [units.\"libs/example\"]
+# # Who may import this unit: exact paths, a folder and below as \"apps/*\", or \"*\".
+# visibility = [\"apps/*\"]
+# # The units this one uses, held both ways: using an undeclared unit is a
+# # finding, and so is declaring one never used.
+# deps = [\"libs/other\"]
+#
+# [units.\"libs/example\".inner.\"src/api\"]
+# # Inside the unit the same two consents apply to a folder or a file, and a
+# # child only tightens what the unit allows. A path reads from the unit's
+# # folder; `//` reaches from the repo root.
+# visibility = [\"src/app/*\"]
+# deps = [\"src/domain\", \"//libs/other\"]
+#
+# [units.\"libs/example\".inner.\"src/services/*\"]
+# # A key ending in /* declares each child of the folder on its own: one
+# # service entering another crosses a border like any outsider.
+# visibility = [\"src/app\"]
+#
+# # A grant or dep nothing uses is a finding, except a pattern holding *:
+# # it speaks for users still to come.
+";
 
 const SUPPRESSIONS_SEED: &str = "\
-# Record suppressions. Each entry quiets unused-dependency for the packages it\n\
-# names, in the units it states, and is counted in the ledger like any\n\
-# suppression. A cycle is fixed, never recorded.\n\
-# An entry that quiets nothing is stale; a form wider than its named subjects\n\
-# is a blanket, refused and never recorded.\n\
-#\n\
-# [[suppression]]\n\
-# rule = \"unused-dependency\"\n\
-# language = \"python\"\n\
-# packages = [\"coverage\"]\n\
-# units = [\"*\"]\n";
+# Record suppressions. Each entry quiets unused-dependency for the packages it
+# names, in the units it states, and is counted in the ledger like any
+# suppression. A cycle is fixed, never recorded.
+# An entry that quiets nothing is stale; a form wider than its named subjects
+# is a blanket, refused and never recorded.
+#
+# [[suppression]]
+# rule = \"unused-dependency\"
+# language = \"python\"
+# packages = [\"coverage\"]
+# units = [\"*\"]
+";
 
 const LICENSES_SEED: &str = "\
-# The licenses third parties may carry. Until an allow list is written here,\n\
-# no license policy exists; once written, every dependency whose license the\n\
-# list does not name is a finding. An empty list allows nothing.\n\
-#\n\
-# allow = [\n\
-#   \"MIT\",\n\
-#   \"Apache-2.0\",\n\
-# ]\n";
+# The licenses third parties may carry. Until an allow list is written here,
+# no license policy exists; once written, every dependency whose license the
+# list does not name is a finding. An empty list allows nothing.
+#
+# allow = [
+#   \"MIT\",
+#   \"Apache-2.0\",
+# ]
+";
+
+// Each decision file beside the seed that teaches its form.
+const SEEDS: &[(&str, &str)] = &[
+    (".arbiter/units.toml", UNITS_SEED),
+    (".arbiter/licenses.toml", LICENSES_SEED),
+    (".arbiter/suppressions.toml", SUPPRESSIONS_SEED),
+];
 
 // The decision files, seeded as comments the first time the gate runs: an
 // invitation that declares nothing, never overwritten once present.
 pub fn seeded(root: &Path) {
-    let folder = root.join(".arbiter");
-    if fs::create_dir_all(&folder).is_err() {
+    if fs::create_dir_all(root.join(".arbiter")).is_err() {
         return;
     }
-    for (name, seed) in [
-        ("units.toml", UNITS_SEED),
-        ("licenses.toml", LICENSES_SEED),
-        ("suppressions.toml", SUPPRESSIONS_SEED),
-    ] {
-        let path = folder.join(name);
+    for (file, seed) in SEEDS {
+        let path = root.join(file);
         if !path.exists() {
             let _ = fs::write(path, seed);
         }
+    }
+}
+
+// A decision file's form, read from its seed: a seed is its prose, a bare
+// `#`, then its example, and the form keeps the prose as comments and lifts
+// the example out of them. A file seeded before the form grew still learns
+// it from the binary.
+pub fn form(file: &str) -> Option<String> {
+    let (_, seed) = SEEDS.iter().find(|(seeded, _)| *seeded == file)?;
+    let (prose, example) = seed.split_once("\n#\n")?;
+    let lifted = example.lines().map(|line| {
+        line.strip_prefix("# ")
+            .unwrap_or(line.trim_start_matches('#'))
+    });
+    Some(
+        prose
+            .lines()
+            .chain([""])
+            .chain(lifted)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::form;
+    use super::SEEDS;
+
+    #[test]
+    fn every_seed_s_form_is_the_toml_it_teaches() {
+        for (file, _) in SEEDS {
+            let taught = form(file).expect("every seeded file has a form");
+            assert!(
+                taught.parse::<toml::Value>().is_ok(),
+                "{file} teaches a form that does not parse:\n{taught}"
+            );
+        }
+        let units = form(".arbiter/units.toml")
+            .and_then(|taught| taught.parse::<toml::Value>().ok())
+            .expect("the unit graph's form parses");
+        let inner = &units["units"]["libs/example"]["inner"];
+        assert!(inner.get("src/api").is_some() && inner.get("src/services/*").is_some());
+        assert_eq!(form(".arbiter/reference.json"), None);
     }
 }

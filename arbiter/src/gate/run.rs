@@ -14,16 +14,32 @@ use crate::gate::store;
 use crate::report::gate_run::GateRun;
 use crate::report::of_plan;
 
-// One gate over a folder: when fixing, its repairs first, then the gate's
-// plan over what they left, and the run the report is written from. The
-// runner given performs every attempt; its runs and cache are kept in the
-// folder's store. A plan that cannot run, or a task that did not pass, leaves
-// no run.
-pub fn run(asked: &str, fixing: bool, cold: bool, runner: Runner) -> Result<GateRun, String> {
+// The folder the gate judges whole when asked about any folder inside it:
+// within the repository holding the folder, up to its `.git`, the nearest
+// folder holding `.arbiter/`; else the repository; else the folder itself,
+// as a first gate outside any repository.
+pub fn root(asked: &str) -> Result<PathBuf, String> {
     let folder = PathBuf::from(asked)
         .canonicalize()
         .map_err(|_| format!("no folder at {asked}"))?;
-    let store = store::opened(&folder).map_err(|error| {
+    let repository = folder.ancestors().find(|above| above.join(".git").exists());
+    let gated = folder
+        .ancestors()
+        .filter(|above| repository.is_none_or(|repository| above.starts_with(repository)))
+        .find(|above| above.join(".arbiter").is_dir())
+        .or(repository)
+        .unwrap_or(&folder)
+        .to_path_buf();
+    Ok(gated)
+}
+
+// One gate over a repository: when fixing, its repairs first, then the gate's
+// plan over what they left, and the run the report is written from. The
+// runner given performs every attempt; its runs and cache are kept in the
+// repository's store. A plan that cannot run, or a task that did not pass,
+// leaves no run.
+pub fn run(folder: &Path, fixing: bool, cold: bool, runner: Runner) -> Result<GateRun, String> {
+    let store = store::opened(folder).map_err(|error| {
         format!(
             "the store in {} could not be made: {error}",
             folder.display()
@@ -31,13 +47,13 @@ pub fn run(asked: &str, fixing: bool, cold: bool, runner: Runner) -> Result<Gate
     })?;
     let runner = if cold { runner.cold() } else { runner };
     let repaired = if fixing {
-        let (record, values) = ran(&runner, plans::repairs(), &folder, &store)?;
+        let (record, values) = ran(&runner, plans::repairs(), folder, &store)?;
         let repairs = values.get::<Repairs>().ok_or_else(|| unfinished(&record))?;
         Some((record, repairs))
     } else {
         None
     };
-    let (record, values) = ran(&runner, plans::gate(), &folder, &store)?;
+    let (record, values) = ran(&runner, plans::gate(), folder, &store)?;
     let gated = of_plan::gate_run(&values, &record)?;
     Ok(match repaired {
         None => gated,
@@ -86,4 +102,33 @@ fn unfinished(record: &RunReport) -> String {
         record.outcome(),
         record.dir().display()
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use super::root;
+
+    #[test]
+    fn a_folder_inside_a_repository_is_judged_as_the_whole_repository() {
+        let made = std::env::temp_dir().join(format!("arbiter-root-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&made);
+        fs::create_dir_all(made.join("system/dataset/src")).expect("the folder is writable");
+        let top = made.canonicalize().expect("the folder exists");
+        let deep = top.join("system/dataset/src");
+        let at = |path: &Path| root(&path.to_string_lossy()).expect("the folder exists");
+
+        assert_eq!(at(&deep), deep, "outside any repository, the folder itself");
+        fs::create_dir_all(top.join(".git")).expect("the folder is writable");
+        assert_eq!(at(&deep), top, "inside a repository, the repository");
+        fs::create_dir_all(top.join("system/.arbiter")).expect("the folder is writable");
+        assert_eq!(
+            at(&deep),
+            top.join("system"),
+            "the nearest gated folder within the repository"
+        );
+        let _ = fs::remove_dir_all(&top);
+    }
 }

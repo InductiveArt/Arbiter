@@ -288,8 +288,9 @@ fn a_fixing_run_reads_what_its_repairs_leave() {
         fs::write(root.join(file), content).expect("the folder is writable");
     }
     let asked = root.to_string_lossy().to_string();
+    let gated = arbiter::gate::run::root(&asked).expect("the folder exists");
 
-    let fixed = arbiter::gate::run::run(&asked, true, true, runner()).expect("the gate runs");
+    let fixed = arbiter::gate::run::run(&gated, true, true, runner()).expect("the gate runs");
     let user = fs::read_to_string(root.join("src/user.rs")).expect("the file stays readable");
     assert!(
         !user.contains("::*"),
@@ -304,7 +305,7 @@ fn a_fixing_run_reads_what_its_repairs_leave() {
         "the run reads the file as the repairs left it"
     );
 
-    let again = arbiter::gate::run::run(&asked, true, true, runner()).expect("the gate runs");
+    let again = arbiter::gate::run::run(&gated, true, true, runner()).expect("the gate runs");
     assert!(
         again
             .findings
