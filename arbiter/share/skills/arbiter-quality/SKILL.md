@@ -62,6 +62,16 @@ these rules hold the thinking:
 - Work that is not obvious at a glance gets a lever: do one unit by hand,
   then build the tool that matches it, and assert each target is free before
   the tool writes.
+- Code reads in one clear flow. Each file or type holds one narrow concern;
+  files that serve one broader concern and change for the same reason form
+  one module. A change to one component never forces a change to another:
+  `arbiter find deps` and `arbiter find sibling-cycle .` show where one
+  does, and each cycle is fixed by a direction, a third thing, or a merge.
+- A thing the domain has keeps the domain's name; the role a component
+  plays takes the name software engineering already gives it - a design
+  pattern, a data structure, a standard role: `Repository`, `Adapter`,
+  `Factory`, `Validator`, `Cache`, `Queue`. A name a reader must learn
+  before it means anything is a new abstraction, and none is coined.
 - The domain lives in structures that make illegal states impossible to
   write. Data is checked where it enters; inside, it is trusted; the business
   logic stays pure. An operation run twice, or resumed after a crash, ends in
