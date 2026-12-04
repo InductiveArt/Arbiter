@@ -22,10 +22,6 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "structurally equal functions, largest first; a measure, never findings",
     ),
     (
-        "find tangles [unit|path]",
-        "entangled siblings per folder, largest first; a measure, never findings",
-    ),
-    (
         "ledger",
         "the signature's account: suppressions and third parties against the reference",
     ),

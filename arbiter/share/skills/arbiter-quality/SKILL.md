@@ -16,7 +16,6 @@ what they decide.
 | `arbiter find fallout <name> .` | every definition of a name and each resolved use. | no |
 | `arbiter find deps [unit|path]` | what one unit stands on, declared against resolved; a folder or file at its own grain; bare, the whole graph as mermaid. | no |
 | `arbiter find rhymes .` | structurally equal functions, largest first; a measure, never findings. A perfect rhyme reads identically, a slant rhyme is the same shape in different words. | no |
-| `arbiter find tangles [unit|path]` | entangled siblings per folder, largest first; a measure, never findings. The map to read before representing: each tangle is fixed by a direction, a third thing, or a merge - or signed, one exact set. | no |
 | `arbiter ledger .` | the signature's account: suppressions and third parties against the reference. | no |
 | `arbiter ledger sign .` | record today's account as the reference: the user's signature. **Never run it.** | yes |
 | `arbiter rules [rule]` | the matrix in groups; a rule prints its law and whys, a group its laws. | no |
@@ -114,7 +113,7 @@ Each finding has one expected fix. A suppression is never one of them.
 | `stale-unit-grant`, `stale-unit-declaration` | Delete the stale `units.toml` entry, or ask the user - the file is theirs. |
 | `uninvited-folder-use`, `undeclared-folder-use` | Route the edge through the folder's declared doors, or ask the user to amend the inner declaration - a child only tightens what the unit allows. |
 | `stale-folder-grant`, `stale-folder-declaration` | Delete the stale inner entry, or ask the user - the file is theirs. |
-| `unit-cycle`, `sibling-cycle` | Commit a direction, or extract the third thing both sides truly stand on; merging the siblings is honest too. An edge encodes construction, never association. A deliberate cycle is the user's suppression: one exact member set, counted in the ledger. |
+| `unit-cycle`, `sibling-cycle` | Commit a direction, or extract the third thing both sides truly stand on; merging the siblings is honest too. An edge encodes construction, never association. A cycle is never suppressed: the record refuses one, and the design is finished instead. Before representing a folder, `arbiter find sibling-cycle .` maps every cycle among its children. |
 | `unallowed-license` | Ask the user: the allow list is a policy decision. |
 | `unparsable-user-record` | Repair the record's syntax and tell the user what broke - its content is theirs; a broken reference means the signature cannot be read. |
 | `remote-generator` | Run the same plugin from the repository: `local:` naming a generator the repo builds or locks (a vendored crate, a pinned npm package), then prove with the diff that the generated code is unchanged. |

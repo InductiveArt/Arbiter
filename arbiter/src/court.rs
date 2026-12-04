@@ -136,7 +136,7 @@ fn snapshot(run: &GateRun) -> serde_json::Value {
         })
         .collect();
     let declared = declared_units(run);
-    let tangles: Vec<serde_json::Value> = measures::tangles(found)
+    let cycles: Vec<serde_json::Value> = measures::sibling_cycles(found)
         .into_iter()
         .map(|(place, members)| serde_json::json!({ "place": place, "members": members }))
         .collect();
@@ -170,7 +170,7 @@ fn snapshot(run: &GateRun) -> serde_json::Value {
         "edges": edges,
         "families": families,
         "declared": declared,
-        "tangles": tangles,
+        "cycles": cycles,
         "suppressions": { "counted": counted, "added": run.ledger.added },
         "third": { "locked": run.ledger.third, "added": run.ledger.third_added },
     })

@@ -119,12 +119,12 @@ svg.deps:active { cursor: grabbing; }
 .gnode.alarmed rect { stroke: var(--bad); }
 .gnode.stageok rect { stroke: #4f7d4f; }
 .gnode.stageok.alarmed rect { stroke: var(--bad); }
-.gnode.stagefail rect, .gnode.tangled rect { stroke: var(--bad); stroke-width: 2.5; }
+.gnode.stagefail rect, .gnode.cyclic rect { stroke: var(--bad); stroke-width: 2.5; }
 .gnode.glow rect { fill: var(--sel) !important; stroke: var(--accent); }
 .gnode.selected rect { fill: var(--sel) !important; stroke-width: 3; }
-.gnode.selected:not(.alarmed):not(.stagefail):not(.stageok):not(.tangled) rect { stroke: var(--accent); }
+.gnode.selected:not(.alarmed):not(.stagefail):not(.stageok):not(.cyclic) rect { stroke: var(--accent); }
 .gedge { stroke: #5c6673; stroke-width: 1.4; fill: none; }
-.gedge.breaks, .gedge.tangled { stroke: var(--bad); stroke-width: 2; }
+.gedge.breaks, .gedge.cyclic { stroke: var(--bad); stroke-width: 2; }
 .gedge.glow { stroke: var(--accent); stroke-width: 2.2; }
 .gnode.focus rect { stroke: var(--warn); stroke-width: 2.8; }
 .gedge.focus { stroke: var(--warn); stroke-width: 2.8; opacity: 1; }
@@ -187,7 +187,7 @@ for (const fam of DATA.families) {
   register(fam.place);
   for (const e of fam.edges) { register(fullOf(fam.unit, e.from)); register(fullOf(fam.unit, e.to)); }
 }
-for (const t of DATA.tangles) { register(t.place); for (const m of t.members) register(fullOf(ownerOf(t.place), m)); }
+for (const t of DATA.cycles) { register(t.place); for (const m of t.members) register(fullOf(ownerOf(t.place), m)); }
 for (const e of DATA.edges) { CHILDREN.units.add(e.user); CHILDREN.units.add(e.owner); }
 const childrenOf = scope => [...(CHILDREN[scope] || new Set())].sort();
 const within = (f, place) =>
@@ -211,7 +211,7 @@ const outcomesOf = unit => DATA.outcomes.filter(o => o.unit === unit);
 const TABS = [
   ["overview", () => DATA.findings.length, () => DATA.findings.length > 0],
   ["findings", () => DATA.findings.length, () => DATA.findings.length > 0],
-  ["graph", () => DATA.edges.length + DATA.families.length, () => DATA.tangles.length > 0],
+  ["graph", () => DATA.edges.length + DATA.families.length, () => DATA.cycles.length > 0],
   ["ledger", () => DATA.suppressions.counted.length, () => false],
   ["rules", () => DATA.rules.length, () => false],
 ];
@@ -261,7 +261,7 @@ function closePanel() {
 }
 let lastScope = null;
 document.getElementById("reopen").onclick = () => { if (lastScope !== null) scopePanel(lastScope); };
-let scopeFacts = { nodes: 0, edges: 0, tangle: null };
+let scopeFacts = { nodes: 0, edges: 0, cycles: [] };
 function scopePanel(scope) {
   lastScope = scope;
   document.getElementById("reopen").className = "";
@@ -282,12 +282,12 @@ function scopePanel(scope) {
         panel.appendChild(el("div", "row dim", "(nothing declared — binds nothing)"));
       }
     }
-    if (scopeFacts.tangles && scopeFacts.tangles.length) {
-      panel.appendChild(el("h4", null, "tangles " + scopeFacts.tangles.length));
+    if (scopeFacts.cycles && scopeFacts.cycles.length) {
+      panel.appendChild(el("h4", null, "cycles " + scopeFacts.cycles.length));
       const owner = ownerOf(scope === "units" ? "." : scope);
-      for (const tangle of scopeFacts.tangles) {
-        const line = el("div", "row bad link", tangle.members.join(" <-> "));
-        line.onmouseenter = () => glowMembers(tangle.members.map(m => fullOf(owner, m)));
+      for (const cycle of scopeFacts.cycles) {
+        const line = el("div", "row bad link", cycle.members.join(" <-> "));
+        line.onmouseenter = () => glowMembers(cycle.members.map(m => fullOf(owner, m)));
         line.onmouseleave = restoreGlow;
         panel.appendChild(line);
       }
@@ -330,7 +330,7 @@ function panelFindings(panel, mine, place) {
     panel.appendChild(more);
   }
 }
-// A finding that names a tangle isolates it on hover, wherever it is shown.
+// A finding that names a cycle isolates it on hover, wherever it is shown.
 function hoverFor(f) {
   if (f.rule.endsWith("-cycle") && f.reason.includes(" <-> ")) {
     const owner = ownerOf(f.file);
@@ -491,7 +491,7 @@ function graph(view, scope) {
   }
   view.appendChild(crumbs);
 
-  let nodes = [], edges = [], tangleMembers = new Set(), tangleSets = [];
+  let nodes = [], edges = [], cycleMembers = new Set(), cycleSets = [];
   if (scope === "units") {
     nodes = childrenOf("units");
     if (UNITS.length > 1) nodes = nodes.filter(n => n !== ".");
@@ -501,10 +501,10 @@ function graph(view, scope) {
     const unit = ownerOf(scope);
     const fam = DATA.families.find(f => f.place === scope);
     if (fam) edges = fam.edges.map(e => ({ from: fullOf(fam.unit, e.from), to: fullOf(fam.unit, e.to) }));
-    for (const tangle of DATA.tangles.filter(t => t.place === scope)) {
-      tangleSets.push(new Set(tangle.members.map(m => fullOf(unit, m))));
+    for (const cycle of DATA.cycles.filter(t => t.place === scope)) {
+      cycleSets.push(new Set(cycle.members.map(m => fullOf(unit, m))));
     }
-    for (const set of tangleSets) for (const m of set) tangleMembers.add(m);
+    for (const set of cycleSets) for (const m of set) cycleMembers.add(m);
   }
   for (const e of edges) { if (!nodes.includes(e.from)) nodes.push(e.from); if (!nodes.includes(e.to)) nodes.push(e.to); }
 
@@ -523,11 +523,11 @@ function graph(view, scope) {
   scopeFacts = {
     nodes: nodes.length,
     edges: edges.length,
-    tangles: DATA.tangles.filter(t => t.place === (scope === "units" ? "." : scope)),
+    cycles: DATA.cycles.filter(t => t.place === (scope === "units" ? "." : scope)),
   };
   const want = pending;
   pending = null;
-  if (nodes.length && window.ELK) drawDeps(holder, scope, nodes, edges, tangleMembers, tangleSets, want);
+  if (nodes.length && window.ELK) drawDeps(holder, scope, nodes, edges, cycleMembers, cycleSets, want);
   else scopePanel(scope);
 }
 function unitPanel(name) {
@@ -615,8 +615,8 @@ function findingRow(f, hover) {
 
 function jump(f) {
   if (f.rule === "sibling-cycle") {
-    const tangle = DATA.tangles.find(t => t.place === f.file);
-    pending = { members: tangle ? tangle.members : [] };
+    const cycle = DATA.cycles.find(t => t.place === f.file);
+    pending = { members: cycle ? cycle.members : [] };
     go("graph/" + f.file);
     return;
   }
@@ -958,7 +958,7 @@ function flowColor(nodes, edges) {
     return PLAIN;
   };
 }
-function drawDeps(holder, scope, nodes, edges, tangleMembers, tangleSets, want) {
+function drawDeps(holder, scope, nodes, edges, cycleMembers, cycleSets, want) {
   const label = place => {
     const short = place === "." ? "." : place.split("/").pop();
     const alarms = findingsUnder(place).length;
@@ -992,7 +992,7 @@ function drawDeps(holder, scope, nodes, edges, tangleMembers, tangleSets, want) 
     for (const e of done.edges || []) {
       const spec = edges[Number(e.id.slice(1))];
       const cls = "gedge" + (spec.breaks ? " breaks" : "")
-        + (tangleSets.some(set => set.has(spec.from) && set.has(spec.to)) ? " tangled" : "");
+        + (cycleSets.some(set => set.has(spec.from) && set.has(spec.to)) ? " cyclic" : "");
       const sections = e.sections || [];
       sections.forEach((section, at) => {
         const points = [section.startPoint, ...(section.bendPoints || []), section.endPoint];
@@ -1013,7 +1013,7 @@ function drawDeps(holder, scope, nodes, edges, tangleMembers, tangleSets, want) 
       const place = child.id;
       const outs = outcomesOf(place);
       const g = svgel("g", { class: "gnode"
-        + (tangleMembers.has(place) ? " tangled" : "")
+        + (cycleMembers.has(place) ? " cyclic" : "")
         + (findingsUnder(place).length ? " alarmed" : "")
         + (outs.length ? (outs.some(o => !o.passed) ? " stagefail" : " stageok") : "")
         + (childrenOf(place).length || DATA.families.some(f => f.place === place) ? " enterable" : "") });

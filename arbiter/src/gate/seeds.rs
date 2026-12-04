@@ -19,8 +19,9 @@ const UNITS_SEED: &str = "\
 # deps = [\"src/domain\", \"//libs/other\"]\n";
 
 const SUPPRESSIONS_SEED: &str = "\
-# Record suppressions. Each entry quiets one rule for the packages it names,\n\
-# in the units it states, and is counted in the ledger like any suppression.\n\
+# Record suppressions. Each entry quiets unused-dependency for the packages it\n\
+# names, in the units it states, and is counted in the ledger like any\n\
+# suppression. A cycle is fixed, never recorded.\n\
 # An entry that quiets nothing is stale; a form wider than its named subjects\n\
 # is a blanket, refused and never recorded.\n\
 #\n\
@@ -28,13 +29,7 @@ const SUPPRESSIONS_SEED: &str = "\
 # rule = \"unused-dependency\"\n\
 # language = \"python\"\n\
 # packages = [\"coverage\"]\n\
-# units = [\"*\"]\n\
-#\n\
-# [[suppression]]\n\
-# rule = \"sibling-cycle\"\n\
-# unit = \".\"\n\
-# # The whole member set, exactly: a third member joining the cycle fires fresh.\n\
-# members = [\"src/a\", \"src/b\"]\n";
+# units = [\"*\"]\n";
 
 const LICENSES_SEED: &str = "\
 # The licenses third parties may carry. Until an allow list is written here,\n\

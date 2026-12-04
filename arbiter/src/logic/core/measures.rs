@@ -45,9 +45,11 @@ pub fn families(found: &Graph) -> Vec<Family> {
     told
 }
 
-// The tangles read: every sibling cycle the facts hold, suppressed or not,
-// largest first - a measure, never findings.
-pub fn tangles(found: &Graph) -> Vec<(String, Vec<String>)> {
+// Every folder's sibling cycles: children of one folder reaching each other,
+// however long the loop, each told by the folder's place and its whole
+// member set, largest first. The cycles law names each one; the court draws
+// them.
+pub fn sibling_cycles(found: &Graph) -> Vec<(String, Vec<String>)> {
     let mut groups = Vec::new();
     for ((unit, folder), children) in sibling_graphs(found) {
         let names: Vec<&String> = children.keys().collect();

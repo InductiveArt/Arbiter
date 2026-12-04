@@ -740,7 +740,7 @@ fn a_folder_whose_children_cycle_is_named() {
 }
 
 #[test]
-fn an_exact_member_set_quiets_one_cycle_and_stales_when_it_dissolves() {
+fn a_recorded_cycle_is_refused_and_the_cycle_still_fires() {
     use std::fs;
     let root = std::env::temp_dir().join(format!("arbiter-signedcycle-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -768,40 +768,37 @@ fn an_exact_member_set_quiets_one_cycle_and_stales_when_it_dissolves() {
     )
     .expect("the folder is writable");
 
-    let signed = graphed(&root.to_string_lossy()).expect("the folder exists");
-    let findings = laws::findings(&signed);
-    assert!(
-        !findings
-            .iter()
-            .any(|finding| finding.rule.as_deref() == Some("sibling-cycle")),
-        "the exact set is quiet"
-    );
-    assert!(
-        !findings
-            .iter()
-            .any(|finding| finding.rule.as_deref() == Some("stale-suppression")),
-        "a quieting entry is alive"
-    );
-
-    fs::write(root.join("infra/b.py"), "value = 1\n").expect("the folder is writable");
-    let dissolved = graphed(&root.to_string_lossy()).expect("the folder exists");
-    let stale: Vec<String> = laws::findings(&dissolved)
+    let found = graphed(&root.to_string_lossy()).expect("the folder exists");
+    let told: Vec<(String, String)> = laws::findings(&found)
         .iter()
-        .filter(|finding| finding.rule.as_deref() == Some("stale-suppression"))
-        .map(|finding| finding.reason.clone())
+        .filter_map(|finding| {
+            let rule = finding.rule.as_deref()?;
+            (rule == "sibling-cycle" || rule == "blanket-suppression")
+                .then(|| (rule.to_string(), finding.reason.clone()))
+        })
         .collect();
     assert_eq!(
-        stale,
-        ["the suppression of sibling-cycle in . quiets nothing"]
+        told,
+        [
+            (
+                "sibling-cycle".to_string(),
+                "the children of . form a cycle: api <-> infra".to_string()
+            ),
+            (
+                "blanket-suppression".to_string(),
+                "sibling-cycle is fixed, never recorded; the record quiets unused-dependency alone"
+                    .to_string()
+            ),
+        ]
     );
     let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
-fn the_tangles_read_lists_entangled_siblings_largest_first() {
-    use arbiter::logic::core::measures::tangles;
+fn the_sibling_cycles_name_each_cycle_by_its_folder_and_whole_member_set() {
+    use arbiter::logic::core::measures::sibling_cycles;
     use std::fs;
-    let root = std::env::temp_dir().join(format!("arbiter-tangles-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("arbiter-sibling-cycles-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     for folder in ["api", "infra"] {
         fs::create_dir_all(root.join(folder)).expect("the folder is writable");
@@ -824,7 +821,7 @@ fn the_tangles_read_lists_entangled_siblings_largest_first() {
 
     let found = graphed(&root.to_string_lossy()).expect("the folder exists");
     assert_eq!(
-        tangles(&found),
+        sibling_cycles(&found),
         [(
             ".".to_string(),
             vec!["api".to_string(), "infra".to_string()]
