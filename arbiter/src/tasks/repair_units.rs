@@ -82,11 +82,11 @@ fn listed(context: &mut TaskContext, folder: &Path) -> Result<Vec<File>, TaskFai
     Ok(listing.files)
 }
 
-// What one repair changed in its unit, as one note, or none: each file whose
-// content it rewrote, each it wrote new and each it removed, by path from the
-// listed folder. A file someone else changed while the repair ran is named
-// too, and named after the repair.
-fn changed(repair: &str, unit: &Path, before: &[File], after: &[File]) -> Option<String> {
+// What the repair of one check changed in its unit, as one note, or none:
+// each file whose content it rewrote, each it wrote new and each it removed,
+// by path from the listed folder. A file someone else changed while the
+// repair ran is named too, and named after the check.
+fn changed(check: &str, unit: &Path, before: &[File], after: &[File]) -> Option<String> {
     let before: BTreeMap<&Path, &str> = before
         .iter()
         .map(|file| (file.path.as_path(), file.digest.as_str()))
@@ -111,7 +111,7 @@ fn changed(repair: &str, unit: &Path, before: &[File], after: &[File]) -> Option
     if told.is_empty() {
         None
     } else {
-        Some(format!("{repair} changed {}", told.join(", ")))
+        Some(format!("{check} changed {}", told.join(", ")))
     }
 }
 

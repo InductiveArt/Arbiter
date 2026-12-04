@@ -62,12 +62,7 @@ pub fn regenerate_code(
                 }
             }
             let is = listed(context, home)?;
-            notes.extend(changed(
-                &regeneration.repair.name,
-                &regeneration.unit,
-                &was,
-                &is,
-            ));
+            notes.extend(changed(regeneration.check, &regeneration.unit, &was, &is));
             told
         } else {
             Some((exit.printed(), 0.0))
@@ -197,7 +192,7 @@ mod tests {
         assert!(repairs.failed.is_empty(), "the repair succeeded");
         assert_eq!(
             repairs.notes,
-            ["stale-generated in work changed work/gen/gone_pb.ts (removed), work/gen/shop_pb.ts"]
+            ["stale-generated changed work/gen/gone_pb.ts (removed), work/gen/shop_pb.ts"]
         );
         assert_eq!(read(&root, "gen/shop_pb.ts").as_deref(), Some("new"));
         assert_eq!(read(&root, "gen/gone_pb.ts"), None, "an orphan is deleted");

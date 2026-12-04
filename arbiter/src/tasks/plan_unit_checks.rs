@@ -71,12 +71,7 @@ fn plan_unit_checks(
             })
             .collect();
         for tool in &ecosystem.tools {
-            // A tool whose findings are read is run by the words that print them.
-            let run = tool
-                .findings
-                .as_ref()
-                .map_or(&tool.run, |readable| &readable.run);
-            let Some(words) = ToolRun::of(run, ecosystem) else {
+            let Some(words) = ToolRun::of(&tool.run, ecosystem) else {
                 return Err(TaskFailure::from(format!(
                     "the tool {} names no program",
                     tool.name
@@ -85,7 +80,7 @@ fn plan_unit_checks(
             let root = match tool
                 .findings
                 .as_ref()
-                .and_then(|readable| readable.root.as_ref())
+                .and_then(|reading| reading.root.as_ref())
             {
                 None => None,
                 Some(root) => Some(ToolRun::of(root, ecosystem).ok_or_else(|| {
@@ -107,8 +102,8 @@ fn plan_unit_checks(
                 let reading = tool
                     .findings
                     .as_ref()
-                    .map(|readable| CheckReading::Findings {
-                        reader: readable.reader,
+                    .map(|reading| CheckReading::Findings {
+                        reader: reading.reader,
                         root: root.as_ref().map(|root| {
                             root.subprocess(format!("root of {name}"), &at, Some(cone))
                         }),
@@ -185,7 +180,7 @@ mod tests {
     use super::plan_unit_checks;
     use crate::domain::ecosystem::Config;
     use crate::domain::ecosystem::Ecosystem;
-    use crate::domain::ecosystem::ReadableRun;
+    use crate::domain::ecosystem::FindingsReading;
     use crate::domain::ecosystem::Reader;
     use crate::domain::ecosystem::Tool;
     use crate::domain::folder::Folder;
@@ -367,11 +362,14 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_whose_findings_are_read_is_run_by_the_words_that_print_them_beside_its_root() {
-        let mut rust = ecosystem("rust", &[("lint_rust", &["cargo", "clippy"])], &[]);
-        rust.tools[0].findings = Some(ReadableRun {
+    fn a_tool_whose_findings_are_read_is_run_by_its_own_words_beside_its_root() {
+        let mut rust = ecosystem(
+            "rust",
+            &[("lint_rust", &["cargo", "clippy", "--message-format=json"])],
+            &[],
+        );
+        rust.tools[0].findings = Some(FindingsReading {
             reader: Reader::CargoJson,
-            run: words(&["cargo", "clippy", "--message-format=json"]),
             root: Some(words(&["cargo", "locate-project", "--workspace"])),
         });
         let checks = planned(&units(&[("libs/a", &[("rust", false)])]), &[rust]);
@@ -529,9 +527,8 @@ mod tests {
             .expect_err("nothing to start");
         assert_eq!(failed.reason, "the tool format_rust names no program");
         let mut rootless = ecosystem("rust", &[("lint_rust", &["cargo"])], &[]);
-        rootless.tools[0].findings = Some(ReadableRun {
+        rootless.tools[0].findings = Some(FindingsReading {
             reader: Reader::CargoJson,
-            run: words(&["cargo", "clippy"]),
             root: Some(Vec::new()),
         });
         let failed = plan_unit_checks(&mut context(), &folder(), &units(&[]), &[rootless], &[])

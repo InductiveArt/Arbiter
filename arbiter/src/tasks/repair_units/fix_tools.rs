@@ -63,7 +63,7 @@ pub fn fix_tools(
                 let subprocess = run.subprocess(name.clone(), &at, None);
                 let told = unrepaired(context, &subprocess, &kept);
                 let is = listed(context, &at)?;
-                notes.extend(changed(&name, &unit.path, &was, &is));
+                notes.extend(changed(&tool.name, &unit.path, &was, &is));
                 before = Some(is);
                 if let Some((output, seconds)) = told {
                     failed.push(CheckOutcome {
@@ -161,8 +161,8 @@ mod tests {
         assert_eq!(
             repairs.notes,
             [
-                "format_python in app changed app/src/a.py",
-                "check_python in app changed app/src/new.py (new), app/src/old.py (removed)",
+                "format_python changed app/src/a.py",
+                "check_python changed app/src/new.py (new), app/src/old.py (removed)",
             ]
         );
         assert_eq!(repairs.failed.len(), 1, "the repair exiting with 1 is told");

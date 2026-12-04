@@ -176,11 +176,11 @@ mod tests {
             .iter()
             .flat_map(|ecosystem| ecosystem.tools.iter())
             .filter_map(|tool| {
-                tool.findings.as_ref().map(|readable| {
+                tool.findings.as_ref().map(|reading| {
                     (
                         tool.name.as_str(),
-                        readable.reader,
-                        readable.root.as_ref().map(|root| root.join(" ")),
+                        reading.reader,
+                        reading.root.as_ref().map(|root| root.join(" ")),
                     )
                 })
             })
@@ -197,33 +197,6 @@ mod tests {
                 ("lint_typescript", Reader::GithubAnnotations, None),
             ]
         );
-    }
-
-    #[test]
-    fn a_run_read_into_findings_is_the_tool_s_own_run_and_one_word_naming_the_format() {
-        let loaded = load_ecosystems().expect("the records are read");
-        for tool in loaded.iter().flat_map(|ecosystem| ecosystem.tools.iter()) {
-            let Some(readable) = &tool.findings else {
-                continue;
-            };
-            let added: Vec<&String> = readable
-                .run
-                .iter()
-                .filter(|word| !tool.run.contains(word))
-                .collect();
-            let kept: Vec<&String> = readable
-                .run
-                .iter()
-                .filter(|word| tool.run.contains(word))
-                .collect();
-            assert_eq!(added.len(), 1, "{} adds one word: {added:?}", tool.name);
-            assert_eq!(
-                kept,
-                tool.run.iter().collect::<Vec<_>>(),
-                "{} runs as its own run does",
-                tool.name
-            );
-        }
     }
 
     #[test]

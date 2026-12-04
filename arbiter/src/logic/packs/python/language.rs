@@ -76,11 +76,7 @@ mod tests {
         let record: Ecosystem = toml::from_str(ADAPTER).expect("the record reads");
         let mut pins = Vec::new();
         for tool in &record.tools {
-            let findings = tool.findings.as_ref().map(|readable| &readable.run);
-            for words in [Some(&tool.run), tool.fix.as_ref(), findings]
-                .into_iter()
-                .flatten()
-            {
+            for words in [Some(&tool.run), tool.fix.as_ref()].into_iter().flatten() {
                 assert_ne!(
                     words.first().map(String::as_str),
                     Some("uv"),

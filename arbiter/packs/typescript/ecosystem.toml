@@ -11,11 +11,11 @@ lacks = ["main", "exports", "bin"]
 # Each tool is pinned, so every unit is held to one bar, not to a machine's.
 [[check]]
 tool = "lint_typescript"
-run = ["npx", "--yes", "@biomejs/biome@2.5.15", "check", "--error-on-warnings", "--max-diagnostics=none", "--config-path", "{pack}", "."]
+run = ["npx", "--yes", "@biomejs/biome@2.5.15", "check", "--error-on-warnings", "--max-diagnostics=none", "--config-path", "{pack}", "--reporter=github", "."]
 fix = ["npx", "--yes", "@biomejs/biome@2.5.15", "check", "--write", "--error-on-warnings", "--max-diagnostics=none", "--config-path", "{pack}", "."]
-# The same check printing GitHub annotations, which the github_annotations
-# reader reads into findings: a warning fails the unit, and is named.
-findings = { reader = "github_annotations", run = ["npx", "--yes", "@biomejs/biome@2.5.15", "check", "--error-on-warnings", "--max-diagnostics=none", "--config-path", "{pack}", "--reporter=github", "."] }
+# Its run prints GitHub annotations, which the github_annotations reader
+# reads into findings: a warning fails the unit, and is named.
+findings = { reader = "github_annotations" }
 
 [[check]]
 tool = "check_typescript_types"

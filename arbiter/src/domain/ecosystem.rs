@@ -29,25 +29,24 @@ pub struct MembersOnly {
 }
 
 // One program a unit is run through, as the words that start it, the words
-// that repair what it finds when it can, and how its findings are read. A
-// word holding `{pack}` is given the folder the config files are written to.
+// that repair what it finds when it can, and how what it prints is read into
+// findings when it is. A word holding `{pack}` is given the folder the config
+// files are written to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tool {
     #[serde(rename = "tool")]
     pub name: String,
     pub run: Vec<String>,
     pub fix: Option<Vec<String>>,
-    pub findings: Option<ReadableRun>,
+    pub findings: Option<FindingsReading>,
 }
 
-// The words that make a tool print what one of arbiter's readers reads into
-// findings, that reader, and the words printing the root the paths it prints
-// run from, when that is not the folder the tool is run in. A word holding
-// `{pack}` is given the config folder here too.
+// The reader of what a tool's run prints, and the words printing the root
+// the paths it prints run from, when that is not the folder the tool is run
+// in. A word holding `{pack}` is given the config folder here too.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ReadableRun {
+pub struct FindingsReading {
     pub reader: Reader,
-    pub run: Vec<String>,
     pub root: Option<Vec<String>>,
 }
 
@@ -89,8 +88,8 @@ mod tests {
 
     use super::Config;
     use super::Ecosystem;
+    use super::FindingsReading;
     use super::MembersOnly;
-    use super::ReadableRun;
     use super::Reader;
     use super::Tool;
 
@@ -130,23 +129,17 @@ mod tests {
     }
 
     #[test]
-    fn a_check_entry_may_name_the_run_its_findings_are_read_from_its_reader_and_its_root() {
+    fn a_check_entry_may_name_the_reader_of_what_its_run_prints_and_its_root() {
         let record = "name = \"rust\"\nmarker = \"Cargo.toml\"\n\
                       [[check]]\ntool = \"lint_rust\"\n\
-                      run = [\"cargo\", \"clippy\"]\n\
+                      run = [\"cargo\", \"clippy\", \"--message-format=json\"]\n\
                       findings = { reader = \"cargo_json\", \
-                      run = [\"cargo\", \"clippy\", \"--message-format=json\"], \
                       root = [\"cargo\", \"locate-project\"] }\n";
         let read: Ecosystem = toml::from_str(record).expect("the record is read");
         assert_eq!(
             read.tools[0].findings,
-            Some(ReadableRun {
+            Some(FindingsReading {
                 reader: Reader::CargoJson,
-                run: vec![
-                    "cargo".to_string(),
-                    "clippy".to_string(),
-                    "--message-format=json".to_string()
-                ],
                 root: Some(vec!["cargo".to_string(), "locate-project".to_string()]),
             })
         );
@@ -155,13 +148,10 @@ mod tests {
     #[test]
     fn a_reading_may_leave_its_root_out() {
         let record = "name = \"x\"\nmarker = \"x.toml\"\n[[check]]\ntool = \"lint_x\"\n\
-                      run = [\"x\"]\nfindings = { reader = \"cargo_json\", run = [\"x\"] }\n";
+                      run = [\"x\"]\nfindings = { reader = \"cargo_json\" }\n";
         let read: Ecosystem = toml::from_str(record).expect("the record is read");
         assert_eq!(
-            read.tools[0]
-                .findings
-                .as_ref()
-                .map(|readable| &readable.root),
+            read.tools[0].findings.as_ref().map(|reading| &reading.root),
             Some(&None)
         );
     }
@@ -169,7 +159,7 @@ mod tests {
     #[test]
     fn a_reader_arbiter_does_not_have_does_not_read() {
         let record = "name = \"x\"\nmarker = \"x.toml\"\n[[check]]\ntool = \"lint_x\"\n\
-                      run = [\"x\"]\nfindings = { reader = \"x_json\", run = [\"x\"] }\n";
+                      run = [\"x\"]\nfindings = { reader = \"x_json\" }\n";
         let refused = toml::from_str::<Ecosystem>(record).expect_err("no such reader");
         assert!(
             refused.message().contains("x_json"),
