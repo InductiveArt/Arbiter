@@ -13,6 +13,7 @@ pub static STANCES: Stances = Stances {
     interior_import: Never("a module is imported by its defining path; python declares no routes"),
     hidden_name: Held,
     crowded_import: Held,
+    private_import: Held,
     phantom_import: Held,
     comment_overreach: Held,
     undeclared_dependency: Held,

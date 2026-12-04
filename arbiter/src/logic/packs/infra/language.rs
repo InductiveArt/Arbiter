@@ -11,6 +11,7 @@ pub static STANCES: Stances = Stances {
     interior_import: Never("a manifest declares state; it imports nothing"),
     hidden_name: Never("a manifest declares state; it names no symbols"),
     crowded_import: Never("a manifest declares state; it imports nothing"),
+    private_import: Never("a manifest declares state; it imports nothing"),
     phantom_import: Never("a manifest declares state; it imports nothing"),
     comment_overreach: Held,
     undeclared_dependency: Never("a manifest's third parties are images, pinned by digest"),

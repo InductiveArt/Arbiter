@@ -431,6 +431,50 @@ fn a_cargo_workspace_without_a_package_is_a_container() {
 }
 
 #[test]
+fn a_private_name_is_never_imported_from_its_module() {
+    let root = std::env::temp_dir().join(format!("arbiter-private-py-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("src/demo")).expect("the folder is writable");
+    fs::write(
+        root.join("pyproject.toml"),
+        "[project]\nname = \"demo\"\nversion = \"0\"\n",
+    )
+    .expect("the folder is writable");
+    fs::write(
+        root.join("src/demo/keys.py"),
+        "__version__ = \"1\"\n\n\ndef _encode(key: str) -> str:\n    return key\n\n\ndef encode(key: str) -> str:\n    return _encode(key)\n",
+    )
+    .expect("the folder is writable");
+    fs::write(
+        root.join("src/demo/writer.py"),
+        "from __future__ import annotations\n\nfrom demo.keys import __version__\nfrom demo.keys import _encode\nfrom demo.keys import encode\n\nprint(__version__, _encode(\"a\"), encode(\"b\"))\n",
+    )
+    .expect("the folder is writable");
+
+    let graph = graphed(&root.to_string_lossy()).expect("the folder exists");
+    let shown: Vec<(Option<u32>, String)> = graph
+        .packs
+        .iter()
+        .find(|pack| pack.label() == "python")
+        .expect("the python pack exists")
+        .integrity(&graph.root, &graph.repo)
+        .iter()
+        .filter(|finding| finding.rule.as_deref() == Some("private-import"))
+        .map(|finding| (finding.line, finding.reason.clone()))
+        .collect();
+    assert_eq!(
+        shown,
+        [(
+            Some(4),
+            "imports _encode from demo.keys; a name starting with _ stays in its module"
+                .to_string()
+        )],
+        "the private name is named; a dunder and a public name pass"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_class_standing_where_a_protocol_is_asked_names_it() {
     let root = std::env::temp_dir().join(format!("arbiter-doors-py-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);

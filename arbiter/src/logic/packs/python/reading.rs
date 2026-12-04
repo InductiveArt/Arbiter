@@ -14,6 +14,9 @@ pub struct Reading {
     // The names a package's init file imports while being a surface, which
     // it then offers as its own.
     pub init_imports: Vec<InitImport>,
+    // The private names, written with a leading underscore, the file imports
+    // from another module by name.
+    pub private_imports: Vec<PrivateImport>,
     pub plains: Vec<Plain>,
     pub chains: Vec<Chain>,
     pub computed: Vec<Computed>,
@@ -34,6 +37,13 @@ pub struct Import {
 
 #[derive(Serialize, Deserialize)]
 pub struct InitImport {
+    pub name: String,
+    pub line: usize,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct PrivateImport {
+    pub module: String,
     pub name: String,
     pub line: usize,
 }

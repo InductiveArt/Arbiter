@@ -15,6 +15,7 @@ pub static STANCES: Stances = Stances {
     interior_import: Open,
     hidden_name: Open,
     crowded_import: Never("an include names one header by syntax"),
+    private_import: Never("a name kept to one file is static or in an unnamed namespace, and the compiler refuses it elsewhere"),
     phantom_import: Open,
     comment_overreach: Held,
     undeclared_dependency: Open,

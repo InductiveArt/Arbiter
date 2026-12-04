@@ -26,6 +26,7 @@ use crate::logic::packs::python::reading::Import;
 use crate::logic::packs::python::reading::InitImport;
 use crate::logic::packs::python::reading::Overreach;
 use crate::logic::packs::python::reading::Plain;
+use crate::logic::packs::python::reading::PrivateImport;
 use crate::logic::packs::python::reading::Reading;
 use crate::logic::packs::python::reading::Tautology;
 
@@ -45,6 +46,14 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     for (module, name, line) in imports(&tree, source) {
         if surface && in_init {
             reading.init_imports.push(InitImport {
+                name: name.clone(),
+                line,
+            });
+        }
+        // A dunder is the language's own name, offered to every importer.
+        if name.starts_with('_') && !name.ends_with("__") {
+            reading.private_imports.push(PrivateImport {
+                module: module.clone(),
                 name: name.clone(),
                 line,
             });

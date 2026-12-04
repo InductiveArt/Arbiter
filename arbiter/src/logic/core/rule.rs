@@ -91,6 +91,7 @@ pub const PER_LANGUAGE: &[Rule] = &[
     facts("interior-import", "imports", "a unit is entered through the routes its manifest declares"),
     facts("hidden-name", "imports", "a symbol keeps its own name"),
     facts("crowded-import", "imports", "an import line names one symbol and the module it comes from"),
+    facts("private-import", "imports", "a name starting with _ stays in the module defining it; no other module imports it"),
     facts("phantom-import", "imports", "a generated import resolves to the contract it was generated from; one naming no contract is a finding"),
     facts("comment-overreach", "comments", "a comment names only what its file defines, uses or quotes"),
     facts("undeclared-dependency", "third-parties", "every third party an import names is declared by the importing unit's manifest; a development table carries only what tests import"),
