@@ -103,11 +103,18 @@ pub trait Language {
 
     // The programs telling whether the unit drifted from what it is held to:
     // its generated code from its contracts, or its contracts from the image
-    // the user signed. A note tells a check that cannot be planned yet, and
-    // a unit the language holds to nothing returns nothing. Nothing is run
-    // here.
-    fn drift_checks(&self, root: &Path, folder: &Path, notes: &mut Vec<String>) -> Vec<DriftCheck> {
-        let _ = (root, folder, notes);
+    // the user signed. The unit's own cone digests its own files and every
+    // lockfile, for a program reading more than its contracts. A note tells a
+    // check that cannot be planned yet, and a unit the language holds to
+    // nothing returns nothing. Nothing is run here.
+    fn drift_checks(
+        &self,
+        root: &Path,
+        folder: &Path,
+        own_cone: &str,
+        notes: &mut Vec<String>,
+    ) -> Vec<DriftCheck> {
+        let _ = (root, folder, own_cone, notes);
         Vec::new()
     }
 

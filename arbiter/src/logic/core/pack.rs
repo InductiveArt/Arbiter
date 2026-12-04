@@ -116,8 +116,14 @@ impl<R: Reader> Language for Packed<R> {
         self.reader.generated(name)
     }
 
-    fn drift_checks(&self, root: &Path, folder: &Path, notes: &mut Vec<String>) -> Vec<DriftCheck> {
-        self.reader.drift_checks(root, folder, notes)
+    fn drift_checks(
+        &self,
+        root: &Path,
+        folder: &Path,
+        own_cone: &str,
+        notes: &mut Vec<String>,
+    ) -> Vec<DriftCheck> {
+        self.reader.drift_checks(root, folder, own_cone, notes)
     }
 
     fn drift(&self, staged: &[File], folder: &Path) -> Drift {

@@ -6,6 +6,9 @@ edition = "2021"
 [features]
 # Tasks with no purpose but to show the runner at work, compiled in for its tests.
 test-tasks = []
+# The generators of the runner's contract, built from the tree only when buf
+# runs them, so generation never leaves the machine.
+generate = ["dep:protoc-gen-prost", "dep:protoc-gen-prost-serde"]
 
 [dependencies]
 libc = "0.2"
@@ -17,6 +20,9 @@ serde = { version = "1", features = ["derive"] }
 # A record read back must be the record written, every float included: the
 # default reader can land one step off.
 serde_json = { version = "1", features = ["float_roundtrip"] }
+# Pinned exactly: the committed contract code is held to what they generate.
+protoc-gen-prost = { version = "=0.5.0", optional = true }
+protoc-gen-prost-serde = { version = "=0.4.0", optional = true }
 
 [dev-dependencies]
 task_runner = { path = ".", features = ["test-tasks"] }
@@ -25,6 +31,11 @@ task_runner = { path = ".", features = ["test-tasks"] }
 name = "test-tasks"
 path = "src/bin/test-tasks.rs"
 required-features = ["test-tasks"]
+
+[[bin]]
+name = "generate-contract"
+path = "src/bin/generate-contract.rs"
+required-features = ["generate"]
 
 # A project of its own: its lock, its vendored crates, its build.
 [workspace]

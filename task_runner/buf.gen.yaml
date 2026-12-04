@@ -1,8 +1,10 @@
 version: v2
+# The generators are built from the tree and run here, so the contract never
+# leaves the machine and its code is generated offline.
 plugins:
-  - remote: buf.build/community/neoeinstein-prost:v0.5.0
+  - local: ["cargo", "run", "--quiet", "--frozen", "--features", "generate", "--bin", "generate-contract", "--", "prost"]
     out: src/contract
     opt:
       - btree_map=.
-  - remote: buf.build/community/neoeinstein-prost-serde:v0.4.0
+  - local: ["cargo", "run", "--quiet", "--frozen", "--features", "generate", "--bin", "generate-contract", "--", "serde"]
     out: src/contract

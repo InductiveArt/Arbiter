@@ -61,8 +61,14 @@ impl Language for Proto {
         Vec::new()
     }
 
-    fn drift_checks(&self, root: &Path, folder: &Path, notes: &mut Vec<String>) -> Vec<DriftCheck> {
-        generation::check(root, folder)
+    fn drift_checks(
+        &self,
+        root: &Path,
+        folder: &Path,
+        own_cone: &str,
+        notes: &mut Vec<String>,
+    ) -> Vec<DriftCheck> {
+        generation::check(root, folder, own_cone)
             .into_iter()
             .chain(contracts::check(root, folder, notes))
             .collect()

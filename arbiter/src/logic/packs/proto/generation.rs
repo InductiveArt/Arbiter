@@ -28,17 +28,25 @@ const GENERATED: [&str; 5] = ["_pb2.py", "_pb2.pyi", "_pb2_grpc.py", "_pb.ts", "
 // The check holding the committed generated code of a unit with a generation
 // config to what its contracts generate now: buf generating into a staging
 // folder, read as generated code, and buf generating in place as its repair.
-// Generation reaches plugins over the network, so its cone is only what it
-// reads, the contracts and the generation config: the same ones are never
-// generated twice, whatever else the unit holds. buf reads the contracts of
-// the workspace around the unit, any of which a generated one may import.
-pub fn check(root: &Path, folder: &Path) -> Option<DriftCheck> {
+// Its cone is what the generation reads: the contracts of the workspace
+// around the unit, any of which a generated one may import, and the
+// generation config. A plugin run here is read too, from the files of the
+// machine, so the unit's own cone joins it then; plugins all run on a
+// registry's servers leave the same contracts never generated twice,
+// whatever else the unit holds.
+pub fn check(root: &Path, folder: &Path, own_cone: &str) -> Option<DriftCheck> {
     let generation = folder.join(GENERATION);
-    if !generation.is_file() {
-        return None;
-    }
+    let config = fs::read_to_string(&generation).ok()?;
     let name = named(CHECK, root, folder);
-    let cone = cone(&workspace(root, folder), &generation);
+    let read = cone(&workspace(root, folder), &generation);
+    let cone = if remote_only(&config) {
+        read
+    } else {
+        let mut digest = Digest::new();
+        digest.eat(read.as_bytes());
+        digest.eat(own_cone.as_bytes());
+        digest.hex()
+    };
     Some(DriftCheck {
         check: CHECK,
         subprocess: buf(&["generate", "--output", STAGED]).subprocess(
@@ -49,6 +57,33 @@ pub fn check(root: &Path, folder: &Path) -> Option<DriftCheck> {
         reading: Some(CheckReading::GeneratedCode),
         repair: Some(buf(&["generate"]).subprocess(name, folder, None)),
     })
+}
+
+// Whether every plugin the config names runs on a registry's servers: each
+// under `remote:`, or a `plugin:` or `name:` of version 1 naming one by its
+// host. A plugin under `local:`, `protoc_builtin:` or `path:`, or named
+// bare, runs here; a config naming no plugin is not held to be remote.
+fn remote_only(config: &str) -> bool {
+    let mut named = false;
+    for line in config.lines() {
+        let entry = line.trim_start();
+        let entry = entry.strip_prefix("- ").unwrap_or(entry);
+        let Some((key, value)) = entry.split_once(':') else {
+            continue;
+        };
+        let value = value.trim().trim_matches(['"', '\'']);
+        let remote = match key.trim() {
+            "remote" => true,
+            "plugin" | "name" => value.contains('/'),
+            "local" | "protoc_builtin" | "path" => false,
+            _ => continue,
+        };
+        if !remote {
+            return false;
+        }
+        named = true;
+    }
+    named
 }
 
 // The folder buf takes as the workspace of a generation started in the
@@ -129,10 +164,17 @@ mod tests {
 
     use super::check;
     use super::drift;
+    use super::remote_only;
     use crate::domain::file::File;
     use crate::domain::unit_check::CheckReading;
     use crate::logic::core::digest::Digest;
     use crate::logic::packs::proto::contracts::cone;
+
+    const REMOTE: &str = "version: v2\nplugins:\n  - remote: buf.build/bufbuild/es\n    out: gen\n";
+
+    const LOCAL: &str =
+        "version: v2\nplugins:\n  - remote: buf.build/bufbuild/es\n    out: gen\n  \
+                         - local: [\"cargo\", \"run\", \"--bin\", \"generate\"]\n    out: src\n";
 
     fn folder(name: &str) -> PathBuf {
         let base =
@@ -162,12 +204,12 @@ mod tests {
     fn a_unit_with_a_generation_config_is_held_by_buf_staging_and_repaired_by_buf_in_place() {
         let root = folder("check");
         planted(&root, "api/buf.yaml", "version: v2\n");
-        planted(&root, "api/buf.gen.yaml", "version: v2\n");
+        planted(&root, "api/buf.gen.yaml", REMOTE);
         planted(&root, "api/shop.proto", "syntax = \"proto3\";\n");
         planted(&root, "plain/buf.yaml", "version: v2\n");
         let unit = root.join("api");
 
-        let held = check(&root, &unit).expect("the unit generates");
+        let held = check(&root, &unit, "own").expect("the unit generates");
 
         assert_eq!(held.check, "stale-generated");
         assert_eq!(held.subprocess.name, "stale-generated in api");
@@ -180,7 +222,7 @@ mod tests {
         assert_eq!(
             held.subprocess.cone,
             Some(cone(&unit, &unit.join("buf.gen.yaml"))),
-            "the cone is what the generation reads"
+            "the cone of a remote generation is the contracts and config it reads"
         );
         assert_eq!(held.reading, Some(CheckReading::GeneratedCode));
         let repair = held.repair.expect("a generation is repaired in place");
@@ -193,7 +235,7 @@ mod tests {
         );
 
         assert!(
-            check(&root, &root.join("plain")).is_none(),
+            check(&root, &root.join("plain"), "own").is_none(),
             "a unit with no generation config generates nothing"
         );
         let _ = fs::remove_dir_all(&root);
@@ -212,7 +254,7 @@ mod tests {
             "core/proto/core/v1/money.proto",
             "syntax = \"proto3\";\n",
         );
-        planted(&root, "shop/buf.gen.yaml", "version: v2\n");
+        planted(&root, "shop/buf.gen.yaml", REMOTE);
         planted(
             &root,
             "shop/proto/shop/v1/order.proto",
@@ -220,7 +262,7 @@ mod tests {
         );
         let unit = root.join("shop");
         let cone_now = || {
-            check(&root, &unit)
+            check(&root, &unit, "own")
                 .expect("the unit generates")
                 .subprocess
                 .cone
@@ -249,6 +291,54 @@ mod tests {
             "the workspace's config is read too"
         );
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_generation_with_a_plugin_run_here_is_held_to_the_unit_s_own_cone_and_a_remote_one_never() {
+        let root = folder("local");
+        planted(&root, "api/buf.yaml", "version: v2\n");
+        planted(&root, "api/shop.proto", "syntax = \"proto3\";\n");
+        let unit = root.join("api");
+        let cone_with = |config: &str, own: &str| {
+            planted(&root, "api/buf.gen.yaml", config);
+            check(&root, &unit, own)
+                .expect("the unit generates")
+                .subprocess
+                .cone
+        };
+        assert_ne!(
+            cone_with(LOCAL, "own"),
+            cone_with(LOCAL, "own changed"),
+            "a plugin run here reads the unit's files and lockfiles"
+        );
+        assert_eq!(
+            cone_with(REMOTE, "own"),
+            cone_with(REMOTE, "own changed"),
+            "a plugin on a registry's servers reads none of them"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_a_config_whose_every_plugin_is_remote_is_remote() {
+        assert!(remote_only(REMOTE));
+        assert!(!remote_only(LOCAL), "one plugin run here is enough");
+        assert!(remote_only(
+            "version: v1\nplugins:\n  - plugin: buf.build/protocolbuffers/go\n    out: gen\n"
+        ));
+        assert!(!remote_only(
+            "version: v1\nplugins:\n  - name: go\n    out: gen\n"
+        ));
+        assert!(!remote_only(
+            "version: v2\nplugins:\n  - out: gen\n    protoc_builtin: cpp\n"
+        ));
+        assert!(!remote_only(
+            "version: v2\nplugins:\n  - local:\n      - cargo\n      - run\n    out: gen\n"
+        ));
+        assert!(
+            !remote_only("version: v2\n"),
+            "no plugin named, none known remote"
+        );
     }
 
     #[test]

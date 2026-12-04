@@ -7,13 +7,16 @@ pub mod typescript;
 
 use std::path::Path;
 
+use crate::domain::found_units::FoundUnits;
 use crate::domain::unit::Unit;
+use crate::logic::core::cone::cones;
 use crate::logic::core::drift::UnitDrift;
 use crate::logic::core::graph::graph;
 use crate::logic::core::graph::Graph;
 use crate::logic::core::pack::Pack;
 use crate::logic::core::pack::Packed;
 use crate::logic::core::repository::is_test;
+use crate::logic::core::units::repo;
 use crate::logic::packs::cpp::Cpp;
 use crate::logic::packs::infra::Infra;
 use crate::logic::packs::proto::Proto;
@@ -54,15 +57,25 @@ pub fn language(name: &str) -> Option<Box<dyn Pack>> {
 
 // Every language's drift checks in every unit, unit by unit as the units
 // stand and language by language. A unit on a test path is a fixture: data
-// for some test, never held to anything. Each note tells a check a language
-// cannot plan yet.
+// for some test, never held to anything. Each unit's own cone is its input
+// cone before the graph is read: its own files and every lockfile, which a
+// fixing run knows before it repairs anything. Each note tells a check a
+// language cannot plan yet.
 pub fn drift_checks(root: &Path, units: &[Unit], notes: &mut Vec<String>) -> Vec<UnitDrift> {
     let languages = all();
+    let found_units = FoundUnits {
+        units: units.to_vec(),
+        foreign: Vec::new(),
+    };
+    let own_cones = cones(&repo(found_units, &languages), &[], &[]);
     let mut found = Vec::new();
-    for unit in units.iter().filter(|unit| !is_test(&unit.path)) {
+    for (unit, own_cone) in units.iter().zip(&own_cones) {
+        if is_test(&unit.path) {
+            continue;
+        }
         let folder = root.join(&unit.path);
         for language in &languages {
-            for check in language.drift_checks(root, &folder, notes) {
+            for check in language.drift_checks(root, &folder, &own_cone.digest, notes) {
                 found.push(UnitDrift {
                     unit: unit.path.clone(),
                     language: language.label(),
