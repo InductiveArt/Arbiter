@@ -136,7 +136,7 @@ pub trait Language {
         Vec::new()
     }
 
-    // The function-grain shapes of one file, feeding the rhyme measure; a pack
+    // The function-grain shapes of one file, feeding the clone measure; a pack
     // with no function grammar answers nothing.
     fn shapes(&self, file: &Path, source: &str) -> Vec<Shape> {
         let _ = (file, source);

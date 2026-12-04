@@ -8,11 +8,11 @@ use crate::logic::core::repository::is_test;
 use crate::logic::packs::graphed;
 use crate::queries::query::Query;
 
-// Structural equivalence, questioned: the shapes that sound in more than one
+// Code clones, questioned: the function shapes repeated in more than one
 // place.
-pub fn rhymes_query() -> Query {
+pub fn clones_query() -> Query {
     Query {
-        name: "rhymes",
+        name: "clones",
         line: "structurally equal functions, largest first; a measure, never findings",
         run: query,
     }
@@ -24,22 +24,22 @@ fn query(rest: &[String]) -> ExitCode {
         eprintln!("find: no folder at {asked}");
         return ExitCode::from(2);
     };
-    rhymed(&found)
+    shown(&found)
 }
 
-fn rhymed(found: &crate::logic::core::graph::Graph) -> ExitCode {
-    let groups = rhymes(found);
+fn shown(found: &crate::logic::core::graph::Graph) -> ExitCode {
+    let groups = clones(found);
     if groups.is_empty() {
-        println!("rhymes: nothing repeats at function grain");
+        println!("clones: nothing repeats at function grain");
         return ExitCode::SUCCESS;
     }
     let plural = if groups.len() == 1 { "" } else { "s" };
     println!(
-        "rhymes: {} shape{plural} sounding in more than one place",
+        "clones: {} shape{plural} repeated in more than one place",
         groups.len()
     );
     for group in groups {
-        let kind = if group.perfect { "perfect" } else { "slant" };
+        let kind = if group.exact { "exact" } else { "renamed" };
         println!();
         println!(
             "{kind}, {} places, {} leaves:",
@@ -65,16 +65,17 @@ pub struct Place {
     pub title: String,
 }
 
-// One shape sounding in several places: perfect when every place reads the
-// same, slant when the structure matches under different words.
+// One shape repeated in several places: exact when every place reads the
+// same, renamed when the structure matches under other identifiers or
+// literals.
 pub struct Group {
     pub leaves: usize,
-    pub perfect: bool,
+    pub exact: bool,
     pub places: Vec<Place>,
 }
 
-pub fn rhymes(found: &Graph) -> Vec<Group> {
-    let mut by_bones: BTreeMap<String, Vec<(Place, String, usize)>> = BTreeMap::new();
+pub fn clones(found: &Graph) -> Vec<Group> {
+    let mut by_structure: BTreeMap<String, Vec<(Place, String, usize)>> = BTreeMap::new();
     for file in &found.repo.files {
         let name = file
             .file_name()
@@ -96,34 +97,34 @@ pub fn rhymes(found: &Graph) -> Vec<Group> {
             continue;
         };
         for shape in found.packs[index].shapes(file, &source) {
-            by_bones.entry(shape.bones).or_default().push((
+            by_structure.entry(shape.structure).or_default().push((
                 Place {
                     file: file.clone(),
                     line: shape.line,
                     ending: shape.ending,
                     title: shape.title,
                 },
-                shape.flesh,
+                shape.text,
                 shape.leaves,
             ));
         }
     }
-    let mut groups: Vec<Group> = by_bones
+    let mut groups: Vec<Group> = by_structure
         .into_values()
         .filter(|members| members.len() > 1)
         .map(|mut members| {
             members.sort_by(|a, b| (&a.0.file, a.0.line).cmp(&(&b.0.file, b.0.line)));
-            let perfect = members.iter().all(|(_, flesh, _)| *flesh == members[0].1);
+            let exact = members.iter().all(|(_, text, _)| *text == members[0].1);
             let leaves = members[0].2;
             Group {
                 leaves,
-                perfect,
+                exact,
                 places: members.into_iter().map(|(place, _, _)| place).collect(),
             }
         })
         .collect();
     groups.sort_by_key(|group| std::cmp::Reverse((group.leaves, group.places.len())));
-    // A shape already inside a reported place everywhere it sounds says nothing new.
+    // A shape already inside a reported place everywhere it repeats says nothing new.
     let mut kept: Vec<Group> = Vec::new();
     for group in groups {
         let free = group.places.iter().any(|place| {

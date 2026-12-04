@@ -100,16 +100,17 @@ pub fn matches(query_source: &str, tree: &Tree, source: &str) -> Vec<Vec<Capture
     found
 }
 
-// One function-grain shape: its skeleton digested with every name erased
-// (bones) and digested again with each leaf's text kept (flesh). Equal bones
-// under unequal flesh is the same structure in different words.
+// One function-grain shape: its syntax tree digested with every leaf's text
+// erased (structure), and digested again with each leaf's text kept (text).
+// Equal structure under unequal text is the same code with renamed
+// identifiers or literals.
 pub struct Shape {
     pub title: String,
     pub line: usize,
     pub ending: usize,
     pub leaves: usize,
-    pub bones: String,
-    pub flesh: String,
+    pub structure: String,
+    pub text: String,
 }
 
 // Below this, shapes repeat by chance; above it, by hand.
@@ -126,17 +127,17 @@ pub fn shapes(language: &Language, source: &str) -> Vec<Shape> {
 
 fn collected(node: tree_sitter::Node, source: &str, found: &mut Vec<Shape>) {
     if node.kind().contains("function") || node.kind().contains("method") {
-        let mut bones = crate::logic::core::digest::Digest::new();
-        let mut flesh = crate::logic::core::digest::Digest::new();
-        let leaves = eaten(node, source, &mut bones, &mut flesh);
+        let mut structure = crate::logic::core::digest::Digest::new();
+        let mut text = crate::logic::core::digest::Digest::new();
+        let leaves = eaten(node, source, &mut structure, &mut text);
         if leaves >= LEAST_LEAVES {
             found.push(Shape {
                 title: titled(node, source),
                 line: node.start_position().row + 1,
                 ending: node.end_position().row + 1,
                 leaves,
-                bones: bones.hex(),
-                flesh: flesh.hex(),
+                structure: structure.hex(),
+                text: text.hex(),
             });
         }
     }
@@ -146,30 +147,31 @@ fn collected(node: tree_sitter::Node, source: &str, found: &mut Vec<Shape>) {
     }
 }
 
-// Every node's kind feeds both digests; a leaf's text feeds only the flesh, so
-// a rename moves the flesh and never the bones. Comments are prose, not shape.
+// Every node's kind feeds both digests; a leaf's text feeds only the text, so
+// a rename moves the text and never the structure. Comments are prose, not
+// shape.
 fn eaten(
     node: tree_sitter::Node,
     source: &str,
-    bones: &mut crate::logic::core::digest::Digest,
-    flesh: &mut crate::logic::core::digest::Digest,
+    structure: &mut crate::logic::core::digest::Digest,
+    text: &mut crate::logic::core::digest::Digest,
 ) -> usize {
     if node.kind().contains("comment") {
         return 0;
     }
-    bones.eat(node.kind().as_bytes());
-    bones.eat(&[0]);
-    flesh.eat(node.kind().as_bytes());
-    flesh.eat(&[0]);
+    structure.eat(node.kind().as_bytes());
+    structure.eat(&[0]);
+    text.eat(node.kind().as_bytes());
+    text.eat(&[0]);
     if node.child_count() == 0 {
-        flesh.eat(node.utf8_text(source.as_bytes()).unwrap_or("").as_bytes());
-        flesh.eat(&[0]);
+        text.eat(node.utf8_text(source.as_bytes()).unwrap_or("").as_bytes());
+        text.eat(&[0]);
         return 1;
     }
     let mut walker = node.walk();
     let mut leaves = 0;
     for child in node.children(&mut walker) {
-        leaves += eaten(child, source, bones, flesh);
+        leaves += eaten(child, source, structure, text);
     }
     leaves
 }

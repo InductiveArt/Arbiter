@@ -10,7 +10,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "every tool-free finding, as JSON lines, in seconds; a rule names one law's instances",
     ),
     (
-        "find fallout <name>",
+        "find references <name>",
         "every definition of a name and each resolved use",
     ),
     (
@@ -18,7 +18,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "what one unit stands on, declared against resolved; a folder or file at its own grain; bare, the whole graph as mermaid",
     ),
     (
-        "find rhymes",
+        "find clones",
         "structurally equal functions, largest first; a measure, never findings",
     ),
     (

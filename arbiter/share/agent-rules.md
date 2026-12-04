@@ -16,9 +16,9 @@
 - A whole-word search for a name finds every definition and every use: each
   symbol keeps its own name, an import line names one symbol and the module
   it comes from, a surface re-exports by name only, a module is imported by a
-  literal. When a question is about one symbol, `arbiter find fallout <name> .`
+  literal. When a question is about one symbol, `arbiter find references <name> .`
   answers it resolved.
-- When a finding looks wrong, prove it: `find fallout` plus an independent
+- When a finding looks wrong, prove it: `find references` plus an independent
   search. A confirmed resolver gap is a report to the user, never a workaround
   and never a deletion.
 - A comment names only what its file defines, uses or quotes, and says the

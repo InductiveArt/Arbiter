@@ -13,9 +13,9 @@ what they decide.
 |---|---|---|
 | `arbiter gate .` | run every check and every law; red names what stands between the code and clean. Warm by default: a unit green under an unchanged input cone skips its tools. `--cold` reads no store; `--fix` is the same run, repairs first: packs mend their own findings, tools apply safe fixes. | with `--fix` |
 | `arbiter find [rule] .` | every tool-free finding, as JSON lines, in seconds; a rule names one law's instances. | no |
-| `arbiter find fallout <name> .` | every definition of a name and each resolved use. | no |
+| `arbiter find references <name> .` | every definition of a name and each resolved use. | no |
 | `arbiter find deps [unit|path]` | what one unit stands on, declared against resolved; a folder or file at its own grain; bare, the whole graph as mermaid. | no |
-| `arbiter find rhymes .` | structurally equal functions, largest first; a measure, never findings. A perfect rhyme reads identically, a slant rhyme is the same shape in different words. | no |
+| `arbiter find clones .` | structurally equal functions, largest first; a measure, never findings. An exact clone reads identically; a renamed clone has the same structure with other identifiers or literals. | no |
 | `arbiter ledger .` | the signature's account: suppressions and third parties against the reference. | no |
 | `arbiter ledger sign .` | record today's account as the reference: the user's signature. **Never run it.** | yes |
 | `arbiter rules [rule]` | the matrix in groups; a rule prints its law and whys, a group its laws. | no |
@@ -72,7 +72,7 @@ these rules hold the thinking:
 - An implementation names the door it walks through: a python provider
   subclasses its Protocol, a TypeScript class writes `implements`.
   Conformance stays structural; the edge becomes a name the graph resolves,
-  so find fallout answers "who implements this".
+  so find references answers "who implements this".
 - A test calls the code as its user does and checks what that user would
   see; a test that would pass if every function returned nothing is thrown
   out.
@@ -95,7 +95,7 @@ Each finding has one expected fix. A suppression is never one of them.
 
 | Finding | Fix |
 |---|---|
-| `dead-symbol` | Verify with `find fallout` plus a grep, then delete the symbol, its surface line, its doc comment and its tests. Deletions cascade: loop until dry. |
+| `dead-symbol` | Verify with `find references` plus a grep, then delete the symbol, its surface line, its doc comment and its tests. Deletions cascade: loop until dry. |
 | `tests-only-symbol` | Tests exist for the symbol itself: delete both. The symbol is scaffolding for tests of other live code: move it into `src/__tests__/` and off the surface. |
 | `self-entry` | Import the defining module, not the unit's own surface. |
 | `reexport` | A surface names each symbol and defines none; any other module offers only its own. Move the re-export to the surface, move a surface's own definitions behind it, or import the defining file. |
@@ -140,7 +140,7 @@ Each finding has one expected fix. A suppression is never one of them.
 ## When to stop and tell the user
 
 - A preflight gap or a check that did not finish: the result is unknown.
-- A finding you can prove wrong (`find fallout` + an independent search
+- A finding you can prove wrong (`find references` + an independent search
   disagree with the finding): report the resolver gap with the evidence. Never
   delete on a finding you have refuted.
 - A fix that would change behavior rather than structure.

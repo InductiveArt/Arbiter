@@ -16,7 +16,7 @@ arbiter           # the commands, one line each
 ```
 
 The acts are `gate`, `adopt` and `ledger sign`; the reads - `find`
-(findings by rule, fallout of a name, deps of a unit, rhymes), `ledger`,
+(findings by rule, references to a name, deps of a unit, clones), `ledger`,
 `rules` - never write. Every finding names the law it breaks,
 and the same word drills it: `arbiter rules <rule>` for the law,
 `arbiter find <rule> .` for the instances.

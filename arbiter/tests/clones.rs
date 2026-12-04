@@ -1,17 +1,17 @@
 use arbiter::logic::packs::graphed;
-use arbiter::queries::rhymes::rhymes;
+use arbiter::queries::clones::clones;
 
-const RHYME: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rhyme");
+const CLONES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/clones");
 
 #[test]
-fn bones_group_the_shapes_and_flesh_splits_perfect_from_slant() {
-    let found = graphed(RHYME).expect("the fixture folder exists");
-    let shown: Vec<String> = rhymes(&found)
+fn structure_groups_the_shapes_and_text_splits_exact_from_renamed() {
+    let found = graphed(CLONES).expect("the fixture folder exists");
+    let shown: Vec<String> = clones(&found)
         .iter()
         .map(|group| {
             format!(
                 "{} {}",
-                if group.perfect { "perfect" } else { "slant" },
+                if group.exact { "exact" } else { "renamed" },
                 group
                     .places
                     .iter()
@@ -29,8 +29,8 @@ fn bones_group_the_shapes_and_flesh_splits_perfect_from_slant() {
     assert_eq!(
         shown,
         [
-            "slant chorus.ts:1 chorus, verse.ts:1 verse",
-            "perfect chorus.ts:12 anthem, verse.ts:12 anthem",
+            "renamed chorus.ts:1 chorus, verse.ts:1 verse",
+            "exact chorus.ts:12 anthem, verse.ts:12 anthem",
         ]
     );
 }

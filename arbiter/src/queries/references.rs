@@ -5,9 +5,9 @@ use crate::logic::core::edge::Edge;
 use crate::logic::packs::graphed;
 use crate::queries::query::Query;
 
-pub fn fallout_query() -> Query {
+pub fn references_query() -> Query {
     Query {
-        name: "fallout",
+        name: "references",
         line: "every definition of a name and each resolved use",
         run: query,
     }
@@ -15,7 +15,7 @@ pub fn fallout_query() -> Query {
 
 fn query(rest: &[String]) -> ExitCode {
     let Some(name) = rest.first() else {
-        eprintln!("find fallout: name the symbol to look up");
+        eprintln!("find references: name the symbol to look up");
         return ExitCode::from(2);
     };
     let asked = rest.get(1).cloned().unwrap_or_else(|| ".".to_string());
@@ -23,18 +23,18 @@ fn query(rest: &[String]) -> ExitCode {
         eprintln!("find: no folder at {asked}");
         return ExitCode::from(2);
     };
-    fallout(name, &found.defs, &found.edges);
+    references(name, &found.defs, &found.edges);
     ExitCode::SUCCESS
 }
 
-fn fallout(name: &str, defs: &[Def], edges: &[Edge]) {
+fn references(name: &str, defs: &[Def], edges: &[Edge]) {
     let matched: Vec<(usize, &Def)> = defs
         .iter()
         .enumerate()
         .filter(|(_, def)| def.name == name)
         .collect();
     if matched.is_empty() {
-        println!("fallout: no public symbol named {name}");
+        println!("references: no public symbol named {name}");
         return;
     }
     for (index, def) in matched {

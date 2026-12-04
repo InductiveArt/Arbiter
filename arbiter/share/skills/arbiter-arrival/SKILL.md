@@ -38,7 +38,7 @@ hand.
 4. **Graph findings.** winnow and integrity name the oldest debt: dead
    symbols, cycles, re-exports, hidden names, undeclared and unused
    dependencies. One rule at a time; a deletion follows the dead-symbol
-   fix - find fallout, an independent grep, then delete until dry.
+   fix - find references, an independent grep, then delete until dry.
 5. **The signature.** The user runs `arbiter ledger sign .` and today's
    suppressions and dependencies become the reference: the gate
    then names only what moved. That is the ratchet - debt frozen, nothing
