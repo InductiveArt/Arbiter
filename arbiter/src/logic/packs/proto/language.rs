@@ -25,6 +25,7 @@ pub static STANCES: Stances = Stances {
     lowered_dial: Open,
     untested_branch: Never("a contract declares shapes; nothing of it executes"),
     off_channel_dependency: Open,
+    remote_generator: Held,
     stale_generated: Held,
     inter_language_break: Held,
 };

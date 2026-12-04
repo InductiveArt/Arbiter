@@ -29,6 +29,7 @@ pub struct Stances {
     pub lowered_dial: Stance,
     pub untested_branch: Stance,
     pub off_channel_dependency: Stance,
+    pub remote_generator: Stance,
     pub stale_generated: Stance,
     pub inter_language_break: Stance,
 }
@@ -55,6 +56,7 @@ impl Stances {
             lowered_dial,
             untested_branch,
             off_channel_dependency,
+            remote_generator,
             stale_generated,
             inter_language_break,
         } = *self;
@@ -76,6 +78,7 @@ impl Stances {
             "lowered-dial" => Some(lowered_dial),
             "untested-branch" => Some(untested_branch),
             "off-channel-dependency" => Some(off_channel_dependency),
+            "remote-generator" => Some(remote_generator),
             "stale-generated" => Some(stale_generated),
             "inter-language-break" => Some(inter_language_break),
             _ => None,

@@ -1,3 +1,4 @@
+mod remote_generator;
 mod undeclared_dependency;
 mod unused_dependency;
 
@@ -18,6 +19,7 @@ pub fn instances(readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding>
     findings.extend(unused_dependency::instances(
         root, repo, &declared, &externals,
     ));
+    findings.extend(remote_generator::instances(root, repo));
     findings
 }
 

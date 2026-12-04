@@ -20,7 +20,7 @@ use crate::logic::packs::proto::language::MANIFEST;
 const CHECK: &str = "stale-generated";
 
 // The config saying which generators run and where their output lands.
-const GENERATION: &str = "buf.gen.yaml";
+pub const GENERATION: &str = "buf.gen.yaml";
 
 // What protobuf code generators name their output, in every language a pack reads.
 const GENERATED: [&str; 5] = ["_pb2.py", "_pb2.pyi", "_pb2_grpc.py", "_pb.ts", ".pb.ts"];
@@ -59,31 +59,47 @@ pub fn check(root: &Path, folder: &Path, own_cone: &str) -> Option<DriftCheck> {
     })
 }
 
-// Whether every plugin the config names runs on a registry's servers: each
-// under `remote:`, or a `plugin:` or `name:` of version 1 naming one by its
-// host. A plugin under `local:`, `protoc_builtin:` or `path:`, or named
-// bare, runs here; a config naming no plugin is not held to be remote.
-fn remote_only(config: &str) -> bool {
-    let mut named = false;
-    for line in config.lines() {
+// A plugin a generation config names: the line naming it, counted from
+// one, what names it, and whether it runs on a registry's servers.
+pub struct Plugin {
+    pub line: usize,
+    pub named: String,
+    pub remote: bool,
+}
+
+// Every plugin the config names, in the order written. One under `remote:`,
+// or a `plugin:` or `name:` of version 1 naming one by its host, runs on a
+// registry's servers; one under `local:`, `protoc_builtin:` or `path:`, or
+// named bare, runs here.
+pub fn plugins(config: &str) -> Vec<Plugin> {
+    let mut plugins = Vec::new();
+    for (at, line) in config.lines().enumerate() {
         let entry = line.trim_start();
         let entry = entry.strip_prefix("- ").unwrap_or(entry);
         let Some((key, value)) = entry.split_once(':') else {
             continue;
         };
-        let value = value.trim().trim_matches(['"', '\'']);
+        let named = value.trim().trim_matches(['"', '\'']).to_string();
         let remote = match key.trim() {
             "remote" => true,
-            "plugin" | "name" => value.contains('/'),
+            "plugin" | "name" => named.contains('/'),
             "local" | "protoc_builtin" | "path" => false,
             _ => continue,
         };
-        if !remote {
-            return false;
-        }
-        named = true;
+        plugins.push(Plugin {
+            line: at + 1,
+            named,
+            remote,
+        });
     }
-    named
+    plugins
+}
+
+// Whether every plugin the config names runs on a registry's servers; a
+// config naming no plugin is not held to be remote.
+fn remote_only(config: &str) -> bool {
+    let plugins = plugins(config);
+    !plugins.is_empty() && plugins.iter().all(|plugin| plugin.remote)
 }
 
 // The folder buf takes as the workspace of a generation started in the

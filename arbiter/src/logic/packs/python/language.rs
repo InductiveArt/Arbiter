@@ -25,6 +25,9 @@ pub static STANCES: Stances = Stances {
     lowered_dial: Held,
     untested_branch: Open,
     off_channel_dependency: Held,
+    remote_generator: Never(
+        "the proto pack checks every unit's buf.gen.yaml, whatever its language",
+    ),
     stale_generated: Never(
         "the proto pack checks every unit's buf.gen.yaml, whatever its language",
     ),

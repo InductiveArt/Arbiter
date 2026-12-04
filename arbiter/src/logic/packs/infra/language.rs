@@ -23,6 +23,9 @@ pub static STANCES: Stances = Stances {
     lowered_dial: Open,
     untested_branch: Never("a manifest declares state; nothing of it executes"),
     off_channel_dependency: Open,
+    remote_generator: Never(
+        "the proto pack checks every unit's buf.gen.yaml, whatever its language",
+    ),
     stale_generated: Never(
         "the proto pack checks every unit's buf.gen.yaml, whatever its language",
     ),
