@@ -19,7 +19,7 @@ pub static STANCES: Stances = Stances {
     hidden_name: Held,
     crowded_import: Held,
     private_import: Never(
-        "a module offers only what it exports; the compiler refuses any other name",
+        "a package offers only the routes its manifest exports; the interior-import law holds the rest",
     ),
     phantom_import: Held,
     comment_overreach: Held,

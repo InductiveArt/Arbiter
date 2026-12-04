@@ -431,28 +431,40 @@ fn a_cargo_workspace_without_a_package_is_a_container() {
 }
 
 #[test]
-fn a_private_name_is_never_imported_from_its_module() {
+fn a_module_named_with_an_underscore_is_entered_only_from_inside_its_package() {
     let root = std::env::temp_dir().join(format!("arbiter-private-py-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(root.join("src/demo")).expect("the folder is writable");
-    fs::write(
-        root.join("pyproject.toml"),
-        "[project]\nname = \"demo\"\nversion = \"0\"\n",
-    )
-    .expect("the folder is writable");
-    fs::write(
-        root.join("src/demo/keys.py"),
-        "__version__ = \"1\"\n\n\ndef _encode(key: str) -> str:\n    return key\n\n\ndef encode(key: str) -> str:\n    return _encode(key)\n",
-    )
-    .expect("the folder is writable");
-    fs::write(
-        root.join("src/demo/writer.py"),
-        "from __future__ import annotations\n\nfrom demo.keys import __version__\nfrom demo.keys import _encode\nfrom demo.keys import encode\n\nprint(__version__, _encode(\"a\"), encode(\"b\"))\n",
-    )
-    .expect("the folder is writable");
+    for folder in ["src/demo/_inner", "src/other", "tests"] {
+        fs::create_dir_all(root.join(folder)).expect("the folder is writable");
+    }
+    for (file, content) in [
+        ("pyproject.toml", "[project]\nname = \"demo\"\nversion = \"0\"\n"),
+        (
+            "src/demo/_inner/keys.py",
+            "def encode(key: str) -> str:\n    return key\n",
+        ),
+        (
+            "src/demo/keys.py",
+            "def _secret() -> int:\n    return 1\n",
+        ),
+        (
+            "src/demo/api.py",
+            "from demo._inner.keys import encode\n\nprint(encode(\"a\"))\n",
+        ),
+        (
+            "src/other/use.py",
+            "import demo._inner.keys\nfrom demo._inner.keys import encode\nfrom demo.keys import _secret\n\nprint(encode(\"a\"), demo._inner.keys.encode(\"b\"), _secret())\n",
+        ),
+        (
+            "tests/test_api.py",
+            "from demo._inner.keys import encode\n\n\ndef test_encode() -> None:\n    assert encode(\"a\") == \"a\"\n",
+        ),
+    ] {
+        fs::write(root.join(file), content).expect("the folder is writable");
+    }
 
     let graph = graphed(&root.to_string_lossy()).expect("the folder exists");
-    let shown: Vec<(Option<u32>, String)> = graph
+    let mut shown: Vec<(String, Option<u32>)> = graph
         .packs
         .iter()
         .find(|pack| pack.label() == "python")
@@ -460,16 +472,32 @@ fn a_private_name_is_never_imported_from_its_module() {
         .integrity(&graph.root, &graph.repo)
         .iter()
         .filter(|finding| finding.rule.as_deref() == Some("private-import"))
-        .map(|finding| (finding.line, finding.reason.clone()))
+        .map(|finding| (finding.file.to_string_lossy().to_string(), finding.line))
         .collect();
+    shown.sort();
     assert_eq!(
         shown,
-        [(
-            Some(4),
-            "imports _encode from demo.keys; a name starting with _ stays in its module"
-                .to_string()
-        )],
-        "the private name is named; a dunder and a public name pass"
+        [
+            ("src/other/use.py".to_string(), Some(1)),
+            ("src/other/use.py".to_string(), Some(2)),
+            ("tests/test_api.py".to_string(), Some(1)),
+        ],
+        "the package's own module enters its interior; a sibling package and a test do not, \
+         and a private name is the type checker's"
+    );
+    let reason = graph
+        .packs
+        .iter()
+        .find(|pack| pack.label() == "python")
+        .expect("the python pack exists")
+        .integrity(&graph.root, &graph.repo)
+        .into_iter()
+        .find(|finding| finding.rule.as_deref() == Some("private-import"))
+        .map(|finding| finding.reason)
+        .expect("a finding is named");
+    assert_eq!(
+        reason,
+        "imports demo._inner, the interior of demo; a module named with _ is entered from inside its package"
     );
     let _ = fs::remove_dir_all(&root);
 }

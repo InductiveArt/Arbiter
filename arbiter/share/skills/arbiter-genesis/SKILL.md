@@ -30,7 +30,9 @@ manifest, always; the lockfile is the ecosystem's.
   exports route names: it names each symbol it offers and defines none.
 - **python** - `pyproject.toml` with `[project]` name and dependencies,
   code in `src/<package>/`, tests in `tests/test_*.py`. `__init__.py`
-  stays empty.
+  stays empty. The surface is every module without a leading underscore;
+  the interior is named with one (`_storage/`, `_codec.py`) and entered
+  only from inside the package holding it.
 - **rust** - `Cargo.toml` with `[package]`, code from `src/lib.rs` or
   `src/main.rs`. A workspace root declaring no package is a container:
   its members are checked, it is not.

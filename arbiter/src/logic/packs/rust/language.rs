@@ -17,7 +17,7 @@ pub static STANCES: Stances = Stances {
     interior_import: Never("pub already walls a crate's interior"),
     hidden_name: Held,
     crowded_import: Held,
-    private_import: Never("the compiler refuses an item imported past its visibility"),
+    private_import: Never("the compiler refuses a module reached past its visibility"),
     phantom_import: Open,
     comment_overreach: Held,
     undeclared_dependency: Held,

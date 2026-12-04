@@ -110,7 +110,7 @@ Each finding has one expected fix. A suppression is never one of them.
 | `self-entry` | Import the defining module, not the unit's own surface. |
 | `reexport` | A surface names each symbol and defines none; any other module offers only its own. Move the re-export to the surface, move a surface's own definitions behind it, or import the defining file. |
 | `interior-import` | Enter the unit through a route its manifest declares, or declare the route. |
-| `private-import` | Use what the module offers, or, when another module truly needs the name, drop its underscore and keep the module's folder `visibility` as the fence. A test reaches the behavior through the public names. |
+| `private-import` | What is needed outside the package is public, never re-exported: move a type to the public module it belongs to and have the interior import it from there; reach a behavior through a public operation that calls the interior; when many callers need the module itself, drop its underscore and fence it with `visibility`. A test enters through the public modules. |
 | `crowded-import` | `arbiter gate --fix` splits it; by hand, one symbol and its module per line. |
 | `hidden-name` | Import under the symbol's own name; a genuine collision takes a namespace import named for its module. A computed dynamic import becomes a literal. |
 | `comment-overreach` | Reword the comment to name only what its file defines, uses or quotes - keep the meaning, lose the foreign names. |

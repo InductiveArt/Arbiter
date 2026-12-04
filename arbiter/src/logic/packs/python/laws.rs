@@ -24,7 +24,7 @@ use crate::logic::packs::python::reading::Reading;
 pub fn instances(readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding> {
     let mut findings = reexport::instances(readings);
     findings.extend(hidden_name::instances(readings));
-    findings.extend(private_import::instances(readings));
+    findings.extend(private_import::instances(readings, repo));
     findings.extend(tautology::instances(readings, repo));
     findings.extend(comment_overreach::instances(readings));
     let declared = declared_distributions(root, repo);

@@ -30,9 +30,6 @@ select = [
   "RUF",
   "S",
   "SIM",
-  # An attribute named with a leading underscore is reached only from inside
-  # its own class or module; the private-import law holds the import form.
-  "SLF",
   "T20",
   "TID",
   "UP",

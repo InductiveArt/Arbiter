@@ -13,7 +13,7 @@ pub static STANCES: Stances = Stances {
     interior_import: Never("a contract declares no routes"),
     hidden_name: Never("proto has no alias form"),
     crowded_import: Never("an import names one file by syntax"),
-    private_import: Never("a contract offers every message it declares; no name is private"),
+    private_import: Never("a contract offers every file it declares; no file is private"),
     phantom_import: Never("the contract is the source others generate from"),
     comment_overreach: Held,
     undeclared_dependency: Held,
