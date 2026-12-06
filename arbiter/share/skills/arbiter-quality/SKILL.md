@@ -90,6 +90,28 @@ these rules hold the thinking:
   behavior unmoved.
 - Uncommitted work that is not yours waits for a decision, always.
 
+## Visibility
+
+Who may use what, one rung at a time; each rung has one holder.
+
+| Closed to | Python | TypeScript | Rust | Held by |
+|---|---|---|---|---|
+| its module | `_name` | a name not exported | an item without `pub` | the type checker or compiler |
+| its class | `self._x` | `private`, `#x` | a field without `pub`, across its module | the type checker or compiler |
+| its package or unit | `_module.py`, `_package/`: entered only from inside the package holding it | a module no exports route names | `pub(crate)` | `private-import`, `interior-import`, the compiler |
+| what a declaration grants | `units.toml`: `visibility` and `deps` on a unit, a folder, or each child under `folder/*` | the same | the same | the unit and folder laws |
+
+- The surface is what a caller supplies or receives: the operations, the
+  types passed in and returned, the ports a caller plugs in. Everything
+  else is interior.
+- The interior sits in the package whose members need it: an `_x` package is
+  closed to everything beside its holder.
+- Each interior part keeps its domain's name, never a public part's name and
+  never a drawer like `_internal` unless the interior is one concern.
+- What is needed outside becomes public by moving, never by re-export: a type
+  moves to the public module it belongs to, a behavior is reached through a
+  public operation. `__init__.py` stays empty.
+
 ## Changing anything
 
 1. After each change, run `arbiter gate --fix .`. Read what its dashboard names and
