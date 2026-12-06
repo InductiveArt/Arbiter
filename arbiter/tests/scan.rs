@@ -503,6 +503,50 @@ fn a_module_named_with_an_underscore_is_entered_only_from_inside_its_package() {
 }
 
 #[test]
+fn a_type_alias_statement_defines_its_name_and_its_uses_resolve() {
+    let root = std::env::temp_dir().join(format!("arbiter-alias-py-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("src/demo")).expect("the folder is writable");
+    for (file, content) in [
+        ("pyproject.toml", "[project]\nname = \"demo\"\nversion = \"0\"\n"),
+        (
+            "src/demo/feed.py",
+            "type FeedEntry = int | str\ntype Pair[T] = tuple[T, T]\n",
+        ),
+        (
+            "src/demo/use.py",
+            "from demo.feed import FeedEntry\nfrom demo.feed import Pair\n\n\ndef first(entries: Pair[FeedEntry]) -> FeedEntry:\n    return entries[0]\n",
+        ),
+    ] {
+        fs::write(root.join(file), content).expect("the folder is writable");
+    }
+
+    let graph = graphed(&root.to_string_lossy()).expect("the folder exists");
+    let defined: Vec<(String, usize)> = graph
+        .defs
+        .iter()
+        .filter(|def| def.file.ends_with("src/demo/feed.py"))
+        .map(|def| (def.name.clone(), def.line))
+        .collect();
+    assert_eq!(
+        defined,
+        [("FeedEntry".to_string(), 1), ("Pair".to_string(), 2)],
+        "a plain and a generic alias are each the module's own name"
+    );
+    let used: Vec<&str> = graph
+        .edges
+        .iter()
+        .filter(|edge| edge.file.ends_with("src/demo/use.py"))
+        .map(|edge| graph.defs[edge.def].name.as_str())
+        .collect();
+    assert!(
+        used.contains(&"FeedEntry") && used.contains(&"Pair"),
+        "the importing file is a resolved use of each: {used:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_class_standing_where_a_protocol_is_asked_names_it() {
     let root = std::env::temp_dir().join(format!("arbiter-doors-py-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
