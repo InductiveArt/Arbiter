@@ -11,7 +11,7 @@ what they decide.
 
 | Command | Does | Changes files |
 |---|---|---|
-| `arbiter gate .` | run every check and every law over the whole repository the folder sits in; red names what stands between the code and clean. Warm by default: a unit green under an unchanged input cone skips its tools. `--cold` reads no store; `--fix` is the same run, repairs first: packs mend their own findings, tools apply safe fixes. | with `--fix` |
+| `arbiter gate .` | run every check and every law over the whole repository the folder sits in, each unit's tools in the environment its lock prepares, with toolchains arbiter provides itself; red names what stands between the code and clean. Warm by default: a unit green under an unchanged input cone skips its tools. `--cold` reads no store; `--fix` is the same run, repairs first: packs mend their own findings, tools apply safe fixes. | with `--fix` |
 | `arbiter find [rule] .` | every tool-free finding, as JSON lines, in seconds; a rule names one law's instances. | no |
 | `arbiter find references <name> .` | every definition of a name and each resolved use. | no |
 | `arbiter find deps [unit|path]` | what one unit stands on, declared against resolved; a folder or file at its own grain, its children drafted as units.toml entries; bare, the whole graph as mermaid. | no |
@@ -27,7 +27,8 @@ its law, `arbiter find <rule> .` for its instances, this skill for its fix.
 
 Exit codes: 0 clean, 1 findings or failures, 2 no result — a broken
 machine, a bad ask, or nothing to check. A preflight gap ("X is not on this
-machine") is a broken machine, never a finding: stop and tell the user.
+machine", or a toolchain arbiter could not provide) is a broken machine,
+never a finding: stop and tell the user.
 
 ## Entry
 
@@ -133,6 +134,7 @@ Each finding has one expected fix. A suppression is never one of them.
 | `reexport` | A surface names each symbol and defines none; any other module offers only its own. Move the re-export to the surface, move a surface's own definitions behind it, or import the defining file. |
 | `interior-import` | Enter the unit through a route its manifest declares, or declare the route. |
 | `private-import` | What is needed outside the package is public, never re-exported: move a type to the public module it belongs to and have the interior import it from there; reach a behavior through a public operation that calls the interior; when many callers need the module itself, drop its underscore and fence it with `visibility`. A test enters through the public modules. |
+| environment preparation (prepare_python, prepare_typescript) | The environment could not be prepared from its lock; the report holds the package manager's own words. A lock its manifests have outgrown is written again by its manager (`uv lock`, `npm install`, `pnpm install`), and a unit with no lock gets one - the lock is the user's file, so say what changes. The checks needing the environment wait until it stands. |
 | `crowded-import` | `arbiter gate --fix` splits it; by hand, one symbol and its module per line. |
 | `hidden-name` | Import under the symbol's own name; a genuine collision takes a namespace import named for its module. A computed dynamic import becomes a literal. |
 | `comment-overreach` | Reword the comment to name only what its file defines, uses or quotes - keep the meaning, lose the foreign names. |
@@ -191,7 +193,11 @@ committed. `last/` is the newest run, overwritten every time, never
 committed: the report, the findings as JSON lines, the court page
 (`court.html`, self-contained) and its snapshot (`graph.json`) - the one
 contract any console draws from. `warm/` is the store the gate heats by running; `--cold` reads
-none of it, and deleting the folder is the full chill. The first gate seeds
+none of it, and deleting the folder is the full chill. Outside the
+repository, `~/.arbiter` (`ARBITER_HOME` moves it) is arbiter's own home:
+the toolchains it provides (uv, node), their caches, and each Python lock's
+environment, handed to arbiter's runs alone and never put on the user's
+PATH; a unit's own `.venv` is never touched. The first gate seeds
 the toml files as comments; writing the first real entry in any is the
 user's ruling.
 

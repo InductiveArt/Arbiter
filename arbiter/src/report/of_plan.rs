@@ -9,6 +9,7 @@ use task_runner::value::run_store::RunStore;
 
 use crate::domain::check_outcome::CheckOutcome;
 use crate::domain::dials::Dials;
+use crate::domain::environments::Environments;
 use crate::domain::law::LawFindings;
 use crate::domain::planned_checks::PlannedChecks;
 use crate::domain::read_checks::CheckVerdict;
@@ -35,10 +36,17 @@ pub fn gate_run(store: &RunStore, record: &RunReport) -> Result<GateRun, String>
     let dials = left::<Dials>(store)?;
     let laws = left::<Vec<LawFindings>>(store)?;
     let ledger = left::<LedgerAccount>(store)?;
-    // Unit by unit as the units stand, each unit's checks in the order
-    // planned: its tools, then what its languages hold it to.
+    let environments = left::<Environments>(store)?;
+    // Unit by unit as the units stand, each unit's environment first, then
+    // its checks in the order planned: its tools, then what its languages
+    // hold it to.
     let place = |unit: &Path| graph.repo.units.iter().position(|held| held.path == unit);
-    let mut outcomes = ran(&planned.checks, &read.verdicts, record)?;
+    let mut outcomes: Vec<CheckOutcome> = environments
+        .prepared
+        .into_iter()
+        .map(|prepared| prepared.outcome)
+        .collect();
+    outcomes.extend(ran(&planned.checks, &read.verdicts, record)?);
     outcomes.sort_by_key(|outcome| place(&outcome.unit));
     let mut findings = dials.findings;
     findings.extend(laws.into_iter().flat_map(|law| law.findings));

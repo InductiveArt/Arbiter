@@ -22,13 +22,24 @@ fix = ["uvx", "ruff@0.17.1", "check", "--fix", "--config", "{pack}/ruff.toml", "
 # reads into findings.
 findings = { reader = "github_annotations" }
 
-# uv itself is pinned for the runs layered on a unit's environment: an
-# older uv writes the layer into one environment it caches for every
-# project, so two projects checked at once read each other's packages.
+# The type check and the tests run in the environment arbiter prepared from
+# the unit's lock, which uv finds where UV_PROJECT_ENVIRONMENT points.
 [[check]]
 tool = "check_python_types"
-run = ["uvx", "uv@0.11.5", "run", "--no-sync", "--with", "basedpyright==1.40.2", "basedpyright"]
+run = ["uv", "run", "--no-sync", "--with", "basedpyright==1.40.2", "basedpyright"]
+prepared = true
 
 [[check]]
 tool = "test_python"
-run = ["uvx", "uv@0.11.5", "run", "--no-sync", "--with", "pytest==9.1.1", "pytest", "-q"]
+run = ["uv", "run", "--no-sync", "--with", "pytest==9.1.1", "pytest", "-q"]
+prepared = true
+
+# A unit's environment, prepared from its lock or its workspace's before the
+# unit is judged: every package the lock names, the dev group included, in a
+# folder of arbiter's home, so the unit's own .venv is never touched. A lock
+# its manifests have outgrown is refused, never rewritten.
+[[environment]]
+lock = "uv.lock"
+prepare = ["uv", "sync", "--locked", "--all-packages"]
+folder = "{environment}"
+variables = { UV_PROJECT_ENVIRONMENT = "{environment}" }

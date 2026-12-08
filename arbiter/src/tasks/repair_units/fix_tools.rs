@@ -108,6 +108,7 @@ mod tests {
             run: vec!["true".to_string()],
             fix: Some(vec!["sh".to_string(), "-c".to_string(), script.to_string()]),
             findings: None,
+            prepared: false,
         }
     }
 
@@ -135,6 +136,7 @@ mod tests {
                     "printf new > src/new.py; rm src/old.py; exit 1",
                 ),
             ],
+            environments: Vec::new(),
             configs: Vec::new(),
         };
         let app = Unit {

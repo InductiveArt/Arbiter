@@ -36,9 +36,7 @@ pub fn run(arguments: &[String]) -> ExitCode {
             for gap in &gaps {
                 eprintln!("{command}: {gap}");
             }
-            eprintln!(
-                "{command}: a machine gap is no finding; run the bootstrap, then run the gate again"
-            );
+            eprintln!("{command}: a machine gap is no finding; close it, then run the gate again");
             return ExitCode::from(2);
         }
         // This binary performs every attempt of the gate's plans.

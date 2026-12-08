@@ -85,6 +85,7 @@ pub fn regenerate_code(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::env;
     use std::fs;
     use std::path::Path;
@@ -138,6 +139,7 @@ mod tests {
             folder: root.join("work"),
             configs: Vec::new(),
             cone: None,
+            variables: BTreeMap::new(),
         }
     }
 

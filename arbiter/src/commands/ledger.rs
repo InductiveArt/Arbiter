@@ -1,10 +1,10 @@
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use std::process::ExitCode;
 
 use crate::logic::core::reference::Reference;
 use crate::logic::core::suppression::Suppression;
+use crate::logic::core::toolchains::command;
 use crate::logic::ledger;
 use crate::logic::packs::graphed;
 
@@ -69,12 +69,16 @@ fn recorded(root: &Path, reference: &Reference) -> String {
     if let Some(folder) = root.join(&reference.file).parent() {
         let _ = fs::create_dir_all(folder);
     }
-    let finished = Command::new(&program.program)
-        .args(&program.arguments)
-        .current_dir(&program.folder)
-        .output();
+    let finished = command(&program.program).and_then(|mut command| {
+        command
+            .args(&program.arguments)
+            .current_dir(&program.folder)
+            .envs(&program.variables)
+            .output()
+            .map_err(|error| format!("{} did not start: {error}", program.program))
+    });
     let refused = match finished {
-        Err(_) => format!("{} did not start", program.program),
+        Err(reason) => reason,
         Ok(output) if output.status.success() => {
             return format!(
                 "{} recorded in {}",

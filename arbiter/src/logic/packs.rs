@@ -92,6 +92,56 @@ mod tests {
     use super::all;
     use crate::logic::core::ecosystems::ecosystems;
     use crate::logic::core::rule::PER_LANGUAGE;
+    use crate::logic::core::toolchains::provider;
+
+    // A record starts a program only when arbiter provides it from a pinned
+    // toolchain or the language names it as what it stands on, so preflight
+    // answers for every program a run may start.
+    #[test]
+    fn every_program_a_record_starts_is_provided_or_named_as_an_axiom() {
+        let languages = all();
+        let records = ecosystems(&languages).expect("the records read");
+        for language in &languages {
+            let Some(record) = records
+                .iter()
+                .find(|record| record.name == language.label())
+            else {
+                continue;
+            };
+            let started = record
+                .tools
+                .iter()
+                .flat_map(|tool| {
+                    let root = tool
+                        .findings
+                        .as_ref()
+                        .and_then(|reading| reading.root.as_ref());
+                    [Some(&tool.run), tool.fix.as_ref(), root]
+                })
+                .chain(
+                    record
+                        .environments
+                        .iter()
+                        .map(|environment| Some(&environment.prepare)),
+                )
+                .flatten()
+                .filter_map(|words| words.first());
+            for program in started {
+                let provided = provider(program).expect("the toolchains read");
+                assert!(
+                    language.axioms().contains(&program.as_str())
+                        || provided.is_some_and(|toolchain| {
+                            toolchain
+                                .programs
+                                .iter()
+                                .any(|carried| language.axioms().contains(&carried.as_str()))
+                        }),
+                    "{} starts {program}, which neither a toolchain it stands on provides nor its axioms name",
+                    language.label()
+                );
+            }
+        }
+    }
 
     #[test]
     fn every_language_marks_its_units_with_the_manifest_its_record_names() {

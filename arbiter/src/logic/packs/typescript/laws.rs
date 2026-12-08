@@ -18,6 +18,7 @@ use std::path::PathBuf;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::repository::Repo;
+use crate::logic::core::toolchains::command;
 use crate::logic::packs::typescript::language::MANIFEST;
 use crate::logic::packs::typescript::packages::declared_packages;
 use crate::logic::packs::typescript::reading::Reading;
@@ -65,12 +66,16 @@ pub fn instances(readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding>
 // The dials of one unit: the compiler options its tsconfig resolves to, then
 // its manifest's third parties; a note when the compiler gives no answer.
 pub fn dials(home: &Path, folder: &Path) -> (Vec<Finding>, Vec<String>) {
-    let finished = std::process::Command::new(RESOLVE[0])
-        .args(&RESOLVE[1..])
-        .current_dir(folder)
-        .output();
-    let Ok(output) = finished else {
-        return (Vec::new(), vec![format!("{} did not start", RESOLVE[0])]);
+    let finished = command(RESOLVE[0]).and_then(|mut command| {
+        command
+            .args(&RESOLVE[1..])
+            .current_dir(folder)
+            .output()
+            .map_err(|error| format!("{} did not start: {error}", RESOLVE[0]))
+    });
+    let output = match finished {
+        Ok(output) => output,
+        Err(reason) => return (Vec::new(), vec![reason]),
     };
     if !output.status.success() {
         return (vec![unset_dial::missing(home)], Vec::new());

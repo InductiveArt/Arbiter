@@ -7,6 +7,7 @@ use task_runner::declaration::task::Task;
 use task_runner::record::task_failure::TaskFailure;
 
 use crate::domain::ecosystem::Ecosystem;
+use crate::domain::environments::Environments;
 use crate::domain::folder::Folder;
 use crate::domain::found_units::FoundUnits;
 use crate::domain::planned_checks::PlannedChecks;
@@ -19,47 +20,61 @@ use crate::domain::unit_cone::UnitCone;
 use crate::logic::core::repository::is_test;
 
 // What planning reads: the listed folder, the units found in it, the
-// ecosystems, and each unit's input cone.
+// ecosystems, each unit's input cone, and the environments prepared.
 type PlanReads = (
     In<Folder>,
     In<FoundUnits>,
     In<Vec<Ecosystem>>,
     In<Vec<UnitCone>>,
+    In<Environments>,
 );
 
 pub fn plan_unit_checks_task() -> Task {
     Task::new(
         "plan_unit_checks",
-        |context: &mut TaskContext, (folder, found, ecosystems, cones): PlanReads| {
-            plan_unit_checks(context, &folder, &found.units, &ecosystems, &cones)
+        |context: &mut TaskContext, (folder, found, ecosystems, cones, environments): PlanReads| {
+            plan_unit_checks(
+                context,
+                &folder,
+                &found.units,
+                &ecosystems,
+                &cones,
+                &environments,
+            )
         },
     )
     .line(
         "each tool of each ecosystem once in every unit of that ecosystem, except a fixture and a \
          unit whose marker only lists members, as the program running it there, handed the \
-         configs its words point at and the unit's input cone, with the reader of what it \
-         prints and the program printing its root when it has them, then each program a \
-         language holds a unit to what it must not drift from by, and a note for each unit \
-         an ecosystem plans nothing in or a language cannot hold yet; it starts nothing",
+         configs its words point at, the unit's input cone, and for a tool needing it the \
+         environment prepared for the unit, with the reader of what it prints and the program \
+         printing its root when it has them, then each program a language holds a unit to \
+         what it must not drift from by, and a note for each unit an ecosystem plans nothing \
+         in, a language cannot hold yet, or whose environment could not be prepared; it \
+         starts nothing",
     )
 }
 
 // Ecosystems in the order given, the tools of each in the order its record
 // writes them, each tool once per unit, then each language's drift checks,
 // unit by unit. A unit on a test path is a fixture: data for some test, not
-// code to check.
+// code to check. A tool needing an environment runs in the one prepared for
+// its unit, and waits when that preparation failed, which tells the cause
+// itself: run without it, the tool would only report what is missing.
 fn plan_unit_checks(
     context: &mut TaskContext,
     folder: &Folder,
     units: &[Unit],
     ecosystems: &[Ecosystem],
     cones: &[UnitCone],
+    environments: &Environments,
 ) -> Result<PlannedChecks, TaskFailure> {
     let cones: BTreeMap<&Path, &str> = cones
         .iter()
         .map(|cone| (cone.unit.as_path(), cone.digest.as_str()))
         .collect();
     let mut checks = Vec::new();
+    let mut waiting = Vec::new();
     for ecosystem in ecosystems {
         let held: Vec<&Unit> = units
             .iter()
@@ -97,6 +112,20 @@ fn plan_unit_checks(
                         shown(&unit.path)
                     )));
                 };
+                let prepared = environments.serving(&ecosystem.name, &unit.path);
+                let variables = match prepared {
+                    Some(prepared) if tool.prepared && !prepared.outcome.passed => {
+                        waiting.push(format!(
+                            "{} in {} waits for its environment, which {} could not prepare",
+                            tool.name,
+                            shown(&unit.path),
+                            shown(&prepared.folder)
+                        ));
+                        continue;
+                    }
+                    Some(prepared) if tool.prepared => prepared.variables.clone(),
+                    _ => BTreeMap::new(),
+                };
                 let at = folder.path.join(&unit.path);
                 let name = format!("{} in {}", tool.name, shown(&unit.path));
                 let reading = tool
@@ -108,17 +137,20 @@ fn plan_unit_checks(
                             root.subprocess(format!("root of {name}"), &at, Some(cone))
                         }),
                     });
+                let mut subprocess = words.subprocess(name, &at, Some(cone));
+                subprocess.variables = variables;
                 checks.push(UnitCheck {
                     check: tool.name.clone(),
                     language: ecosystem.name.clone(),
                     unit: unit.path.clone(),
-                    subprocess: words.subprocess(name, &at, Some(cone)),
+                    subprocess,
                     reading,
                 });
             }
         }
     }
     let mut notes = unplanned(units, ecosystems);
+    notes.extend(waiting);
     for drift in crate::logic::packs::drift_checks(&folder.path, units, &mut notes) {
         checks.push(UnitCheck {
             check: drift.check.check.to_string(),
@@ -166,6 +198,7 @@ fn unplanned(units: &[Unit], ecosystems: &[Ecosystem]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::env;
     use std::fs;
     use std::path::Path;
@@ -178,11 +211,14 @@ mod tests {
     use task_runner::contract::TaskAttemptId;
 
     use super::plan_unit_checks;
+    use crate::domain::check_outcome::CheckOutcome;
     use crate::domain::ecosystem::Config;
     use crate::domain::ecosystem::Ecosystem;
     use crate::domain::ecosystem::FindingsReading;
     use crate::domain::ecosystem::Reader;
     use crate::domain::ecosystem::Tool;
+    use crate::domain::environments::Environments;
+    use crate::domain::environments::Prepared;
     use crate::domain::folder::Folder;
     use crate::domain::marker::Marker;
     use crate::domain::subprocess::Subprocess;
@@ -237,9 +273,16 @@ mod tests {
     }
 
     fn planned(units: &[Unit], ecosystems: &[Ecosystem]) -> Vec<UnitCheck> {
-        plan_unit_checks(&mut context(), &folder(), units, ecosystems, &cones(units))
-            .expect("the checks are planned")
-            .checks
+        plan_unit_checks(
+            &mut context(),
+            &folder(),
+            units,
+            ecosystems,
+            &cones(units),
+            &Environments::default(),
+        )
+        .expect("the checks are planned")
+        .checks
     }
 
     fn ecosystem(name: &str, tools: &[(&str, &[&str])], configs: &[(&str, &str)]) -> Ecosystem {
@@ -254,8 +297,10 @@ mod tests {
                     run: words(run),
                     fix: None,
                     findings: None,
+                    prepared: false,
                 })
                 .collect(),
+            environments: Vec::new(),
             configs: configs
                 .iter()
                 .map(|(name, content)| Config {
@@ -312,9 +357,16 @@ mod tests {
             ("tools/probe", &[("python", false)]),
         ]);
         let mut context = context();
-        let checks = plan_unit_checks(&mut context, &folder(), &units, &ecosystems, &cones(&units))
-            .expect("the checks are planned")
-            .checks;
+        let checks = plan_unit_checks(
+            &mut context,
+            &folder(),
+            &units,
+            &ecosystems,
+            &cones(&units),
+            &Environments::default(),
+        )
+        .expect("the checks are planned")
+        .checks;
         assert_eq!(
             told(&checks),
             [
@@ -447,6 +499,7 @@ mod tests {
             &units,
             &ecosystems,
             &cones(&units),
+            &Environments::default(),
         )
         .expect("the checks are planned");
         assert!(planned.checks.is_empty());
@@ -467,8 +520,15 @@ mod tests {
             &[],
         )];
         let units = units(&[("libs/a", &[("rust", false)])]);
-        let failed = plan_unit_checks(&mut context(), &folder(), &units, &ecosystems, &[])
-            .expect_err("no cone to stand on");
+        let failed = plan_unit_checks(
+            &mut context(),
+            &folder(),
+            &units,
+            &ecosystems,
+            &[],
+            &Environments::default(),
+        )
+        .expect_err("no cone to stand on");
         assert_eq!(failed.reason, "the unit libs/a has no input cone");
     }
 
@@ -523,16 +583,30 @@ mod tests {
     #[test]
     fn a_tool_or_a_root_naming_no_program_fails_even_with_no_unit_to_run_it_in() {
         let ecosystems = vec![ecosystem("rust", &[("format_rust", &[])], &[])];
-        let failed = plan_unit_checks(&mut context(), &folder(), &units(&[]), &ecosystems, &[])
-            .expect_err("nothing to start");
+        let failed = plan_unit_checks(
+            &mut context(),
+            &folder(),
+            &units(&[]),
+            &ecosystems,
+            &[],
+            &Environments::default(),
+        )
+        .expect_err("nothing to start");
         assert_eq!(failed.reason, "the tool format_rust names no program");
         let mut rootless = ecosystem("rust", &[("lint_rust", &["cargo"])], &[]);
         rootless.tools[0].findings = Some(FindingsReading {
             reader: Reader::CargoJson,
             root: Some(Vec::new()),
         });
-        let failed = plan_unit_checks(&mut context(), &folder(), &units(&[]), &[rootless], &[])
-            .expect_err("no root to start");
+        let failed = plan_unit_checks(
+            &mut context(),
+            &folder(),
+            &units(&[]),
+            &[rootless],
+            &[],
+            &Environments::default(),
+        )
+        .expect_err("no root to start");
         assert_eq!(
             failed.reason,
             "the root of the tool lint_rust names no program"
@@ -568,9 +642,15 @@ mod tests {
         ]);
         let listed = Folder { path: root.clone() };
 
-        let planned =
-            plan_unit_checks(&mut context(), &listed, &units, &ecosystems, &cones(&units))
-                .expect("the checks are planned");
+        let planned = plan_unit_checks(
+            &mut context(),
+            &listed,
+            &units,
+            &ecosystems,
+            &cones(&units),
+            &Environments::default(),
+        )
+        .expect("the checks are planned");
 
         let named: Vec<(&str, &str, &str)> = planned
             .checks
@@ -614,5 +694,75 @@ mod tests {
             ["unsigned has no contracts reference; arbiter ledger sign records today's"]
         );
         let _ = fs::remove_dir_all(&root);
+    }
+
+    // A tool needing an environment is handed the one prepared for its unit,
+    // and waits with a note when that preparation failed; a tool needing
+    // none runs either way.
+    #[test]
+    fn a_tool_needing_an_environment_runs_in_the_one_prepared_for_its_unit_or_waits() {
+        let mut ecosystems = vec![ecosystem(
+            "python",
+            &[("lint_python", &["ruff"]), ("test_python", &["pytest"])],
+            &[],
+        )];
+        ecosystems[0].tools[1].prepared = true;
+        let units = units(&[
+            ("ready", &[("python", false)]),
+            ("broken", &[("python", false)]),
+        ]);
+        let prepared = |folder: &str, passed: bool| Prepared {
+            language: "python".to_string(),
+            folder: PathBuf::from(folder),
+            units: vec![PathBuf::from(folder)],
+            variables: BTreeMap::from([("VIRTUAL".to_string(), format!("/home/{folder}"))]),
+            outcome: CheckOutcome {
+                check: "prepare_python".to_string(),
+                unit: PathBuf::from(folder),
+                language: "python".to_string(),
+                passed,
+                seconds: 0.0,
+                output: String::new(),
+                warm: false,
+            },
+        };
+        let environments = Environments {
+            prepared: vec![prepared("ready", true), prepared("broken", false)],
+        };
+        let planned = plan_unit_checks(
+            &mut context(),
+            &folder(),
+            &units,
+            &ecosystems,
+            &cones(&units),
+            &environments,
+        )
+        .expect("the checks are planned");
+        let handed: Vec<(&str, Option<&str>)> = planned
+            .checks
+            .iter()
+            .map(|check| {
+                (
+                    check.subprocess.name.as_str(),
+                    check
+                        .subprocess
+                        .variables
+                        .get("VIRTUAL")
+                        .map(String::as_str),
+                )
+            })
+            .collect();
+        assert_eq!(
+            handed,
+            [
+                ("lint_python in ready", None),
+                ("lint_python in broken", None),
+                ("test_python in ready", Some("/home/ready")),
+            ]
+        );
+        assert_eq!(
+            planned.notes,
+            ["test_python in broken waits for its environment, which broken could not prepare"]
+        );
     }
 }

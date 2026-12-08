@@ -1,27 +1,36 @@
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 
+use crate::logic::core::home::environment;
+use crate::logic::core::home::home;
+use crate::logic::core::home::locked_by;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::packs::python::distributions::normalized_name;
+use crate::logic::packs::python::language::LABEL;
+use crate::logic::packs::python::language::LOCKFILES;
 use crate::logic::packs::python::language::MANIFEST;
 
-// Each third party's license as its wheel installed it in the unit's own
-// environment, by the manifest that pulled it.
+// Each third party's license as its wheel installed it in the environment
+// arbiter prepared from the lock, by the manifest that pulled it: the lock
+// folder's own when it is one, else the first that lock serves. Every
+// package the repository defines sits there too, and is nobody's third party.
 pub fn licenses(root: &Path, repo: &Repo) -> Vec<(PathBuf, String, String)> {
-    let mut found = Vec::new();
+    let home = home();
+    let locks: Vec<String> = LOCKFILES.iter().map(|lock| lock.to_string()).collect();
+    let mut own = BTreeSet::new();
+    let mut pulled: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
     for manifest in &repo.manifests {
         if manifest.file_name().is_none_or(|name| name != MANIFEST) {
             continue;
         }
         let unit = repo.unit_of(manifest);
-        let home = repo.units[unit].path.clone();
-        if is_test(&home) {
+        if is_test(&repo.units[unit].path) {
             continue;
         }
-        let folder = manifest.parent().unwrap_or(Path::new(""));
-        // The unit's own package sits in its venv too, and is nobody's third party.
-        let own = std::fs::read_to_string(root.join(manifest))
+        if let Some(name) = std::fs::read_to_string(root.join(manifest))
             .ok()
             .and_then(|text| text.parse::<toml::Value>().ok())
             .and_then(|parsed| {
@@ -30,8 +39,25 @@ pub fn licenses(root: &Path, repo: &Repo) -> Vec<(PathBuf, String, String)> {
                     .get("name")
                     .and_then(toml::Value::as_str)
                     .map(normalized_name)
-            });
-        let lib = root.join(folder).join(".venv").join("lib");
+            })
+        {
+            own.insert(name);
+        }
+        let folder = root.join(manifest.parent().unwrap_or(Path::new("")));
+        let Some((locked, _)) = locked_by(root, &folder, &locks) else {
+            continue;
+        };
+        let by = pulled
+            .entry(locked.clone())
+            .or_insert_with(|| manifest.clone());
+        if folder == locked {
+            *by = manifest.clone();
+        }
+    }
+    let mut found = Vec::new();
+    for (locked, manifest) in pulled {
+        let locked = locked.canonicalize().unwrap_or(locked);
+        let lib = environment(&home, LABEL, &locked).join("lib");
         let Ok(pythons) = std::fs::read_dir(&lib) else {
             continue;
         };
@@ -48,7 +74,7 @@ pub fn licenses(root: &Path, repo: &Repo) -> Vec<(PathBuf, String, String)> {
                     continue;
                 };
                 if let Some((name, license)) = metadata_license(&text) {
-                    if own.as_deref() == Some(normalized_name(&name).as_str()) {
+                    if own.contains(&normalized_name(&name)) {
                         continue;
                     }
                     found.push((manifest.clone(), name, license));

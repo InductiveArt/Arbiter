@@ -1,0 +1,69 @@
+# The toolchains arbiter provides itself. Each is pinned to one version, its
+# archive held to the SHA-256 its publisher printed, unpacked into arbiter's
+# home and handed to arbiter's own runs alone - never put on the user's PATH.
+# A program no toolchain here provides is the machine's own, and the gate's
+# preflight stops when it does not answer.
+#
+# `{target}` is the archive's name for this machine; `{home}` is arbiter's home,
+# and `{empty}` a folder in it that holds nothing. A toolchain's `arguments`
+# lead every start of the program they name.
+
+[[toolchain]]
+name = "uv"
+version = "0.11.5"
+programs = ["uv", "uvx"]
+url = "https://github.com/astral-sh/uv/releases/download/0.11.5/uv-{target}.tar.gz"
+root = "uv-{target}"
+bin = "."
+
+# The shell's active environment is never uv's: uv works in the one arbiter
+# names.
+unset = ["VIRTUAL_ENV"]
+
+# uv's cache, its tools and the Pythons it downloads live in a folder of their
+# own in the home - uv moves a sibling of its Python folder it takes for its
+# own older layout - and only a Python uv downloaded itself is used: no
+# machine's Python reaches a run.
+[toolchain.variables]
+UV_CACHE_DIR = "{home}/uv/cache"
+UV_PYTHON_INSTALL_DIR = "{home}/uv/python"
+UV_PYTHON_BIN_DIR = "{home}/uv/python-bin"
+UV_TOOL_DIR = "{home}/uv/tools"
+UV_TOOL_BIN_DIR = "{home}/uv/tool-bin"
+UV_PYTHON_PREFERENCE = "only-managed"
+
+[toolchain.targets]
+macos-aarch64 = { target = "aarch64-apple-darwin", sha256 = "470993e87503874c7c48861daa308b48a7c367e117235bbecf19368b9fdd35b2" }
+macos-x86_64 = { target = "x86_64-apple-darwin", sha256 = "b8964bed538143f9016d807e421e28f0237a29589851fc79e8159751ac64779a" }
+linux-x86_64 = { target = "x86_64-unknown-linux-musl", sha256 = "ee8a52743ce3979e52872b49c5e58ffa541048cb95132142bff23fe5608d73ea" }
+linux-aarch64 = { target = "aarch64-unknown-linux-musl", sha256 = "d73860013061c62d6a89f3370527d4c407214038af331147773ae2fd8f6394c1" }
+
+# The LTS line whose globals a test environment may still dress: a newer Node
+# answers `localStorage` itself, and hides the one a DOM environment provides.
+[[toolchain]]
+name = "node"
+version = "24.22.3"
+programs = ["node", "npm", "npx"]
+url = "https://nodejs.org/dist/v24.22.3/node-v24.22.3-{target}.tar.gz"
+root = "node-v24.22.3-{target}"
+bin = "bin"
+
+# Every npx resolves the packages it pins from a prefix of its own: run in a
+# unit that installed one of them already, it would otherwise install only
+# the rest, and a pinned tool would reach for a sibling it cannot see.
+[toolchain.arguments]
+npx = ["--prefix", "{empty}"]
+
+# npm's cache lives in the home, and npm never nags about updates, funding or
+# audits in a run's output.
+[toolchain.variables]
+npm_config_cache = "{home}/node/npm-cache"
+npm_config_update_notifier = "false"
+npm_config_fund = "false"
+npm_config_audit = "false"
+
+[toolchain.targets]
+macos-aarch64 = { target = "darwin-arm64", sha256 = "ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd" }
+macos-x86_64 = { target = "darwin-x64", sha256 = "977614af0504c81045e7fd85596dbca0e5f951b96681516dadafedcca8c447f7" }
+linux-x86_64 = { target = "linux-x64", sha256 = "061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2" }
+linux-aarch64 = { target = "linux-arm64", sha256 = "261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8" }

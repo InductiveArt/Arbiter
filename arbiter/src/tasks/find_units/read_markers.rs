@@ -81,6 +81,7 @@ mod tests {
                 lacks: lacks.iter().map(|key| key.to_string()).collect(),
             }),
             tools: Vec::new(),
+            environments: Vec::new(),
             configs: Vec::new(),
         }
     }

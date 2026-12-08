@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::Deserialize;
@@ -17,9 +18,10 @@ pub const STAGED: &str = "{staged}";
 // path, the config files handed to it, written where a word holding `{pack}`
 // points once it starts, and, when its run stands for a fact about files, the
 // digest of those files, so a run over other files is another value: a
-// unit's input cone for a tool run in it. A word holding `{staged}` is given
-// an empty folder of the run's own, and every file the program leaves there
-// is told with how it ended.
+// unit's input cone for a tool run in it; and the variables it is started
+// with, such as the environment it runs in. A word holding `{staged}` is
+// given an empty folder of the run's own, and every file the program leaves
+// there is told with how it ended.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Subprocess {
     pub name: String,
@@ -28,6 +30,8 @@ pub struct Subprocess {
     pub folder: PathBuf,
     pub configs: Vec<Config>,
     pub cone: Option<String>,
+    #[serde(default)]
+    pub variables: BTreeMap<String, String>,
 }
 
 impl Subprocess {

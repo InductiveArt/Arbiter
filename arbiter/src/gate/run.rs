@@ -7,8 +7,10 @@ use task_runner::declaration::plan::Plan;
 use task_runner::execution::runner::Runner;
 use task_runner::value::run_store::RunStore;
 
+use crate::domain::environments::Environments;
 use crate::domain::folder::Folder;
 use crate::domain::repairs::Repairs;
+use crate::gate::environments;
 use crate::gate::plans;
 use crate::gate::store;
 use crate::report::gate_run::GateRun;
@@ -33,11 +35,11 @@ pub fn root(asked: &str) -> Result<PathBuf, String> {
     Ok(gated)
 }
 
-// One gate over a repository: when fixing, its repairs first, then the gate's
-// plan over what they left, and the run the report is written from. The
-// runner given performs every attempt; its runs and cache are kept in the
-// repository's store. A plan that cannot run, or a task that did not pass,
-// leaves no run.
+// One gate over a repository: its environments prepared first, then when
+// fixing its repairs, then the gate's plan over what they left, and the run
+// the report is written from. The runner given performs every attempt; its
+// runs and cache are kept in the repository's store. A plan that cannot run,
+// or a task that did not pass, leaves no run.
 pub fn run(folder: &Path, fixing: bool, cold: bool, runner: Runner) -> Result<GateRun, String> {
     let store = store::opened(folder).map_err(|error| {
         format!(
@@ -46,14 +48,15 @@ pub fn run(folder: &Path, fixing: bool, cold: bool, runner: Runner) -> Result<Ga
         )
     })?;
     let runner = if cold { runner.cold() } else { runner };
+    let environments = environments::prepared(folder)?;
     let repaired = if fixing {
-        let (record, values) = ran(&runner, plans::repairs(), folder, &store)?;
+        let (record, values) = ran(&runner, plans::repairs(), folder, &store, &environments)?;
         let repairs = values.get::<Repairs>().ok_or_else(|| unfinished(&record))?;
         Some((record, repairs))
     } else {
         None
     };
-    let (record, values) = ran(&runner, plans::gate(), folder, &store)?;
+    let (record, values) = ran(&runner, plans::gate(), folder, &store, &environments)?;
     let gated = of_plan::gate_run(&values, &record)?;
     Ok(match repaired {
         None => gated,
@@ -67,13 +70,14 @@ pub fn run(folder: &Path, fixing: bool, cold: bool, runner: Runner) -> Result<Ga
     })
 }
 
-// The plan run over the folder, refused as a whole when it cannot run, and
-// as unfinished when a task did not pass.
+// The plan run over the folder and its prepared environments, refused as a
+// whole when it cannot run, and as unfinished when a task did not pass.
 fn ran(
     runner: &Runner,
     plan: Result<Plan, InvalidPlan>,
     folder: &Path,
     store: &Path,
+    environments: &Environments,
 ) -> Result<(RunReport, RunStore), String> {
     let plan = plan.map_err(|invalid| format!("the plan does not hold: {invalid:?}"))?;
     let mut seeds = RunStore::new();
@@ -81,6 +85,7 @@ fn ran(
         .put(&Folder {
             path: folder.to_path_buf(),
         })
+        .and_then(|()| seeds.put(environments))
         .map_err(|error| format!("the seed does not encode: {error}"))?;
     let (record, values) = runner.run(&plan, seeds, store).map_err(|refusal| {
         format!(

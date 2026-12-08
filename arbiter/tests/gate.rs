@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::collections::HashSet;
 use std::env;
 use std::fs;
@@ -8,7 +9,10 @@ use std::time::Duration;
 
 use arbiter::commands::languages;
 use arbiter::commands::tasks;
+use arbiter::domain::check_outcome::CheckOutcome;
 use arbiter::domain::dials::Dials;
+use arbiter::domain::environments::Environments;
+use arbiter::domain::environments::Prepared;
 use arbiter::domain::file::File;
 use arbiter::domain::finding::Finding;
 use arbiter::domain::folder::Folder;
@@ -310,6 +314,36 @@ fn the_dials_are_read_unit_by_unit_and_fixtures_never() {
         )],
         "a workspace that only lists members and a fixture have no dials of their own"
     );
+
+    // The same unit whose environment could not be prepared: its dials wait.
+    let mut seeds = seeded(&repository);
+    let failed = CheckOutcome {
+        check: "prepare_rust".to_string(),
+        unit: PathBuf::from("lowered"),
+        language: "rust".to_string(),
+        passed: false,
+        seconds: 0.0,
+        output: "the lock is stale".to_string(),
+        warm: false,
+    };
+    seeds
+        .put(&Environments {
+            prepared: vec![Prepared {
+                language: "rust".to_string(),
+                folder: PathBuf::from("lowered"),
+                units: vec![PathBuf::from("lowered")],
+                variables: BTreeMap::new(),
+                outcome: failed,
+            }],
+        })
+        .expect("the environments encode");
+    let (_, store) = runner().run(&plan, seeds, &runs).expect("the plan is run");
+    let dials = store.get::<Dials>().expect("the dials are kept");
+    assert!(dials.findings.is_empty());
+    assert_eq!(
+        dials.notes,
+        ["lowered: its rust dials wait for its environment, which lowered could not prepare"]
+    );
     let _ = fs::remove_dir_all(&repository);
     let _ = fs::remove_dir_all(&runs);
 }
@@ -389,8 +423,9 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          read_dials\n  \
          each unit's dials as its own config sets them, held to the bar, for every language \
          with a marker in the unit except a marker that only lists members; a unit on a test \
-         path is a fixture and has none\n  \
-         reads   Folder, FoundUnits\n  \
+         path is a fixture and has none, and a unit whose environment could not be prepared \
+         has its dials read once it can be\n  \
+         reads   Folder, FoundUnits, Environments\n  \
          leaves  Dials\n  \
          limits  no time limit, one attempt, computed every run\n\
          \n\
@@ -404,11 +439,13 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          plan_unit_checks\n  \
          each tool of each ecosystem once in every unit of that ecosystem, except a fixture and \
          a unit whose marker only lists members, as the program running it there, handed the \
-         configs its words point at and the unit's input cone, with the reader of what it \
-         prints and the program printing its root when it has them, then each program a \
-         language holds a unit to what it must not drift from by, and a note for each unit an \
-         ecosystem plans nothing in or a language cannot hold yet; it starts nothing\n  \
-         reads   Folder, FoundUnits, Vec<Ecosystem>, Vec<UnitCone>\n  \
+         configs its words point at, the unit's input cone, and for a tool needing it the \
+         environment prepared for the unit, with the reader of what it prints and the program \
+         printing its root when it has them, then each program a language holds a unit to \
+         what it must not drift from by, and a note for each unit an ecosystem plans nothing \
+         in, a language cannot hold yet, or whose environment could not be prepared; it \
+         starts nothing\n  \
+         reads   Folder, FoundUnits, Vec<Ecosystem>, Vec<UnitCone>, Environments\n  \
          leaves  PlannedChecks\n  \
          limits  no time limit, one attempt, computed every run\n\
          \n\
@@ -585,6 +622,7 @@ fn repository(name: &str, written: &[(&str, &str)]) -> PathBuf {
     root
 }
 
+// The seeds a gate is run from: the folder, and no environment prepared.
 fn seeded(repository: &Path) -> RunStore {
     let mut seeds = RunStore::new();
     seeds
@@ -592,6 +630,9 @@ fn seeded(repository: &Path) -> RunStore {
             path: repository.to_path_buf(),
         })
         .expect("a folder encodes");
+    seeds
+        .put(&Environments::default())
+        .expect("the environments encode");
     seeds
 }
 

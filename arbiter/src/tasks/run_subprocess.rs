@@ -4,7 +4,6 @@ use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::Command;
 use std::time::Duration;
 
 use task_runner::context::task_context::TaskContext;
@@ -18,6 +17,7 @@ use crate::domain::subprocess::SubprocessExit;
 use crate::domain::subprocess::PACK;
 use crate::domain::subprocess::STAGED;
 use crate::logic::core::digest::Digest;
+use crate::logic::core::toolchains::command;
 
 pub fn run_subprocess_task() -> Task {
     Task::new(
@@ -63,8 +63,11 @@ pub fn run_subprocess_in(
         )));
     }
     let arguments = handed(context, subprocess, kept)?;
-    let mut command = Command::new(&subprocess.program);
-    command.args(&arguments).current_dir(&subprocess.folder);
+    let mut command = command(&subprocess.program).map_err(TaskFailure::from)?;
+    command
+        .args(&arguments)
+        .current_dir(&subprocess.folder)
+        .envs(&subprocess.variables);
     let finished = context.command(&mut command)?;
     let output = kept.join("output");
     fs::create_dir_all(&output).map_err(|error| unwritten(&output, &error))?;
@@ -188,6 +191,7 @@ fn unread(path: &Path, error: &io::Error) -> TaskFailure {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::env;
     use std::fs;
     use std::path::Path;
@@ -242,6 +246,7 @@ mod tests {
             folder: root.join("work").join(folder),
             configs: Vec::new(),
             cone: None,
+            variables: BTreeMap::new(),
         }
     }
 

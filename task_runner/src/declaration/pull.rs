@@ -171,6 +171,7 @@ pull_tuple!(A);
 pull_tuple!(A, B);
 pull_tuple!(A, B, C);
 pull_tuple!(A, B, C, D);
+pull_tuple!(A, B, C, D, E);
 
 #[cfg(test)]
 mod tests {

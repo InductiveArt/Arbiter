@@ -20,9 +20,27 @@ findings = { reader = "github_annotations" }
 [[check]]
 tool = "check_typescript_types"
 run = ["npx", "--yes", "--package", "typescript@7.0.2", "tsc", "--noEmit", "-p", "."]
+prepared = true
 
 [[check]]
 tool = "test_typescript"
 # happy-dom rides beside vitest: a unit's config names its test environment,
 # and vitest resolves that package from its own install, not the unit's.
 run = ["npx", "--yes", "--package=happy-dom@20.11.2", "--package=vitest@4.0.17", "vitest", "run", "--allowOnly=false"]
+prepared = true
+
+# A unit's environment, prepared from its lock or its workspace's before the
+# unit is judged. Node finds packages only in a node_modules beside the
+# code, so the environment lives there, as the package manager's own install
+# would leave it; a lock its manifests have outgrown is refused, never
+# rewritten.
+[[environment]]
+lock = "package-lock.json"
+prepare = ["npm", "ci"]
+folder = "node_modules"
+
+# pnpm keeps its store and cache in arbiter's home too.
+[[environment]]
+lock = "pnpm-lock.yaml"
+prepare = ["npx", "--yes", "pnpm@10.34.9", "install", "--frozen-lockfile", "--store-dir", "{home}/node/pnpm-store", "--cache-dir", "{home}/node/pnpm-cache"]
+folder = "node_modules"

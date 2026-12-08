@@ -3,7 +3,7 @@
 pub const COMMANDS: &[(&str, &str)] = &[
     (
         "gate [--fix] [--cold]",
-        "run every check and every law over the whole repository the folder sits in; red names what stands between the code and clean",
+        "run every check and every law over the whole repository the folder sits in, each unit's tools in the environment its lock prepares, with toolchains arbiter provides itself; red names what stands between the code and clean",
     ),
     (
         "find [rule]",

@@ -240,6 +240,7 @@ fn resolved(folder: &Path) -> Result<PathBuf, TaskFailure> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::env;
     use std::fs;
     use std::path::Path;
@@ -294,6 +295,7 @@ mod tests {
             folder: folder.to_path_buf(),
             configs: Vec::new(),
             cone: None,
+            variables: BTreeMap::new(),
         }
     }
 

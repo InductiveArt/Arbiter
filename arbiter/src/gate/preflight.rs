@@ -1,9 +1,13 @@
+use crate::logic::core::home::home;
 use crate::logic::core::repository::is_test;
+use crate::logic::core::toolchains::provider;
 use std::path::Path;
 use std::process::Command;
 
-// The machine's own gaps: every axiom a present pack stands on that does not
-// answer. A gap is a broken machine, so the caller stops before running anything.
+// The machine's own gaps: every axiom a present pack stands on that arbiter
+// could not provide or the machine does not answer. A toolchain arbiter
+// provides is unpacked into its home now, once, so no run waits on it. A gap
+// is a broken machine, so the caller stops before running anything.
 pub fn preflight(root: &Path) -> Vec<String> {
     let packs = crate::logic::packs::all();
     // A folder that cannot be read leaves no gap to name: the run says why.
@@ -35,16 +39,33 @@ pub fn preflight(root: &Path) -> Vec<String> {
             needed.entry(binary).or_default().push(pack.label());
         }
     }
+    let home = home();
     let mut missing = Vec::new();
     for (binary, labels) in needed {
-        if answers(binary) {
-            continue;
+        let gap = match provider(binary) {
+            Err(reason) => Some(reason),
+            Ok(Some(toolchain)) => {
+                if !toolchain.present(&home) {
+                    eprintln!(
+                        "arbiter: providing {} {} in {}",
+                        toolchain.name,
+                        toolchain.version,
+                        home.display()
+                    );
+                }
+                toolchain.provided(&home).err()
+            }
+            Ok(None) if answers(binary) => None,
+            Ok(None) => Some(format!("{binary} is not on this machine")),
+        };
+        if let Some(gap) = gap {
+            missing.push(format!(
+                "{gap}, and {} units stand on it",
+                labels.join(" and ")
+            ));
         }
-        missing.push(format!(
-            "{binary} is not on this machine, and {} units stand on it",
-            labels.join(" and ")
-        ));
     }
+    missing.dedup();
     missing
 }
 

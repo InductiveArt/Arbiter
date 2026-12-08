@@ -91,6 +91,7 @@ mod tests {
                 marker: "pyproject.toml".to_string(),
                 members_only: None,
                 tools: Vec::new(),
+                environments: Vec::new(),
                 configs: Vec::new(),
             },
             Ecosystem {
@@ -101,6 +102,7 @@ mod tests {
                     lacks: vec!["package".to_string()],
                 }),
                 tools: Vec::new(),
+                environments: Vec::new(),
                 configs: Vec::new(),
             },
         ]

@@ -3,6 +3,7 @@ pub mod check_outcome;
 pub mod diagnostic;
 pub mod dials;
 pub mod ecosystem;
+pub mod environments;
 pub mod file;
 pub mod finding;
 pub mod folder;

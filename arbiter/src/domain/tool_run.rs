@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::domain::ecosystem::Config;
@@ -40,6 +41,7 @@ impl ToolRun {
             folder: folder.to_path_buf(),
             configs: self.configs.clone(),
             cone: cone.map(str::to_string),
+            variables: BTreeMap::new(),
         }
     }
 }

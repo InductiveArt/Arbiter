@@ -30,6 +30,7 @@ fn list_check_subprocesses(checks: &[UnitCheck]) -> Vec<Subprocess> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::path::PathBuf;
 
     use super::list_check_subprocesses;
@@ -46,6 +47,7 @@ mod tests {
             folder: PathBuf::from("/repository"),
             configs: Vec::new(),
             cone: None,
+            variables: BTreeMap::new(),
         }
     }
 
