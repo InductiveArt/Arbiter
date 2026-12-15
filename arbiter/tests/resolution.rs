@@ -710,3 +710,150 @@ fn a_migration_is_read_by_the_alembic_its_unit_declares() {
         ]
     );
 }
+
+const REMIX: &str = "{ \"name\": \"web\", \"dependencies\": { \"@remix-run/react\": \"2.0.0\" } }";
+
+#[test]
+fn a_repository_states_the_convention_of_a_library_no_pack_knows() {
+    let written = Written::new(
+        "recorded-convention",
+        &[
+            (
+                ".arbiter/conventions.toml",
+                "[typescript.remix]\ndeclared = [\"@remix-run/*\"]\nfiles = [\"app/routes/**/*.tsx\"]\n\n\
+                 [python.alembic]\ndeclared = [\"alembic\"]\nfiles = [\"db/migrations/*.py\"]\n\n\
+                 [rust.napi]\ndeclared = [\"napi\"]\nfiles = [\"src/exports.rs\"]\n",
+            ),
+            ("web/package.json", REMIX),
+            (
+                "web/app/routes/board.tsx",
+                "export function loader() {}\n\nexport default function Board() {\n  return null;\n}\n",
+            ),
+            (
+                "engine/Cargo.toml",
+                "[package]\nname = \"engine\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+                 [dependencies]\nnapi = \"3\"\n",
+            ),
+            ("engine/src/lib.rs", "pub mod exports;\npub mod unread;\n"),
+            ("engine/src/exports.rs", "pub fn shout() {}\n"),
+            ("engine/src/unread.rs", "pub fn unread() {}\n"),
+            ("web/app/unread.tsx", "export function unread() {}\n"),
+            (
+                "api/pyproject.toml",
+                "[project]\nname = \"demo\"\nversion = \"0\"\ndependencies = [\"alembic>=1.13\"]\n",
+            ),
+            (
+                "api/db/migrations/a1_first.py",
+                "revision = \"a1\"\n\n\ndef upgrade(): ...\n",
+            ),
+            ("api/db/unread.py", "def unread(): ...\n"),
+        ],
+    );
+    assert_eq!(
+        written.told("dead-symbol"),
+        [
+            "api/db/unread.py unread has no user anywhere",
+            "engine/src/unread.rs unread has no user anywhere",
+            "web/app/unread.tsx unread has no user anywhere",
+        ],
+        "a library reads the files the repository says it reads, in the unit declaring it"
+    );
+    assert!(written.told("stale-convention").is_empty());
+}
+
+#[test]
+fn a_recorded_convention_that_roots_no_file_is_stale() {
+    let written = Written::new(
+        "stale-convention",
+        &[
+            (
+                ".arbiter/conventions.toml",
+                "[typescript.remix]\ndeclared = [\"@remix-run/*\"]\nfiles = [\"app/routes/**/*.tsx\"]\n\n\
+                 [typescript.screens]\ndeclared = [\"@remix-run/*\"]\nfiles = [\"screens/*.tsx\"]\n\n\
+                 [typescript.solid]\ndeclared = [\"solid-js\"]\nfiles = [\"app/routes/**/*.tsx\"]\n\n\
+                 [kotlin.ktor]\ndeclared = [\"ktor\"]\nfiles = [\"routes/*.kt\"]\n",
+            ),
+            ("web/package.json", REMIX),
+            (
+                "web/app/routes/board.tsx",
+                "export default function Board() {\n  return null;\n}\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        written.told("stale-convention"),
+        [
+            ".arbiter/conventions.toml the convention screens roots no file: \
+             no unit declares it, or nothing sits where it says",
+            ".arbiter/conventions.toml the convention solid roots no file: \
+             no unit declares it, or nothing sits where it says",
+            ".arbiter/conventions.toml the convention ktor is recorded for kotlin, which no pack reads",
+        ]
+    );
+}
+
+#[test]
+fn a_broken_convention_record_is_named_and_roots_nothing() {
+    let written = Written::new(
+        "broken-convention",
+        &[
+            (
+                ".arbiter/conventions.toml",
+                "[typescript.remix]\ndeclared = [\"@remix-run/*\"]\nfile = [\"app/routes/**/*.tsx\"]\n",
+            ),
+            ("web/package.json", REMIX),
+            (
+                "web/app/routes/board.tsx",
+                "export default function Board() {\n  return null;\n}\n",
+            ),
+        ],
+    );
+    let told = written.told("unparsable-user-record");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].starts_with(
+            ".arbiter/conventions.toml .arbiter/conventions.toml does not parse; \
+             the record roots nothing: "
+        ),
+        "{told:?}"
+    );
+    assert!(told[0].contains("file"), "the break is told: {told:?}");
+    assert_eq!(
+        written.told("dead-symbol"),
+        ["web/app/routes/board.tsx Board has no user anywhere"]
+    );
+}
+
+#[test]
+fn a_recorded_convention_is_counted_in_the_ledger() {
+    let written = Written::new(
+        "counted-convention",
+        &[
+            (
+                ".arbiter/conventions.toml",
+                "# The routes Remix reads.\n[typescript.remix]\ndeclared = [\"@remix-run/*\"]\n\
+                 files = [\"app/routes/**/*.tsx\"]\n",
+            ),
+            ("web/package.json", REMIX),
+            (
+                "web/app/routes/board.tsx",
+                "export default function Board() {\n  return null;\n}\n",
+            ),
+        ],
+    );
+    let counted: Vec<String> = arbiter::logic::ledger::counted(&written.found)
+        .iter()
+        .map(|counted| {
+            format!(
+                "{}:{} {}",
+                counted.file.to_string_lossy(),
+                counted.line,
+                counted.text
+            )
+        })
+        .collect();
+    assert_eq!(
+        counted,
+        [".arbiter/conventions.toml:2 convention typescript remix @remix-run/* reads app/routes/**/*.tsx"]
+    );
+}

@@ -1,4 +1,5 @@
 pub mod boundaries;
+pub mod conventions;
 pub mod cycles;
 pub mod economy;
 pub mod folders;
@@ -13,6 +14,7 @@ use crate::logic::core::rule::Law;
 use crate::logic::core::rule::Power;
 use crate::logic::core::rule::Rule;
 use boundaries::boundaries_law;
+use conventions::conventions_law;
 use cycles::cycles_law;
 use economy::economy_law;
 use folders::folders_law;
@@ -39,6 +41,7 @@ pub fn all() -> Vec<Law> {
         licenses_law(),
         versions_law(),
         suppressions_law(),
+        conventions_law(),
     ]
 }
 

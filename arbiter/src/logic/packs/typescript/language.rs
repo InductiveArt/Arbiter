@@ -57,6 +57,8 @@ pub const AXIOMS: &[&str] = &["node", "npx"];
 
 pub const ADAPTER: &str = include_str!("../../../../packs/typescript/ecosystem.toml");
 
+pub const CONVENTIONS: &str = include_str!("../../../../packs/typescript/conventions.toml");
+
 pub const CONFIGS: &[(&str, &str)] = &[(
     "biome.jsonc",
     include_str!("../../../../packs/typescript/biome.jsonc"),

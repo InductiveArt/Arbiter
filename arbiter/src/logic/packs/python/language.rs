@@ -49,6 +49,8 @@ pub const AXIOMS: &[&str] = &["uv"];
 
 pub const ADAPTER: &str = include_str!("../../../../packs/python/ecosystem.toml");
 
+pub const CONVENTIONS: &str = include_str!("../../../../packs/python/conventions.toml");
+
 pub const CONFIGS: &[(&str, &str)] = &[(
     "ruff.toml",
     include_str!("../../../../packs/python/ruff.toml"),

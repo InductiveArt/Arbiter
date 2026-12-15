@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use crate::domain::finding::line_at;
 use crate::domain::finding::Finding;
+use crate::logic::core::conventions;
 use crate::logic::core::graph::Graph;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::suppression::Suppression;
@@ -46,7 +47,8 @@ pub fn account(found: &Graph) -> LedgerAccount {
 }
 
 // Named suppressions of the repository's own units, the record's subjects
-// among them; a fixture's belong to some test.
+// and the conventions the repository states among them: each lets a finding
+// go unmade by the user's word. A fixture's belong to some test.
 pub fn counted(found: &Graph) -> Vec<Suppression> {
     let mut all: Vec<Suppression> = kept(found)
         .into_iter()
@@ -57,6 +59,14 @@ pub fn counted(found: &Graph) -> Vec<Suppression> {
             file: PathBuf::from(crate::logic::core::record::SUPPRESSIONS),
             line: subject.line,
             text: subject.identity(),
+            blanket: false,
+        });
+    }
+    for stated in conventions::recorded(&found.root).unwrap_or_default() {
+        all.push(Suppression {
+            file: PathBuf::from(conventions::RECORD),
+            line: stated.line,
+            text: stated.identity(),
             blanket: false,
         });
     }

@@ -9,6 +9,8 @@ mod reading;
 mod resolve;
 mod use_tree;
 
+use std::collections::HashMap;
+use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -63,6 +65,13 @@ impl Language for Rust {
 
     fn roots(&self, _root: &Path, repo: &Repo) -> Vec<PathBuf> {
         language::roots(repo)
+    }
+
+    fn declared(&self, root: &Path, repo: &Repo) -> HashMap<usize, HashSet<String>> {
+        manifest::declared_crates(root, repo)
+            .into_iter()
+            .map(|(unit, crates)| (unit, crates.taken.into_keys().collect()))
+            .collect()
     }
 
     fn outputs(&self) -> &'static [&'static str] {

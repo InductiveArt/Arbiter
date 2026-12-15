@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -140,6 +142,14 @@ impl<R: Reader> Language for Packed<R> {
 
     fn roots(&self, root: &Path, repo: &Repo) -> Vec<PathBuf> {
         self.reader.roots(root, repo)
+    }
+
+    fn conventions(&self) -> &'static str {
+        self.reader.conventions()
+    }
+
+    fn declared(&self, root: &Path, repo: &Repo) -> HashMap<usize, HashSet<String>> {
+        self.reader.declared(root, repo)
     }
 }
 

@@ -55,11 +55,27 @@ const LICENSES_SEED: &str = "\
 # ]
 ";
 
+const CONVENTIONS_SEED: &str = "\
+# What a library reads by its own rule, where no pack knows the library or the
+# repository configured the place. Each entry sits under its language and the
+# library's name: the packages whose declaration brings the library into a
+# unit, and the files it then reads, from the unit's folder. Those files are
+# roots: the library calls what they offer, so nothing there is a dead symbol.
+# In a pattern ** is any run of folders, * any run of characters in one name,
+# and {a,b} either. Each entry is counted in the ledger like any suppression,
+# and one that roots no file is stale.
+#
+# [python.alembic]
+# declared = [\"alembic\"]
+# files = [\"db/migrations/*.py\"]
+";
+
 // Each decision file beside the seed that teaches its form.
 const SEEDS: &[(&str, &str)] = &[
     (".arbiter/units.toml", UNITS_SEED),
     (".arbiter/licenses.toml", LICENSES_SEED),
     (".arbiter/suppressions.toml", SUPPRESSIONS_SEED),
+    (".arbiter/conventions.toml", CONVENTIONS_SEED),
 ];
 
 // The decision files, seeded as comments the first time the gate runs: an

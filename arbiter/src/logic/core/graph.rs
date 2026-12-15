@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
+use crate::logic::core::conventions;
 use crate::logic::core::definition::Def;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::pack::Pack;
@@ -37,10 +38,8 @@ pub fn graph(asked: &str, packs: Vec<Box<dyn Pack>>) -> Result<Graph, String> {
 // what it defines and uses, then each use resolved to what it reaches.
 pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Graph {
     let clock = std::time::Instant::now();
-    let rooted: Vec<PathBuf> = packs
-        .iter()
-        .flat_map(|pack| pack.roots(&root, &repo))
-        .collect();
+    let mut rooted = conventions::roots(&packs, &root, &repo);
+    rooted.extend(packs.iter().flat_map(|pack| pack.roots(&root, &repo)));
     repo.roots.extend(rooted);
     let mut defs: Vec<Def> = Vec::new();
     for file in &repo.files {

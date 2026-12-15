@@ -2,22 +2,12 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::logic::core::conventions;
 use crate::logic::core::repository::Repo;
-use crate::logic::packs::python::distributions::declared_distributions;
 use crate::logic::packs::python::language::MANIFEST;
 
-const CONVENTIONS: &str = include_str!("../../../../packs/python/conventions.toml");
-
-// Every module a manifest names as an entry point is a root, and every file
-// a library a unit declares reads by its own convention.
+// Every module a manifest names as an entry point is a root.
 pub fn roots(root: &Path, repo: &Repo) -> Vec<PathBuf> {
-    let declared = declared_distributions(root, repo);
-    let names = declared
-        .iter()
-        .map(|(unit, entry)| (*unit, &entry.dev))
-        .collect();
-    let mut found = conventions::roots(CONVENTIONS, &names, repo);
+    let mut found = Vec::new();
     for manifest in &repo.manifests {
         if manifest.file_name().is_none_or(|name| name != MANIFEST) {
             continue;

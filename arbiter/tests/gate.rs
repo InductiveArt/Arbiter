@@ -218,6 +218,7 @@ fn each_law_held_in_a_process_of_its_own_finds_what_the_laws_find_in_one() {
             "licenses",
             "versions",
             "suppressions",
+            "conventions",
             "cpp",
             "infra",
             "proto",

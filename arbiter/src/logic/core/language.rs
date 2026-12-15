@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
@@ -145,6 +146,19 @@ pub trait Language {
 
     // Files whose symbols live by being named from outside the repository.
     fn roots(&self, root: &Path, repo: &Repo) -> Vec<PathBuf>;
+
+    // The conventions of the libraries the pack knows, as TOML: under each
+    // library's name, the packages that declare it and the files it reads
+    // unnamed, which are roots in a unit declaring it.
+    fn conventions(&self) -> &'static str {
+        ""
+    }
+
+    // The packages each unit's own manifest declares, by unit.
+    fn declared(&self, root: &Path, repo: &Repo) -> HashMap<usize, HashSet<String>> {
+        let _ = (root, repo);
+        HashMap::new()
+    }
 }
 
 // A source a generator wrote, marked as rustfmt reads the mark: @generated

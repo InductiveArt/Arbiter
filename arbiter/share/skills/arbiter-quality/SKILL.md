@@ -128,7 +128,7 @@ Each finding has one expected fix. A suppression is never one of them.
 
 | Finding | Fix |
 |---|---|
-| `dead-symbol` | Verify with `find references` plus a grep, then delete the symbol, its surface line, its doc comment and its tests. Deletions cascade: loop until dry. |
+| `dead-symbol` | Verify with `find references` plus a grep, then delete the symbol, its surface line, its doc comment and its tests. Deletions cascade: loop until dry. A name a library calls because of where its file sits is alive: say which library reads the file, and the user states its convention in `.arbiter/conventions.toml` - the library's declaring packages and the files it reads, counted in the ledger like any suppression. |
 | `tests-only-symbol` | Tests exist for the symbol itself: delete both. The symbol is scaffolding for tests of other live code: move it into `src/__tests__/` and off the surface. |
 | `self-entry` | Import the defining module, not the unit's own surface. |
 | `reexport` | A surface names each symbol and defines none; any other module offers only its own. Move the re-export to the surface, move a surface's own definitions behind it, or import the defining file. |
@@ -141,6 +141,7 @@ Each finding has one expected fix. A suppression is never one of them.
 | `undeclared-dependency` | Declare it in the importing unit's own manifest - another unit's declaration never counts. Shipped code takes a real dependency; development code (a test, a toolchain config file, a type-only import) may rest on a development table. Dynamic, default, namespace and bare side-effect imports all count. |
 | `unused-dependency` | Delete the declaration, or make the use real. A peer contract, a script-run tool, a stub of an imported library, a runner's plugin and the adapter's own packages already count as reached. A dependency reached only by invocation the manifest cannot show (a Makefile, a shell step) is quieted by the user in `.arbiter/suppressions.toml`, one rule, named packages, stated units - counted in the ledger like any suppression. |
 | `stale-suppression` | Delete the record entry that quiets nothing - the package left, or is imported after all. The record is the user's. |
+| `stale-convention` | Delete the record entry that roots no file, or correct it - the library left, the files moved, or no pack reads the language. The record is the user's. |
 | `undeclared-protocol` | Name the door: the python class subclasses its Protocol, the TypeScript class writes `implements`. Conformance stays structural; the edge becomes one the graph resolves. |
 | `phantom-import` | Point the import at the module its contract generates, or regenerate - and a resolver gap is reported with evidence, never fixed by deleting. |
 | `split-version` | Converge the lockfiles on one version of each epoch; two epochs the ecosystem builds side by side are no split. |
@@ -169,7 +170,7 @@ Each finding has one expected fix. A suppression is never one of them.
 - Any suppression, in any language. Ask, with the why.
 - `arbiter ledger sign .` - recording suppressions and third parties.
 - A `PUBLISHED` marker (a unit whose unused surface is deliberate).
-- Entries in `.arbiter/units.toml` (visibility, deps), `suppressions.toml` (each quiets one rule for named packages in stated units), and `licenses.toml` - agents draft; the user signs by committing.
+- Entries in `.arbiter/units.toml` (visibility, deps), `suppressions.toml` (each quiets one rule for named packages in stated units), `conventions.toml` (each roots the files one declared library reads) and `licenses.toml` - agents draft; the user signs by committing.
 - Deleting a test, skipping a test, or mocking away a service a test needs. A skip form (`it.skip`, `it.only`, `test.todo`, `#[ignore]`, `@pytest.mark.skip`) is a counted suppression, and a focused test fails the run.
 
 ## When to stop and tell the user
@@ -187,7 +188,8 @@ Each finding has one expected fix. A suppression is never one of them.
 `units.toml` (the declared unit graph, and each unit's inner folder graph
 under `inner`; `arbiter rules` on any rule it decides prints its form, and
 `arbiter find deps <folder>` drafts the entries today's imports satisfy), `suppressions.toml` (the record suppressions, one rule each),
-`licenses.toml` (the license allow list),
+`conventions.toml` (what a library reads by its own rule, where no pack
+knows the library or its place), `licenses.toml` (the license allow list),
 `reference.json` and `contracts/` (what `ledger sign` recorded) - all
 committed. `last/` is the newest run, overwritten every time, never
 committed: the report, the findings as JSON lines, the court page

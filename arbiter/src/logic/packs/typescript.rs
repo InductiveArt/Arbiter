@@ -1,6 +1,5 @@
 mod aliases;
 mod compiler_paths;
-mod conventions;
 mod import_shape;
 mod language;
 mod laws;
@@ -15,6 +14,8 @@ mod resolve;
 mod routes;
 mod surfaces;
 
+use std::collections::HashMap;
+use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -67,8 +68,19 @@ impl Language for TypeScript {
         trees::shapes(&language::grammar(file), source)
     }
 
-    fn roots(&self, root: &Path, repo: &Repo) -> Vec<PathBuf> {
-        conventions::roots(root, repo)
+    fn roots(&self, _root: &Path, _repo: &Repo) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    fn conventions(&self) -> &'static str {
+        language::CONVENTIONS
+    }
+
+    fn declared(&self, root: &Path, repo: &Repo) -> HashMap<usize, HashSet<String>> {
+        packages::declared_packages(root, repo)
+            .into_iter()
+            .map(|(unit, entry)| (unit, entry.dev))
+            .collect()
     }
 
     fn outputs(&self) -> &'static [&'static str] {

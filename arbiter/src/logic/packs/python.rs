@@ -7,6 +7,8 @@ mod read;
 mod reading;
 mod resolve;
 
+use std::collections::HashMap;
+use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -61,6 +63,17 @@ impl Language for Python {
 
     fn roots(&self, root: &Path, repo: &Repo) -> Vec<PathBuf> {
         modules::roots(root, repo)
+    }
+
+    fn conventions(&self) -> &'static str {
+        language::CONVENTIONS
+    }
+
+    fn declared(&self, root: &Path, repo: &Repo) -> HashMap<usize, HashSet<String>> {
+        distributions::declared_distributions(root, repo)
+            .into_iter()
+            .map(|(unit, entry)| (unit, entry.dev))
+            .collect()
     }
 
     fn outputs(&self) -> &'static [&'static str] {
