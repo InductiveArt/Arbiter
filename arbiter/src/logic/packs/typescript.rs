@@ -1,5 +1,6 @@
 mod aliases;
 mod compiler_paths;
+mod conventions;
 mod import_shape;
 mod language;
 mod laws;
@@ -66,8 +67,8 @@ impl Language for TypeScript {
         trees::shapes(&language::grammar(file), source)
     }
 
-    fn roots(&self, _root: &Path, repo: &Repo) -> Vec<PathBuf> {
-        language::roots(repo)
+    fn roots(&self, root: &Path, repo: &Repo) -> Vec<PathBuf> {
+        conventions::roots(root, repo)
     }
 
     fn outputs(&self) -> &'static [&'static str] {

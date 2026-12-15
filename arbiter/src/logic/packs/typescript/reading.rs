@@ -51,6 +51,7 @@ pub struct Forward {
     pub from: String,
     pub name: String,
     pub offered: String,
+    pub line: usize,
 }
 
 // A name an import binds under another name.

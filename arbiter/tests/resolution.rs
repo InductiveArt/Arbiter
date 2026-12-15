@@ -610,3 +610,103 @@ fn a_python_function_handed_to_an_object_by_its_decorator_is_used() {
         "an object's method keeps what it is handed; a module's function only wraps it"
     );
 }
+
+#[test]
+fn a_file_a_declared_library_reads_by_convention_is_a_root() {
+    let written = Written::new(
+        "convention",
+        &[
+            (
+                "web/package.json",
+                "{ \"name\": \"web\", \"dependencies\": { \"next\": \"16.0.0\" } }",
+            ),
+            (
+                "web/src/app/board/page.tsx",
+                "export const metadata = { title: \"Board\" };\n\nexport default function Board() {\n  return null;\n}\n",
+            ),
+            (
+                "web/src/app/api/items/route.ts",
+                "export const dynamic = \"force-dynamic\";\n\nexport function GET() {}\n",
+            ),
+            (
+                "web/src/pages/trial.tsx",
+                "export { Trial as default } from \"../features/trial\";\n",
+            ),
+            (
+                "web/src/features/trial.tsx",
+                "export function Trial() {\n  return null;\n}\n\nexport function unread() {}\n",
+            ),
+            (
+                "web/src/features/app/page.tsx",
+                "export default function Misplaced() {\n  return null;\n}\n",
+            ),
+            ("other/package.json", "{ \"name\": \"other\" }"),
+            (
+                "other/app/page.tsx",
+                "export default function Undeclared() {\n  return null;\n}\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        written.told("dead-symbol"),
+        [
+            "other/app/page.tsx Undeclared has no user anywhere",
+            "web/src/features/app/page.tsx Misplaced has no user anywhere",
+            "web/src/features/trial.tsx unread has no user anywhere",
+        ],
+        "a library reads the files its convention names, in the unit declaring it"
+    );
+}
+
+#[test]
+fn a_story_is_read_by_the_storybook_its_unit_declares() {
+    let written = Written::new(
+        "stories",
+        &[
+            (
+                "ui/package.json",
+                "{ \"name\": \"ui\", \"devDependencies\": { \"@storybook/react\": \"9.0.0\" } }",
+            ),
+            (
+                "ui/src/Button.stories.tsx",
+                "export const Primary = {};\nexport const Ghost = {};\n",
+            ),
+            ("bare/package.json", "{ \"name\": \"bare\" }"),
+            ("bare/src/Card.stories.tsx", "export const Plain = {};\n"),
+        ],
+    );
+    assert_eq!(
+        written.told("dead-symbol"),
+        ["bare/src/Card.stories.tsx Plain has no user anywhere"]
+    );
+}
+
+#[test]
+fn a_migration_is_read_by_the_alembic_its_unit_declares() {
+    let written = Written::new(
+        "migrations",
+        &[
+            (
+                "app/pyproject.toml",
+                "[project]\nname = \"demo\"\nversion = \"0\"\ndependencies = [\"alembic>=1.13\"]\n",
+            ),
+            (
+                "app/src/demo/migrations/versions/a1_first.py",
+                "revision = \"a1\"\ndown_revision = None\nbranch_labels = None\ndepends_on = None\n\n\n\
+                 def upgrade(): ...\n\n\ndef downgrade(): ...\n",
+            ),
+            ("bare/pyproject.toml", PYPROJECT),
+            (
+                "bare/versions/b1_first.py",
+                "revision = \"b1\"\n\n\ndef upgrade(): ...\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        written.told("dead-symbol"),
+        [
+            "bare/versions/b1_first.py revision has no user anywhere",
+            "bare/versions/b1_first.py upgrade has no user anywhere",
+        ]
+    );
+}

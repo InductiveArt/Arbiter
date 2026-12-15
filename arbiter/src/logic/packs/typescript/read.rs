@@ -51,7 +51,15 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
         .map(|(text, line)| Tautology { text, line })
         .collect();
     doors(tree.root_node(), source, &mut reading.doors);
+    // A leaf offers nothing, so a name it passes on is a name it uses.
     if !surface {
+        for forward in forwards(&tree, source) {
+            reading.imports.push(Import {
+                from: forward.from,
+                name: forward.name,
+                line: forward.line,
+            });
+        }
         return Some((reading, Vec::new()));
     }
     reading.reexports = reexports(&tree, source);

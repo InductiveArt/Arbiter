@@ -27,17 +27,16 @@ pub fn forwards(tree: &Tree, source: &str) -> Vec<Forward> {
     trees::matches(FORWARDS, tree, source)
         .iter()
         .filter_map(|captures| {
-            let text = |wanted: &str| {
-                captures
-                    .iter()
-                    .find(|capture| capture.name == wanted)
-                    .map(|capture| capture.text.as_str())
-            };
-            let name = text("name").unwrap_or("*");
+            let text = |wanted: &str| captures.iter().find(|capture| capture.name == wanted);
+            let from = text("from")?;
+            let name = text("name").map_or("*", |name| name.text.as_str());
             Some(Forward {
-                from: module(text("from")?).to_string(),
+                from: module(&from.text).to_string(),
                 name: name.to_string(),
-                offered: text("offered").unwrap_or(name).to_string(),
+                offered: text("offered")
+                    .map_or(name, |offered| &offered.text)
+                    .to_string(),
+                line: text("name").unwrap_or(from).line,
             })
         })
         .collect()

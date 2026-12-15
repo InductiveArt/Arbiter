@@ -6,6 +6,7 @@ pub mod digest;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod cone;
+pub mod conventions;
 pub mod declarations;
 pub mod definition;
 pub mod drift;

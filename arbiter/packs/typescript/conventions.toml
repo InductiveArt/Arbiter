@@ -1,0 +1,20 @@
+# The files a library reads by its own rule in a unit declaring it. No import
+# names such a file: the library finds it by its place and calls what it
+# offers. A place is told from the unit's folder; `**` is any run of folders,
+# `*` any run of characters in one name, and braces offer each choice.
+
+# Next.js: the files of a route segment under the App Router, every file under
+# the Pages Router, and the files it looks for beside them.
+[next]
+declared = ["next"]
+files = [
+    "{,src/}app/**/{page,layout,template,default,loading,error,global-error,not-found,forbidden,unauthorized,route}.{ts,tsx}",
+    "{,src/}app/**/{sitemap,robots,manifest,icon,apple-icon,opengraph-image,twitter-image}.{ts,tsx}",
+    "{,src/}pages/**/*.{ts,tsx}",
+    "{,src/}{middleware,proxy,instrumentation,instrumentation-client,mdx-components}.{ts,tsx}",
+]
+
+# Storybook: each named export of a stories file is a story its runner loads.
+[storybook]
+declared = ["storybook", "@storybook/*"]
+files = ["**/*.stories.{ts,tsx}"]

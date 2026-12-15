@@ -1,0 +1,9 @@
+# The files a library reads by its own rule in a unit declaring it. No import
+# names such a file: the library finds it by its place and calls what it
+# offers. A place is told from the unit's folder; `**` is any run of folders,
+# `*` any run of characters in one name, and braces offer each choice.
+
+# Alembic: each migration of a versions folder, loaded by its revision.
+[alembic]
+declared = ["alembic"]
+files = ["**/versions/*.py"]
