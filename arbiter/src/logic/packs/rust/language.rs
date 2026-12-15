@@ -53,6 +53,8 @@ pub const AXIOMS: &[&str] = &["cargo"];
 
 pub const ADAPTER: &str = include_str!("../../../../packs/rust/ecosystem.toml");
 
+pub const CONVENTIONS: &str = include_str!("../../../../packs/rust/conventions.toml");
+
 // The crates every program reaches without a manifest declaring them.
 pub const BUILTIN_CRATES: [&str; 5] = ["std", "core", "alloc", "proc_macro", "test"];
 

@@ -783,10 +783,9 @@ fn a_recorded_convention_that_roots_no_file_is_stale() {
     assert_eq!(
         written.told("stale-convention"),
         [
-            ".arbiter/conventions.toml the convention screens roots no file: \
-             no unit declares it, or nothing sits where it says",
-            ".arbiter/conventions.toml the convention solid roots no file: \
-             no unit declares it, or nothing sits where it says",
+            ".arbiter/conventions.toml the convention screens reaches nothing: \
+             nothing in the units declaring it sits where it says or carries its marks",
+            ".arbiter/conventions.toml the convention solid reaches nothing: no unit declares it",
             ".arbiter/conventions.toml the convention ktor is recorded for kotlin, which no pack reads",
         ]
     );
@@ -855,5 +854,142 @@ fn a_recorded_convention_is_counted_in_the_ledger() {
     assert_eq!(
         counted,
         [".arbiter/conventions.toml:2 convention typescript remix @remix-run/* reads app/routes/**/*.tsx"]
+    );
+}
+
+const NAPI: &str = "[package]\nname = \"engine\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+                    [dependencies]\nnapi = \"3\"\nnapi-derive = \"3\"\n";
+
+#[test]
+fn a_definition_carrying_a_declared_library_s_mark_is_taken_by_it() {
+    let written = Written::new(
+        "marks",
+        &[
+            ("engine/Cargo.toml", NAPI),
+            (
+                "engine/src/lib.rs",
+                "use napi_derive::napi;\n\n/// Shouts.\n#[napi]\npub fn shout() {}\n\n\
+                 #[napi(object)]\n#[derive(Clone)]\npub struct Options {}\n\n\
+                 #[inline]\npub fn unread() {}\n",
+            ),
+            ("bare/Cargo.toml", CARGO),
+            ("bare/src/lib.rs", "#[napi]\npub fn stray() {}\n"),
+            (
+                "worker/pyproject.toml",
+                "[project]\nname = \"worker\"\nversion = \"0\"\ndependencies = [\"celery>=5\"]\n",
+            ),
+            (
+                "worker/tasks.py",
+                "from functools import cache\n\nfrom celery import shared_task\n\n\n\
+                 @shared_task\ndef send(): ...\n\n\n\
+                 @shared_task(bind=True)\ndef retry(self): ...\n\n\n\
+                 @cache\ndef unread(): ...\n",
+            ),
+            ("plain/pyproject.toml", PYPROJECT),
+            (
+                "plain/tasks.py",
+                "from celery import shared_task\n\n\n@shared_task\ndef stray(): ...\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        written.told("dead-symbol"),
+        [
+            "bare/src/lib.rs stray has no user anywhere",
+            "engine/src/lib.rs unread has no user anywhere",
+            "plain/tasks.py stray has no user anywhere",
+            "worker/tasks.py unread has no user anywhere",
+        ],
+        "a library takes what carries its mark, in the unit declaring it"
+    );
+}
+
+#[test]
+fn a_repository_states_the_marks_of_a_library_no_pack_knows() {
+    let written = Written::new(
+        "recorded-marks",
+        &[
+            (
+                ".arbiter/conventions.toml",
+                "[rust.tauri]\ndeclared = [\"tauri\"]\nmarks = [\"tauri::command\"]\n\n\
+                 [rust.gone]\ndeclared = [\"tauri\"]\nmarks = [\"absent\"]\n",
+            ),
+            (
+                "desk/Cargo.toml",
+                "[package]\nname = \"desk\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+                 [dependencies]\ntauri = \"2\"\n",
+            ),
+            (
+                "desk/src/lib.rs",
+                "#[tauri::command]\npub fn open() {}\n\n#[command]\npub fn unread() {}\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        written.told("dead-symbol"),
+        ["desk/src/lib.rs unread has no user anywhere"]
+    );
+    assert_eq!(
+        written.told("stale-convention"),
+        [
+            ".arbiter/conventions.toml the convention gone reaches nothing: \
+          nothing in the units declaring it sits where it says or carries its marks"
+        ]
+    );
+    let counted: Vec<String> = arbiter::logic::ledger::counted(&written.found)
+        .iter()
+        .map(|counted| counted.text.clone())
+        .collect();
+    assert_eq!(
+        counted,
+        [
+            "convention rust tauri tauri takes tauri::command",
+            "convention rust gone tauri takes absent",
+        ]
+    );
+}
+
+#[test]
+fn a_name_javascript_imports_is_used_and_javascript_holds_no_finding() {
+    let written = Written::new(
+        "javascript",
+        &[
+            ("web/package.json", "{ \"name\": \"web\" }"),
+            (
+                "web/src/format.ts",
+                "export function format() {}\n\nexport function unread() {}\n",
+            ),
+            ("web/src/lazy.ts", "export function lazy() {}\n"),
+            (
+                "web/scripts/build.mjs",
+                "import { format } from \"../src/format\";\nimport pad from \"undeclared-pad\";\n\n\
+                 export function stray() {\n  return pad(format());\n}\n",
+            ),
+            ("web/src/asked.ts", "export function asked() {}\n"),
+            (
+                "web/scripts/seed.cjs",
+                "const { asked } = require(\"../src/asked\");\n\nmodule.exports = asked();\n",
+            ),
+            (
+                "web/src/legacy.jsx",
+                "export async function Legacy() {\n  const loaded = await import(\"./lazy\");\n  \
+                 return <p>{loaded.lazy()}</p>;\n}\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        written.told("dead-symbol"),
+        ["web/src/format.ts unread has no user anywhere"],
+        "what JavaScript imports is used, and JavaScript offers nothing"
+    );
+    assert!(written.told("undeclared-dependency").is_empty());
+    let scripted: Vec<String> = laws::findings(&written.found)
+        .iter()
+        .map(|finding| finding.file.to_string_lossy().into_owned())
+        .filter(|file| file.ends_with(".mjs") || file.ends_with(".jsx"))
+        .collect();
+    assert!(
+        scripted.is_empty(),
+        "no finding lands in JavaScript: {scripted:?}"
     );
 }

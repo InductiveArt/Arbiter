@@ -140,6 +140,7 @@ mod tests {
             unit,
             pack: 0,
             self_used: false,
+            marks: Vec::new(),
         }
     }
 

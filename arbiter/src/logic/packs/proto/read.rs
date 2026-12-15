@@ -55,6 +55,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
                 .any(|(mentioned, at)| *mentioned == name && *at != line),
             name,
             line,
+            marks: Vec::new(),
         })
         .collect();
     Some((reading, offered))

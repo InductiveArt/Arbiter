@@ -6,7 +6,7 @@ use crate::domain::finding::Finding;
 use crate::logic::core::language::pinned;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
-use crate::logic::packs::typescript::language::generated;
+use crate::logic::packs::typescript::language::unjudged;
 use crate::logic::packs::typescript::language::ADAPTER;
 use crate::logic::packs::typescript::packages::developmental;
 use crate::logic::packs::typescript::packages::packaged;
@@ -41,12 +41,12 @@ pub fn instances(
         if is_test(&home) {
             continue;
         }
-        // Generated code is scanned and holds no finding: its imports only reach.
+        // Generated code and scripts are scanned and hold no finding: their imports only reach.
         let leaf = file
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
-        if generated(&leaf) {
+        if unjudged(&leaf) {
             continue;
         }
         if from.starts_with("node:") || matches!(routes.lead(file, from), Lead::Place(_)) {

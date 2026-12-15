@@ -12,13 +12,33 @@ use crate::logic::core::repository::Repo;
 
 pub const RECORD: &str = ".arbiter/conventions.toml";
 
-// What one library reads by its own rule: the packages whose declaration
-// brings it into a unit, and the files it then reads, by their place there.
+// What one library uses by its own rule: the packages whose declaration
+// brings it into a unit, the files it then reads, by their place there, and
+// the marks a definition carries for it to be taken, as a decorator or an
+// attribute is written.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Convention {
     declared: Vec<String>,
+    #[serde(default)]
     files: Vec<String>,
+    #[serde(default)]
+    marks: Vec<String>,
+}
+
+impl Convention {
+    // Whether the library takes a definition carrying these marks: one is
+    // the library's own as written, or a longer path ending in it.
+    pub fn takes(&self, carried: &[String]) -> bool {
+        let named = |last: char| last.is_alphanumeric() || last == '_';
+        carried.iter().any(|written| {
+            self.marks.iter().any(|mark| {
+                written
+                    .strip_suffix(mark.as_str())
+                    .is_some_and(|before| !before.ends_with(named))
+            })
+        })
+    }
 }
 
 // A language's conventions, each under its library's name: the form a pack
@@ -38,13 +58,21 @@ impl Recorded {
     // The identity the reference absorbs: the written decision, never a line
     // number alone, which moves with every edit above it.
     pub fn identity(&self) -> String {
-        format!(
-            "convention {} {} {} reads {}",
+        let mut written = format!(
+            "convention {} {} {}",
             self.language,
             self.library,
-            self.convention.declared.join(" "),
-            self.convention.files.join(" ")
-        )
+            self.convention.declared.join(" ")
+        );
+        for (verb, used) in [
+            ("reads", &self.convention.files),
+            ("takes", &self.convention.marks),
+        ] {
+            if !used.is_empty() {
+                written.push_str(&format!(" {verb} {}", used.join(" ")));
+            }
+        }
+        written
     }
 }
 
@@ -74,47 +102,83 @@ pub fn recorded(root: &Path) -> Result<Vec<Recorded>, String> {
     Ok(stated)
 }
 
-// Every file a library reads by convention, the conventions each pack ships
-// and the ones the repository records alike: a root, since the library calls
-// what the file offers and no import names it. A record that does not parse
-// roots nothing.
-pub fn roots(packs: &[Box<dyn Pack>], root: &Path, repo: &Repo) -> Vec<PathBuf> {
-    let recorded = recorded(root).unwrap_or_default();
-    let mut found = Vec::new();
-    for pack in packs {
-        let declared = pack.declared(root, repo);
-        let shipped: Libraries =
-            toml::from_str(pack.conventions()).expect("a pack's conventions parse");
-        let stated = recorded
-            .iter()
-            .filter(|stated| stated.language == pack.label())
-            .map(|stated| &stated.convention);
-        for convention in shipped.values().chain(stated) {
-            found.extend(rooted(convention, &declared, repo));
-        }
-    }
-    found
+// A convention at work in the repository: the pack whose language it speaks
+// for, by its place among the packs, and the units declaring its library.
+pub struct Held {
+    pack: usize,
+    convention: Convention,
+    units: HashSet<usize>,
 }
 
-// The files one convention roots: those sitting where it says, in a unit
-// whose manifest declares its library.
-pub fn rooted(
+// Every convention at work, the ones each pack ships and the ones the
+// repository records alike. A record that does not parse holds nothing.
+pub fn held(packs: &[Box<dyn Pack>], root: &Path, repo: &Repo) -> Vec<Held> {
+    let mut known: Vec<(usize, Convention)> = Vec::new();
+    for (index, pack) in packs.iter().enumerate() {
+        let shipped: Libraries =
+            toml::from_str(pack.conventions()).expect("a pack's conventions parse");
+        known.extend(shipped.into_values().map(|convention| (index, convention)));
+    }
+    for stated in recorded(root).unwrap_or_default() {
+        if let Some(index) = packs
+            .iter()
+            .position(|pack| pack.label() == stated.language)
+        {
+            known.push((index, stated.convention));
+        }
+    }
+    let declared: Vec<HashMap<usize, HashSet<String>>> =
+        packs.iter().map(|pack| pack.declared(root, repo)).collect();
+    known
+        .into_iter()
+        .map(|(pack, convention)| Held {
+            units: declaring(&convention, &declared[pack]),
+            pack,
+            convention,
+        })
+        .filter(|held| !held.units.is_empty())
+        .collect()
+}
+
+// Every file a library reads by convention: a root, since the library calls
+// what the file offers and no import names it.
+pub fn roots(held: &[Held], repo: &Repo) -> Vec<PathBuf> {
+    held.iter()
+        .flat_map(|held| rooted(&held.convention, &held.units, repo))
+        .collect()
+}
+
+// Whether a library at work in a definition's unit takes it by a mark it
+// carries: the library calls it, and no import names it.
+pub fn taken(held: &[Held], pack: usize, unit: usize, carried: &[String]) -> bool {
+    !carried.is_empty()
+        && held.iter().any(|held| {
+            held.pack == pack && held.units.contains(&unit) && held.convention.takes(carried)
+        })
+}
+
+// The units a convention holds in: those whose manifest declares its library.
+pub fn declaring(
     convention: &Convention,
     declared: &HashMap<usize, HashSet<String>>,
-    repo: &Repo,
-) -> Vec<PathBuf> {
+) -> HashSet<usize> {
     let declares = |names: &HashSet<String>| {
         convention
             .declared
             .iter()
             .any(|pattern| names.iter().any(|name| matches(pattern, name)))
     };
-    let brought: HashSet<usize> = declared
+    declared
         .iter()
         .filter(|(_, names)| declares(names))
         .map(|(unit, _)| *unit)
-        .collect();
-    if brought.is_empty() {
+        .collect()
+}
+
+// The files one convention roots: those sitting where it says, in a unit
+// declaring its library.
+pub fn rooted(convention: &Convention, declaring: &HashSet<usize>, repo: &Repo) -> Vec<PathBuf> {
+    if declaring.is_empty() {
         return Vec::new();
     }
     let read: Vec<String> = convention
@@ -126,7 +190,7 @@ pub fn rooted(
         let unit = repo.unit_of(file);
         let inside = file.strip_prefix(&repo.units[unit].path).unwrap_or(file);
         let inside = inside.to_string_lossy();
-        brought.contains(&unit) && read.iter().any(|pattern| matches(pattern, &inside))
+        declaring.contains(&unit) && read.iter().any(|pattern| matches(pattern, &inside))
     };
     repo.files.iter().filter(fitting).cloned().collect()
 }

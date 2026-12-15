@@ -3,6 +3,7 @@ mod imports;
 mod suppressions;
 mod tautologies;
 
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -113,9 +114,11 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
         reading.overreaches.push(Overreach { token, line });
     }
     let handed = handed(&tree, source, &reading);
+    let mut carried = marks(&tree, source);
     let offered = definitions(&tree, source)
         .into_iter()
         .map(|(name, line)| Definition {
+            marks: carried.remove(&(name.clone(), line)).unwrap_or_default(),
             self_used: handed.contains(&(name.clone(), line))
                 || mentions
                     .iter()
@@ -152,6 +155,22 @@ fn handed(tree: &Tree, source: &str, reading: &Reading) -> HashSet<(String, usiz
             (!wrapped).then(|| (handed.text.clone(), handed.line))
         })
         .collect()
+}
+
+// The decorators each definition carries: a library may take what one of
+// its decorators is put on, and call it where no import names it.
+fn marks(tree: &Tree, source: &str) -> HashMap<(String, usize), Vec<String>> {
+    let mut found: HashMap<(String, usize), Vec<String>> = HashMap::new();
+    for captures in trees::matches(DEFINITIONS, tree, source) {
+        let named = |wanted: &str| captures.iter().find(|capture| capture.name == wanted);
+        if let (Some(mark), Some(marked)) = (named("mark"), named("marked")) {
+            found
+                .entry((marked.text.clone(), marked.line))
+                .or_default()
+                .push(mark.text.clone());
+        }
+    }
+    found
 }
 
 fn mentions(tree: &Tree, source: &str) -> Vec<(String, usize)> {

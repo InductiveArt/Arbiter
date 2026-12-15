@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use crate::domain::finding::Finding;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
-use crate::logic::packs::typescript::language::generated;
+use crate::logic::packs::typescript::language::unjudged;
 use crate::logic::packs::typescript::paths::contract;
 use crate::logic::packs::typescript::reading::Reading;
 use crate::logic::packs::typescript::routes::Lead;
@@ -29,7 +29,7 @@ pub fn instances(readings: &[Reading], repo: &Repo, routes: &Routes) -> Vec<Find
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
-        if generated(&leaf) || matches!(routes.lead(file, from), Lead::Package(_)) {
+        if unjudged(&leaf) || matches!(routes.lead(file, from), Lead::Package(_)) {
             continue;
         }
         let Some(contract) = contract(from) else {

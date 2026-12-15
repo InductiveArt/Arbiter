@@ -67,6 +67,10 @@ impl Language for Rust {
         language::roots(repo)
     }
 
+    fn conventions(&self) -> &'static str {
+        language::CONVENTIONS
+    }
+
     fn declared(&self, root: &Path, repo: &Repo) -> HashMap<usize, HashSet<String>> {
         manifest::declared_crates(root, repo)
             .into_iter()

@@ -1,3 +1,4 @@
+mod marks;
 mod modules;
 mod paths;
 mod suppressions;
@@ -13,6 +14,7 @@ use crate::logic::core::language::marked_generated;
 use crate::logic::core::prose;
 use crate::logic::core::trees;
 use crate::logic::packs::rust::language::grammar;
+use crate::logic::packs::rust::read::marks::marks;
 use crate::logic::packs::rust::read::modules::includes;
 use crate::logic::packs::rust::read::modules::openings;
 use crate::logic::packs::rust::read::paths::paths;
@@ -94,12 +96,14 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
         reading.overreaches.push(Overreach { token, line });
     }
+    let mut carried = marks(tree.root_node(), source);
     let offered = definitions(&tree, source)
         .into_iter()
         .map(|(name, line)| Definition {
             self_used: mentions
                 .iter()
                 .any(|(mentioned, at)| *mentioned == name && *at != line),
+            marks: carried.remove(&line).unwrap_or_default(),
             name,
             line,
         })

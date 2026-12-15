@@ -44,6 +44,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
             name,
             line,
             self_used: false,
+            marks: Vec::new(),
         })
         .collect();
     Some((reading, offered))

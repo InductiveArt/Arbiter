@@ -6,7 +6,7 @@ use crate::domain::finding::Finding;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::packs::typescript::aliases::spanned;
-use crate::logic::packs::typescript::language::generated;
+use crate::logic::packs::typescript::language::unjudged;
 use crate::logic::packs::typescript::reading::Reading;
 use crate::logic::packs::typescript::routes::Lead;
 use crate::logic::packs::typescript::routes::Routes;
@@ -32,7 +32,7 @@ pub fn instances(
     }) {
         if file
             .file_name()
-            .is_some_and(|name| generated(&name.to_string_lossy()))
+            .is_some_and(|name| unjudged(&name.to_string_lossy()))
         {
             continue;
         }

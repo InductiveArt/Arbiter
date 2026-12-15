@@ -45,7 +45,7 @@ impl Language for TypeScript {
     }
 
     fn handles(&self, name: &str) -> bool {
-        language::handles(name)
+        language::handles(name) || language::scripted(name)
     }
 
     fn manifest(&self) -> Option<&'static str> {
@@ -65,6 +65,9 @@ impl Language for TypeScript {
     }
 
     fn shapes(&self, file: &Path, source: &str) -> Vec<trees::Shape> {
+        if language::scripted(&file.to_string_lossy()) {
+            return Vec::new();
+        }
         trees::shapes(&language::grammar(file), source)
     }
 

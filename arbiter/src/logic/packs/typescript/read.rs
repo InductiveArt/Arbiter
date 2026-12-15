@@ -14,6 +14,7 @@ use crate::logic::core::prose;
 use crate::logic::core::trees;
 use crate::logic::packs::typescript::import_shape::import_shapes;
 use crate::logic::packs::typescript::language::grammar;
+use crate::logic::packs::typescript::language::scripted;
 use crate::logic::packs::typescript::read::doors::doors;
 use crate::logic::packs::typescript::read::imports::aliases;
 use crate::logic::packs::typescript::read::imports::computed;
@@ -45,14 +46,18 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
         }
         reading.imports.push(Import { from, name, line });
     }
-    reading.suppressions = suppressions(file, &tree, source);
-    reading.tautologies = tautologies(tree.root_node(), source)
-        .into_iter()
-        .map(|(text, line)| Tautology { text, line })
-        .collect();
-    doors(tree.root_node(), source, &mut reading.doors);
-    // A leaf offers nothing, so a name it passes on is a name it uses.
-    if !surface {
+    let script = scripted(&file.to_string_lossy());
+    if !script {
+        reading.suppressions = suppressions(file, &tree, source);
+        reading.tautologies = tautologies(tree.root_node(), source)
+            .into_iter()
+            .map(|(text, line)| Tautology { text, line })
+            .collect();
+        doors(tree.root_node(), source, &mut reading.doors);
+    }
+    // A leaf offers nothing, so a name it passes on is a name it uses; a
+    // script is read as one, and for its uses alone.
+    if script || !surface {
         for forward in forwards(&tree, source) {
             reading.imports.push(Import {
                 from: forward.from,
@@ -95,6 +100,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
                 .any(|(mentioned, at)| *mentioned == name && *at != line),
             name,
             line,
+            marks: Vec::new(),
         })
         .collect();
     Some((reading, offered))

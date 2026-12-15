@@ -38,7 +38,8 @@ pub fn graph(asked: &str, packs: Vec<Box<dyn Pack>>) -> Result<Graph, String> {
 // what it defines and uses, then each use resolved to what it reaches.
 pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Graph {
     let clock = std::time::Instant::now();
-    let mut rooted = conventions::roots(&packs, &root, &repo);
+    let held = conventions::held(&packs, &root, &repo);
+    let mut rooted = conventions::roots(&held, &repo);
     rooted.extend(packs.iter().flat_map(|pack| pack.roots(&root, &repo)));
     repo.roots.extend(rooted);
     let mut defs: Vec<Def> = Vec::new();
@@ -64,7 +65,9 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
                 line: definition.line,
                 unit,
                 pack: index,
-                self_used: definition.self_used,
+                self_used: definition.self_used
+                    || conventions::taken(&held, index, unit, &definition.marks),
+                marks: definition.marks,
             });
         }
     }

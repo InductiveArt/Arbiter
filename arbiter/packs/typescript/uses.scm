@@ -30,6 +30,12 @@
   function: (import)
   arguments: (arguments (string (string_fragment) @dynamic)))
 
+; A require of a literal module, the same: what it takes is read off the value
+; it returns.
+(call_expression
+  function: (identifier) @required (#eq? @required "require")
+  arguments: (arguments . (string (string_fragment) @dynamic) .))
+
 ; A dynamic import of a computed value, which no reader can resolve.
 (call_expression
   function: (import)

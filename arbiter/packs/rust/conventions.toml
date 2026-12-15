@@ -1,0 +1,18 @@
+# What a library uses by its own rule in a unit declaring it, where no path
+# names it: a definition it takes by the mark the definition carries, an
+# attribute as written, its arguments left out.
+
+# napi-rs: each item exported to Node.js.
+[napi]
+declared = ["napi", "napi-derive"]
+marks = ["napi"]
+
+# wasm-bindgen: each item exported to JavaScript.
+[wasm-bindgen]
+declared = ["wasm-bindgen"]
+marks = ["wasm_bindgen"]
+
+# PyO3: each function, class and module exported to Python.
+[pyo3]
+declared = ["pyo3"]
+marks = ["pyfunction", "pyclass", "pymodule"]
