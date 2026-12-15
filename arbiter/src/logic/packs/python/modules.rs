@@ -22,6 +22,38 @@ pub fn roots(root: &Path, repo: &Repo) -> Vec<PathBuf> {
     found
 }
 
+// A name read off a module, as a dotted path; a module of dots alone already
+// ends where the name starts.
+pub fn dotted(module: &str, name: &str) -> String {
+    if module.ends_with('.') {
+        format!("{module}{name}")
+    } else {
+        format!("{module}.{name}")
+    }
+}
+
+// A dotted path as the module it starts with and the name it ends with.
+pub fn parted(path: &str) -> Option<(&str, &str)> {
+    let (module, name) = path.rsplit_once('.')?;
+    let above = &path[..module.len() + 1];
+    let module = if module.is_empty() || module.ends_with('.') {
+        above
+    } else {
+        module
+    };
+    Some((module, name))
+}
+
+// Where a relative module sits: one dot is the importing file's own package,
+// and each dot more the one above. None for a module named from the top.
+pub fn beside(module: &str, importer: &Path) -> Option<PathBuf> {
+    let named = module.trim_start_matches('.');
+    let above = (module.len() - named.len()).checked_sub(1)?;
+    let mut place = importer.ancestors().nth(above + 1)?.to_path_buf();
+    place.extend(named.split('.').filter(|segment| !segment.is_empty()));
+    Some(place)
+}
+
 pub fn is_module_file(module: &str, file: &Path) -> bool {
     let path = module.replace('.', "/");
     let endings = [format!("{path}.py"), format!("{path}/__init__.py")];
@@ -72,7 +104,10 @@ pub fn module_file(module: &str, files: &[PathBuf]) -> Option<PathBuf> {
 mod tests {
     use std::path::Path;
 
+    use super::beside;
+    use super::dotted;
     use super::is_module_file;
+    use super::parted;
 
     #[test]
     fn a_module_path_reaches_its_file_or_its_package() {
@@ -90,5 +125,28 @@ mod tests {
             Path::new("src/used/recalc.py")
         ));
         assert!(!is_module_file("calc", Path::new("src/used/calc.pyi")));
+    }
+
+    #[test]
+    fn a_relative_module_sits_as_far_above_its_importer_as_it_has_dots() {
+        let place = |module: &str| beside(module, Path::new("src/demo/sub/user.py"));
+        assert_eq!(place("."), Some("src/demo/sub".into()));
+        assert_eq!(place(".deps"), Some("src/demo/sub/deps".into()));
+        assert_eq!(place("..held.deps"), Some("src/demo/held/deps".into()));
+        assert_eq!(place("demo.deps"), None);
+        assert_eq!(place("......far"), None);
+    }
+
+    #[test]
+    fn a_path_parts_where_it_was_joined() {
+        for (module, name) in [
+            ("demo.deps", "one"),
+            (".", "deps"),
+            ("..held", "one"),
+            ("..", "a"),
+        ] {
+            assert_eq!(parted(&dotted(module, name)), Some((module, name)));
+        }
+        assert_eq!(parted("alone"), None);
     }
 }

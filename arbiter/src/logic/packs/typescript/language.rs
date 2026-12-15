@@ -50,7 +50,10 @@ pub const MANIFEST: &str = "package.json";
 
 pub const LOCKFILES: &[&str] = &["pnpm-lock.yaml", "package-lock.json"];
 
-pub const OUTPUTS: &[&str] = &["node_modules", "dist"];
+// The folder a package is built into.
+pub const OUTPUT: &str = "dist";
+
+pub const OUTPUTS: &[&str] = &["node_modules", OUTPUT];
 
 pub const AXIOMS: &[&str] = &["node", "npx"];
 

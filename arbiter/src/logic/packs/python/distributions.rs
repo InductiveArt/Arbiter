@@ -3,14 +3,21 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
 use crate::logic::core::repository::Repo;
 use crate::logic::packs::python::language::MANIFEST;
 
 // The import names of the standard library, one per line.
-pub const STDLIB: &str = include_str!("../../../../packs/python/stdlib.txt");
+const STDLIB: &str = include_str!("../../../../packs/python/stdlib.txt");
 
 const DISTRIBUTIONS: &str = include_str!("../../../../packs/python/distributions.toml");
+
+// Whether the standard library answers for a module's first name.
+pub fn standard(top: &str) -> bool {
+    static NAMES: LazyLock<HashSet<&str>> = LazyLock::new(|| STDLIB.lines().collect());
+    NAMES.contains(top)
+}
 
 // Distribution names as PEP 503 reads them: lowercased, runs of separators as one dash.
 pub fn normalized(name: &str) -> String {

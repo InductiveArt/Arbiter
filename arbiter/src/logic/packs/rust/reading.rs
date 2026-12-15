@@ -15,8 +15,11 @@ pub struct Reading {
     pub uses: Vec<Use>,
     pub entries: Vec<Entry>,
     pub imports: Vec<Import>,
-    // The modules the file declares, with a body or in a file of their own.
-    pub modules: Vec<String>,
+    // The modules it takes every name of, by a star.
+    pub globs: Vec<String>,
+    // The modules, enums and macros the file declares, which a path in it can
+    // open with.
+    pub openings: Vec<String>,
     // The files it takes in whole, by path from the repository.
     pub includes: Vec<PathBuf>,
     pub suppressions: Vec<Suppression>,
@@ -35,18 +38,19 @@ pub struct Use {
     pub line: usize,
 }
 
-// The first segment of a use declaration: where an external crate enters.
+// The first segment a use declaration binds a name through: where an external
+// crate enters.
 #[derive(Serialize, Deserialize)]
 pub struct Entry {
     pub first: String,
     pub line: usize,
 }
 
-// A name a use declaration binds, with the module it binds it from.
+// A name a use declaration binds, with the path it stands for.
 #[derive(Serialize, Deserialize)]
 pub struct Import {
     pub name: String,
-    pub from: String,
+    pub path: String,
 }
 
 // A name a use declaration binds under another name.

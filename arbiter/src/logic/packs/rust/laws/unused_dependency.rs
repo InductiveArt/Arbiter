@@ -52,11 +52,14 @@ pub fn instances(
         }
         let unit_name = repo.unit_name(*unit);
         let seen = reached.get(unit);
-        for name in crates.names.iter().collect::<BTreeSet<_>>() {
+        let unreached: BTreeSet<&String> = crates
+            .taken
+            .iter()
+            .filter(|(name, _)| !seen.is_some_and(|set| set.contains(*name)))
+            .map(|(_, taken)| &taken.key)
+            .collect();
+        for name in unreached {
             if Some(name.as_str()) == crates.own.as_deref() {
-                continue;
-            }
-            if seen.is_some_and(|set| set.contains(name)) {
                 continue;
             }
             if let Some(at) = record::quiets(&subjects, "rust", &unit_name, name) {

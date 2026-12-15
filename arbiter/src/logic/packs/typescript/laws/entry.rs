@@ -1,17 +1,14 @@
 use std::collections::BTreeSet;
 use std::collections::HashMap;
-use std::collections::HashSet;
-use std::path::Path;
 use std::path::PathBuf;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
+use crate::logic::packs::typescript::aliases::spanned;
 use crate::logic::packs::typescript::language::generated;
-use crate::logic::packs::typescript::paths::existing;
-use crate::logic::packs::typescript::paths::normalized;
 use crate::logic::packs::typescript::reading::Reading;
-use crate::logic::packs::typescript::routes::routed;
+use crate::logic::packs::typescript::routes::Lead;
 use crate::logic::packs::typescript::routes::Routes;
 
 // How a unit is entered, from both sides: its own code enters it at the file
@@ -22,7 +19,6 @@ pub fn instances(
     repo: &Repo,
     routes: &Routes,
     defined: &HashMap<PathBuf, Vec<(String, usize)>>,
-    present: &HashSet<&PathBuf>,
 ) -> Vec<Finding> {
     // An import crossing into another unit anywhere but a declared route bypasses
     // the boundary the manifest draws.
@@ -50,44 +46,35 @@ pub fn instances(
         if is_test(&home) {
             continue;
         }
-        let mut target = None;
-        if from.starts_with('#') {
-            if let Some(path) = routes.aliases.get(&unit).and_then(|map| map.get(from)) {
-                let folder = repo.units[unit].path.clone();
-                target = existing(&normalized(&folder.join(path)), present);
+        let target = match routes.lead(file, from) {
+            Lead::Place(target) => target,
+            Lead::Package(Some(entry)) => {
+                // A unit naming itself takes its own surface the long way round.
+                if repo.unit_of(&entry) == unit {
+                    findings.push(Finding::integrity(
+                        file,
+                        *line,
+                        "self-entry",
+                        format!(
+                            "enters its own unit at {}; a unit's own code imports from the defining file",
+                            entry.display()
+                        ),
+                    ));
+                }
+                None
             }
-        } else if from.starts_with('.') {
-            let base = file.parent().unwrap_or(Path::new(""));
-            target = existing(&normalized(&base.join(from)), present);
-        } else if let Some(entry) = routes.names.get(from.as_str()) {
-            // A unit naming itself takes its own surface the long way round.
-            if repo.unit_of(entry) == unit {
-                findings.push(Finding::integrity(
-                    file,
-                    *line,
-                    "self-entry",
-                    format!(
-                        "enters its own unit at {}; a unit's own code imports from the defining file",
-                        entry.display()
-                    ),
-                ));
+            Lead::Package(None) => {
+                if let Some(package) = passed(routes, from) {
+                    findings.push(Finding::integrity(
+                        file,
+                        *line,
+                        "interior-import",
+                        format!("goes into {package} past its routes; a unit is entered through the routes its manifest declares"),
+                    ));
+                }
+                None
             }
-        } else if !routes.declared.contains(from.as_str())
-            && !routes.patterns.iter().any(|pattern| routed(from, pattern))
-        {
-            if let Some(package) = routes
-                .packages
-                .iter()
-                .find(|package| from.starts_with(&format!("{package}/")))
-            {
-                findings.push(Finding::integrity(
-                    file,
-                    *line,
-                    "interior-import",
-                    format!("goes into {package} past its routes; a unit is entered through the routes its manifest declares"),
-                ));
-            }
-        }
+        };
         let Some(target) = target else {
             continue;
         };
@@ -127,4 +114,21 @@ pub fn instances(
         ));
     }
     findings
+}
+
+// The package of the repository a specifier goes into past every route its
+// manifest declares.
+fn passed<'routes>(routes: &'routes Routes, from: &str) -> Option<&'routes String> {
+    let routed = routes.declared.contains(from)
+        || routes
+            .patterns
+            .iter()
+            .any(|pattern| spanned(from, pattern).is_some());
+    if routed {
+        return None;
+    }
+    routes
+        .packages
+        .keys()
+        .find(|package| from.starts_with(&format!("{package}/")))
 }

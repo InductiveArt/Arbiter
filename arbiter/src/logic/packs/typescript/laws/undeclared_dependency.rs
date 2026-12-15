@@ -12,6 +12,8 @@ use crate::logic::packs::typescript::packages::developmental;
 use crate::logic::packs::typescript::packages::packaged;
 use crate::logic::packs::typescript::packages::Declared;
 use crate::logic::packs::typescript::reading::Reading;
+use crate::logic::packs::typescript::routes::Lead;
+use crate::logic::packs::typescript::routes::Routes;
 
 const BUILTINS: &str = include_str!("../../../../../packs/typescript/builtins.txt");
 
@@ -21,6 +23,7 @@ const BUILTINS: &str = include_str!("../../../../../packs/typescript/builtins.tx
 pub fn instances(
     readings: &[Reading],
     repo: &Repo,
+    routes: &Routes,
     declared: &HashMap<usize, Declared>,
 ) -> Vec<Finding> {
     let provided = pinned(ADAPTER);
@@ -46,7 +49,7 @@ pub fn instances(
         if generated(&leaf) {
             continue;
         }
-        if from.starts_with('.') || from.starts_with('#') || from.starts_with("node:") {
+        if from.starts_with("node:") || matches!(routes.lead(file, from), Lead::Place(_)) {
             continue;
         }
         let package = packaged(from);

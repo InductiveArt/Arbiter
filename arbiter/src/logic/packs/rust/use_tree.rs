@@ -1,89 +1,81 @@
 use tree_sitter::Node;
 
-// Counts the leaf names each use binds: more than one on a line hides a
-// symbol from a whole-word search pairing it with its module.
-pub fn crowded_uses(node: Node) -> Vec<(usize, usize)> {
-    let mut found = Vec::new();
-    if node.kind() == "use_declaration" {
-        let mut names = 0;
-        for index in 0..node.named_child_count() {
-            if let Some(child) = node.named_child(index) {
-                if child.kind() != "visibility_modifier" {
-                    names += use_leaves(child);
-                }
-            }
-        }
-        if names > 1 {
-            found.push((node.start_position().row + 1, names));
-        }
-        return found;
-    }
-    for index in 0..node.named_child_count() {
-        if let Some(child) = node.named_child(index) {
-            found.extend(crowded_uses(child));
-        }
-    }
-    found
+// The declarations binding a name to a path.
+pub const BINDING: [&str; 2] = ["use_declaration", "extern_crate_declaration"];
+
+// One name a declaration binds: the path it stands for as written, any
+// list around it folded in, and the name it goes by when that is another. A
+// star binds every name of the module its path names.
+pub struct Leaf {
+    pub path: String,
+    pub alias: Option<String>,
+    pub star: bool,
+    pub line: usize,
 }
 
-pub fn use_leaves(node: Node) -> usize {
-    match node.kind() {
-        "use_list" => {
-            let mut sum = 0;
-            for index in 0..node.named_child_count() {
-                if let Some(child) = node.named_child(index) {
-                    sum += use_leaves(child);
-                }
-            }
-            sum
+impl Leaf {
+    // The leaf as a declaration of its own would write it.
+    pub fn written(&self) -> String {
+        match &self.alias {
+            Some(alias) => format!("{} as {alias}", self.path),
+            None if self.star => format!("{}::*", self.path),
+            None => self.path.clone(),
         }
-        "scoped_use_list" => node
-            .child_by_field_name("list")
-            .map(use_leaves)
-            .unwrap_or(0),
-        _ => 1,
     }
 }
 
-pub fn flattened(prefix: &str, node: Node, source: &str) -> Vec<String> {
-    let glue = |tail: &str| {
-        if prefix.is_empty() {
-            tail.to_string()
-        } else {
-            format!("{prefix}::{tail}")
-        }
+// Every name a declaration binds, in the order it is written: an extern crate
+// binds the crate's own name, or the alias it is taken under.
+pub fn leaves(declaration: Node, source: &str) -> Vec<Leaf> {
+    if let Some(name) = declaration.child_by_field_name("name") {
+        let text = |node: Node| source[node.byte_range()].to_string();
+        return vec![Leaf {
+            path: text(name),
+            alias: declaration.child_by_field_name("alias").map(text),
+            star: false,
+            line: name.start_position().row + 1,
+        }];
+    }
+    declaration
+        .child_by_field_name("argument")
+        .map(|argument| below("", argument, source))
+        .unwrap_or_default()
+}
+
+fn below(prefix: &str, node: Node, source: &str) -> Vec<Leaf> {
+    let text = |node: Node| source[node.byte_range()].to_string();
+    let glued = |tail: Option<Node>| match tail {
+        Some(tail) if prefix.is_empty() => text(tail),
+        Some(tail) if tail.kind() == "self" => prefix.to_string(),
+        Some(tail) => format!("{prefix}::{}", text(tail)),
+        None => prefix.to_string(),
+    };
+    let leaf = |path: String| Leaf {
+        path,
+        alias: None,
+        star: false,
+        line: node.start_position().row + 1,
     };
     match node.kind() {
-        "use_list" => {
-            let mut all = Vec::new();
-            for index in 0..node.named_child_count() {
-                if let Some(child) = node.named_child(index) {
-                    all.extend(flattened(prefix, child, source));
-                }
-            }
-            all
-        }
+        "use_list" => (0..node.named_child_count())
+            .filter_map(|index| node.named_child(index))
+            .filter(|child| !child.is_extra())
+            .flat_map(|child| below(prefix, child, source))
+            .collect(),
         "scoped_use_list" => {
-            let deeper = node
-                .child_by_field_name("path")
-                .map(|path| glue(&source[path.byte_range()]))
-                .unwrap_or_else(|| prefix.to_string());
+            let deeper = glued(node.child_by_field_name("path"));
             node.child_by_field_name("list")
-                .map(|list| flattened(&deeper, list, source))
+                .map(|list| below(&deeper, list, source))
                 .unwrap_or_default()
         }
-        "use_as_clause" => {
-            let path = node
-                .child_by_field_name("path")
-                .map(|path| glue(&source[path.byte_range()]))
-                .unwrap_or_default();
-            let alias = node
-                .child_by_field_name("alias")
-                .map(|alias| source[alias.byte_range()].to_string())
-                .unwrap_or_default();
-            vec![format!("{path} as {alias}")]
-        }
-        "self" => vec![prefix.to_string()],
-        _ => vec![glue(&source[node.byte_range()])],
+        "use_as_clause" => vec![Leaf {
+            alias: node.child_by_field_name("alias").map(text),
+            ..leaf(glued(node.child_by_field_name("path")))
+        }],
+        "use_wildcard" => vec![Leaf {
+            star: true,
+            ..leaf(glued(node.named_child(0)))
+        }],
+        _ => vec![leaf(glued(Some(node)))],
     }
 }

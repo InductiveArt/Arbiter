@@ -1,5 +1,6 @@
 mod doors;
 pub mod imports;
+mod reexports;
 mod suppressions;
 mod tautologies;
 
@@ -16,19 +17,18 @@ use crate::logic::packs::typescript::language::grammar;
 use crate::logic::packs::typescript::read::doors::doors;
 use crate::logic::packs::typescript::read::imports::aliases;
 use crate::logic::packs::typescript::read::imports::computed;
-use crate::logic::packs::typescript::read::imports::module;
+use crate::logic::packs::typescript::read::reexports::forwards;
+use crate::logic::packs::typescript::read::reexports::reexports;
 use crate::logic::packs::typescript::read::suppressions::suppressions;
 use crate::logic::packs::typescript::read::tautologies::tautologies;
 use crate::logic::packs::typescript::reading::CrowdedImport;
 use crate::logic::packs::typescript::reading::Import;
 use crate::logic::packs::typescript::reading::Overreach;
 use crate::logic::packs::typescript::reading::Reading;
-use crate::logic::packs::typescript::reading::Reexport;
 use crate::logic::packs::typescript::reading::Tautology;
 
 const DEFINITIONS: &str = include_str!("../../../../packs/typescript/definitions.scm");
 const MENTIONS: &str = include_str!("../../../../packs/typescript/mentions.scm");
-const REEXPORTS: &str = include_str!("../../../../packs/typescript/reexports.scm");
 const PROSE: &str = include_str!("../../../../packs/typescript/prose.scm");
 
 // One file read whole: its reading, and the definitions it offers when it is
@@ -54,15 +54,12 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     if !surface {
         return Some((reading, Vec::new()));
     }
-    for captures in trees::matches(REEXPORTS, &tree, source) {
-        for capture in captures {
-            reading.reexports.push(Reexport {
-                star: capture.name == "star",
-                from: module(&capture.text).to_string(),
-                line: capture.line,
-            });
-        }
-    }
+    reading.reexports = reexports(&tree, source);
+    reading.forwards = forwards(&tree, source);
+    reading.default = trees::texts(DEFINITIONS, &tree, source, "default")
+        .into_iter()
+        .map(|(name, _)| name)
+        .next();
     reading.aliases = aliases(&tree, source);
     reading.computed = computed(&tree, source);
     for shape in import_shapes(&tree, source) {

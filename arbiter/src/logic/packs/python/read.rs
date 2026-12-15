@@ -14,6 +14,7 @@ use crate::logic::core::trees;
 use crate::logic::packs::python::language::grammar;
 use crate::logic::packs::python::read::doors::doors;
 use crate::logic::packs::python::read::imports::allowed_aliases;
+use crate::logic::packs::python::read::imports::bindings;
 use crate::logic::packs::python::read::imports::captured;
 use crate::logic::packs::python::read::imports::imports;
 use crate::logic::packs::python::read::imports::loaded;
@@ -85,6 +86,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
             None => {}
         }
     }
+    reading.bindings = bindings(&tree, source);
     for (chain, line) in captured(&tree, source, "chain") {
         reading.chains.push(Chain { chain, line });
     }
@@ -110,12 +112,14 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
         reading.overreaches.push(Overreach { token, line });
     }
+    let handed = handed(&tree, source, &reading);
     let offered = definitions(&tree, source)
         .into_iter()
         .map(|(name, line)| Definition {
-            self_used: mentions
-                .iter()
-                .any(|(mentioned, at)| *mentioned == name && *at != line),
+            self_used: handed.contains(&(name.clone(), line))
+                || mentions
+                    .iter()
+                    .any(|(mentioned, at)| *mentioned == name && *at != line),
             name,
             line,
         })
@@ -127,6 +131,26 @@ fn definitions(tree: &Tree, source: &str) -> Vec<(String, usize)> {
     trees::texts(DEFINITIONS, tree, source, "def")
         .into_iter()
         .filter(|(name, _)| !name.starts_with('_'))
+        .collect()
+}
+
+// Each definition the file hands over by decorating it: an object keeps what
+// its method is given, as a router keeps a route, and calls it unnamed. A
+// function of a module imported whole only wraps what it is given.
+fn handed(tree: &Tree, source: &str, reading: &Reading) -> HashSet<(String, usize)> {
+    trees::matches(DEFINITIONS, tree, source)
+        .into_iter()
+        .filter_map(|captures| {
+            let holder = captures.iter().find(|capture| capture.name == "holder")?;
+            let handed = captures.iter().find(|capture| capture.name == "handed")?;
+            let (object, _) = holder.text.rsplit_once('.')?;
+            let wrapped = reading.plains.iter().any(|plain| plain.module == object)
+                || reading
+                    .bindings
+                    .iter()
+                    .any(|binding| binding.whole && binding.name == object);
+            (!wrapped).then(|| (handed.text.clone(), handed.line))
+        })
         .collect()
 }
 

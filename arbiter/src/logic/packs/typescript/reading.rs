@@ -16,6 +16,9 @@ pub struct Reading {
     // The lines holding a type-only import, which erases at build time.
     pub typed: BTreeSet<usize>,
     pub reexports: Vec<Reexport>,
+    pub forwards: Vec<Forward>,
+    // The name the file offers as its default.
+    pub default: Option<String>,
     pub suppressions: Vec<Suppression>,
     pub aliases: Vec<Alias>,
     pub computed: Vec<Computed>,
@@ -39,6 +42,15 @@ pub struct Reexport {
     pub from: String,
     pub line: usize,
     pub star: bool,
+}
+
+// A name a re-export takes from its module, and the name it offers it under:
+// a star for every name.
+#[derive(Serialize, Deserialize)]
+pub struct Forward {
+    pub from: String,
+    pub name: String,
+    pub offered: String,
 }
 
 // A name an import binds under another name.

@@ -73,6 +73,17 @@ mod tests {
     }
 
     #[test]
+    fn a_dependency_one_target_builds_with_is_held_to_the_channel() {
+        let manifest = "[target.'cfg(unix)'.dependencies]\nlibc = \"0.2\"\n\
+                        forked = { git = \"https://github.com/x/forked\" }\n";
+        let findings = manifest_dials(manifest, Path::new("u"));
+        assert_eq!(findings.len(), 1);
+        assert!(findings[0]
+            .reason
+            .starts_with("target.cfg(unix).dependencies.forked comes from git;"));
+    }
+
+    #[test]
     fn a_lint_turned_to_allow_is_named_in_either_form() {
         let manifest = "[lints.clippy]\ncmp_owned = \"allow\"\n\
                         [workspace.lints.rust]\ndead_code = { level = \"allow\", priority = 1 }\n";

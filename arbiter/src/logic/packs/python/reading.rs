@@ -15,6 +15,7 @@ pub struct Reading {
     // it then offers as its own.
     pub init_imports: Vec<InitImport>,
     pub plains: Vec<Plain>,
+    pub bindings: Vec<Binding>,
     pub chains: Vec<Chain>,
     pub computed: Vec<Computed>,
     pub suppressions: Vec<Suppression>,
@@ -45,7 +46,17 @@ pub struct Plain {
     pub line: usize,
 }
 
-// A dotted chain of names read off a module imported whole.
+// A name an import binds, with the dotted path it stands for; whole when an
+// import statement binds it to a module.
+#[derive(Serialize, Deserialize)]
+pub struct Binding {
+    pub name: String,
+    pub path: String,
+    pub whole: bool,
+}
+
+// A dotted chain of names, which reaches into a module where an import binds
+// its first.
 #[derive(Serialize, Deserialize)]
 pub struct Chain {
     pub chain: String,

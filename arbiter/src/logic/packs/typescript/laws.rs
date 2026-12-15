@@ -12,9 +12,7 @@ mod undeclared_protocol;
 mod unset_dial;
 mod unused_dependency;
 
-use std::collections::HashSet;
 use std::path::Path;
-use std::path::PathBuf;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::repository::Repo;
@@ -42,8 +40,7 @@ const RESOLVE: [&str; 8] = [
 // are told. A surface holding definitions is at once the offering file and
 // the defining file, and every law telling the two roles apart misreads it.
 pub fn instances(readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding> {
-    let present: HashSet<&PathBuf> = repo.files.iter().collect();
-    let routes = manifest_routes(root, repo, &present);
+    let routes = manifest_routes(root, repo);
     let defined = surface_definitions(root, &routes.surfaces);
     let mut findings = reexport::instances(readings, repo, &routes, &defined);
     findings.extend(hidden_name::instances(readings));
@@ -51,15 +48,15 @@ pub fn instances(readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding>
     findings.extend(crowded_import::instances(readings));
     findings.extend(comment_overreach::instances(readings));
     let declared = declared_packages(root, repo);
-    findings.extend(undeclared_dependency::instances(readings, repo, &declared));
-    findings.extend(phantom_import::instances(readings, repo));
+    findings.extend(undeclared_dependency::instances(
+        readings, repo, &routes, &declared,
+    ));
+    findings.extend(phantom_import::instances(readings, repo, &routes));
     findings.extend(unused_dependency::instances(
         readings, root, repo, &declared,
     ));
     findings.extend(undeclared_protocol::instances(readings, repo));
-    findings.extend(entry::instances(
-        readings, repo, &routes, &defined, &present,
-    ));
+    findings.extend(entry::instances(readings, repo, &routes, &defined));
     findings
 }
 

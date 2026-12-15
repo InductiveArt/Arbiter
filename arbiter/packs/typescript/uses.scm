@@ -5,7 +5,7 @@
   (import_clause (named_imports (import_specifier name: (identifier) @name)))
   source: (string (string_fragment) @source))
 
-; A default import binds the module's one default export, which no name matches.
+; A default import binds the module's one default export under a name of its own.
 (import_statement
   "type"? @typemark
   (import_clause (identifier) @default)

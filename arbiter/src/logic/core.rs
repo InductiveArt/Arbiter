@@ -19,6 +19,7 @@ pub mod listing;
 pub mod markers;
 pub mod measures;
 pub mod pack;
+pub mod paths;
 pub mod prose;
 pub mod reader;
 pub mod record;

@@ -20,8 +20,8 @@ pub fn imports(tree: &Tree, source: &str) -> Vec<(String, String, usize, bool)> 
                 let from = captures.iter().find(|capture| capture.name == "source")?;
                 return Some((from.text.clone(), "*".to_string(), from.line, typed));
             }
-            // A default import binds no exported name, and "default" is a word
-            // no export can carry, so it resolves to nothing by construction.
+            // A default import takes what the module offers as its default, under
+            // a word no declaration can carry.
             if captures.iter().any(|capture| capture.name == "default") {
                 let from = captures.iter().find(|capture| capture.name == "source")?;
                 return Some((from.text.clone(), "default".to_string(), from.line, typed));

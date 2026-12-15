@@ -1,15 +1,18 @@
 use tree_sitter::Node;
 
-pub fn declared_modules(node: Node, source: &str) -> Vec<String> {
+// Each name the file declares that a use declaration's path can open with: a
+// module, an enum with its variants, or a macro, which a use declaration alone
+// lets other modules name.
+pub fn openings(node: Node, source: &str) -> Vec<String> {
     let mut found = Vec::new();
-    if node.kind() == "mod_item" {
+    if matches!(node.kind(), "mod_item" | "enum_item" | "macro_definition") {
         if let Some(name) = node.child_by_field_name("name") {
             found.push(source[name.byte_range()].to_string());
         }
     }
     for index in 0..node.named_child_count() {
         if let Some(child) = node.named_child(index) {
-            found.extend(declared_modules(child, source));
+            found.extend(openings(child, source));
         }
     }
     found

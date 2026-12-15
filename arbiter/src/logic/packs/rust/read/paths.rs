@@ -1,106 +1,149 @@
 use tree_sitter::Node;
-use tree_sitter::Tree;
 
-use crate::logic::core::trees;
 use crate::logic::packs::rust::reading::Alias;
+use crate::logic::packs::rust::reading::CrowdedUse;
+use crate::logic::packs::rust::reading::Entry;
+use crate::logic::packs::rust::reading::Import;
+use crate::logic::packs::rust::reading::Use;
+use crate::logic::packs::rust::use_tree::leaves;
+use crate::logic::packs::rust::use_tree::BINDING;
 
-const USES: &str = include_str!("../../../../../packs/rust/uses.scm");
+// Every path a file writes, by what writing it does: a use declaration binds
+// a name to a path or takes all a module offers, and any other path uses the
+// name it ends with.
+#[derive(Default)]
+pub struct Paths {
+    pub uses: Vec<Use>,
+    pub entries: Vec<Entry>,
+    pub imports: Vec<Import>,
+    pub globs: Vec<String>,
+    pub aliases: Vec<Alias>,
+    pub crowded: Vec<CrowdedUse>,
+}
 
-pub fn uses(tree: &Tree, source: &str) -> Vec<(String, String, usize, bool)> {
-    let mut found: Vec<(String, String, usize, bool)> = trees::matches(USES, tree, source)
-        .into_iter()
-        .filter_map(|captures| {
-            let module = captures
-                .iter()
-                .find(|capture| capture.name == "module" || capture.name == "declared_module")?;
-            let name = captures.iter().find(|capture| capture.name == "name")?;
-            Some((
-                from_root(&module.text),
-                name.text.clone(),
-                name.line,
-                module.name == "declared_module",
-            ))
-        })
-        .collect();
-    found.extend(
-        macro_paths(tree.root_node(), source)
-            .into_iter()
-            .map(|(module, name, line)| (module, name, line, false)),
-    );
+pub fn paths(root: Node, source: &str) -> Paths {
+    let mut found = Paths::default();
+    collect(root, source, 0, &mut found);
     found
 }
 
-// Each name a use declaration binds under another name. Importing a trait as
-// _ brings its methods without any name to hide.
-pub fn aliases(tree: &Tree, source: &str) -> Vec<Alias> {
-    let mut found = Vec::new();
-    for captures in trees::matches(USES, tree, source) {
-        for capture in captures {
-            if capture.name != "alias" {
-                continue;
-            }
-            let alias = capture
-                .text
-                .rsplit(" as ")
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            if alias != "_" {
-                found.push(Alias {
-                    alias,
-                    line: capture.line,
+// Inline is how many modules written inside the file stand around the node.
+fn collect(node: Node, source: &str, inline: usize, found: &mut Paths) {
+    match node.kind() {
+        kind if BINDING.contains(&kind) => return declared(node, source, inline, found),
+        // Among a macro's tokens the parser builds no path node.
+        "token_tree" => {
+            let mut tokens = Vec::new();
+            tokens_of(node, &mut tokens);
+            return among(&tokens, source, inline, found);
+        }
+        "scoped_identifier" | "scoped_type_identifier" => {
+            let parts = (
+                node.child_by_field_name("path"),
+                node.child_by_field_name("name"),
+            );
+            if let (Some(module), Some(name)) = parts {
+                found.uses.push(Use {
+                    module: from_file(&source[module.byte_range()], inline),
+                    name: source[name.byte_range()].to_string(),
+                    line: name.start_position().row + 1,
                 });
             }
         }
+        _ => {}
     }
-    found
-}
-
-// A path from the root namespace, as `::name::item` is, names the crate
-// after the colons.
-fn from_root(path: &str) -> String {
-    path.strip_prefix("::").unwrap_or(path).to_string()
-}
-
-// Every path written among a macro's tokens, where the parser builds no path
-// node: each level of it, as a path node gives them.
-fn macro_paths(node: Node, source: &str) -> Vec<(String, String, usize)> {
-    if node.kind() == "token_tree" {
-        let mut leaves = Vec::new();
-        leaves_of(node, &mut leaves);
-        return paths_among(&leaves, source);
-    }
-    let mut found = Vec::new();
+    let inline = inline + usize::from(node.kind() == "mod_item");
     for index in 0..node.child_count() {
         if let Some(child) = node.child(index) {
-            found.extend(macro_paths(child, source));
+            collect(child, source, inline, found);
         }
     }
-    found
 }
 
-fn leaves_of<'tree>(node: Node<'tree>, leaves: &mut Vec<Node<'tree>>) {
+fn declared(node: Node, source: &str, inline: usize, found: &mut Paths) {
+    let leaves = leaves(node, source);
+    if leaves.len() > 1 {
+        found.crowded.push(CrowdedUse {
+            names: leaves.len(),
+            line: node.start_position().row + 1,
+        });
+    }
+    for leaf in leaves {
+        let path = from_file(&leaf.path, inline);
+        let first = path.split("::").next().unwrap_or(&path).to_string();
+        found.entries.push(Entry {
+            first,
+            line: leaf.line,
+        });
+        if leaf.star {
+            found.globs.push(path);
+            continue;
+        }
+        let (module, own) = path.rsplit_once("::").unwrap_or(("", &path));
+        if !module.is_empty() {
+            found.uses.push(Use {
+                module: module.to_string(),
+                name: own.to_string(),
+                line: leaf.line,
+            });
+        }
+        // Importing a trait as _ brings its methods without any name to hide.
+        if let Some(alias) = leaf.alias.as_ref().filter(|alias| *alias != "_") {
+            found.aliases.push(Alias {
+                alias: alias.clone(),
+                line: leaf.line,
+            });
+        }
+        found.imports.push(Import {
+            name: leaf.alias.unwrap_or_else(|| own.to_string()),
+            path,
+        });
+    }
+}
+
+// A path as the file's own module would write it: `super` first climbs out of
+// the inline modules around it, and a path from the root namespace, as
+// `::name::item` is, names the crate after the colons.
+fn from_file(path: &str, inline: usize) -> String {
+    let mut segments: Vec<&str> = path
+        .split("::")
+        .map(str::trim)
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    let climbed = segments
+        .iter()
+        .take_while(|segment| **segment == "super")
+        .count()
+        .min(inline);
+    if climbed > 0 {
+        segments.drain(..climbed);
+        if segments.first() != Some(&"super") {
+            segments.insert(0, "self");
+        }
+    }
+    segments.join("::")
+}
+
+fn tokens_of<'tree>(node: Node<'tree>, tokens: &mut Vec<Node<'tree>>) {
     if node.child_count() == 0 {
-        leaves.push(node);
+        tokens.push(node);
         return;
     }
     for index in 0..node.child_count() {
         if let Some(child) = node.child(index) {
-            leaves_of(child, leaves);
+            tokens_of(child, tokens);
         }
     }
 }
 
-// Each path in a run of tokens: segments joined by `::`, `$crate` read as
-// the crate defining the macro.
-fn paths_among(leaves: &[Node], source: &str) -> Vec<(String, String, usize)> {
-    let mut found = Vec::new();
+// Each path in a run of tokens, every level of it, as path nodes give them:
+// segments joined by `::`, `$crate` read as the crate defining the macro.
+fn among(tokens: &[Node], source: &str, inline: usize, found: &mut Paths) {
     let mut path: Vec<String> = Vec::new();
     let mut joined = false;
-    for leaf in leaves {
-        let text = &source[leaf.byte_range()];
-        let segment = match leaf.kind() {
+    for token in tokens {
+        let text = &source[token.byte_range()];
+        let segment = match token.kind() {
             "identifier" | "self" | "super" | "crate" => Some(text),
             "metavariable" if text == "$crate" => Some("crate"),
             _ => None,
@@ -108,55 +151,22 @@ fn paths_among(leaves: &[Node], source: &str) -> Vec<(String, String, usize)> {
         match segment {
             Some(segment) => {
                 if joined {
-                    found.push((
-                        path.join("::"),
-                        segment.to_string(),
-                        leaf.start_position().row + 1,
-                    ));
+                    found.uses.push(Use {
+                        module: from_file(&path.join("::"), inline),
+                        name: segment.to_string(),
+                        line: token.start_position().row + 1,
+                    });
                 } else {
                     path.clear();
                 }
                 path.push(segment.to_string());
                 joined = false;
             }
-            None if leaf.kind() == "::" && !path.is_empty() && !joined => joined = true,
+            None if token.kind() == "::" && !path.is_empty() && !joined => joined = true,
             None => {
                 path.clear();
                 joined = false;
             }
         }
     }
-    found
-}
-
-// The module each glob import in the file takes every name from, with the
-// path of any use list holding it.
-pub fn globs(node: Node, source: &str) -> Vec<String> {
-    if node.kind() == "use_wildcard" {
-        let mut path: Vec<String> = node
-            .named_child(0)
-            .map(|own| source[own.byte_range()].to_string())
-            .into_iter()
-            .collect();
-        let mut above = node.parent();
-        while let Some(list) = above {
-            if list.kind() == "scoped_use_list" {
-                if let Some(prefix) = list.child_by_field_name("path") {
-                    path.insert(0, source[prefix.byte_range()].to_string());
-                }
-            }
-            above = list.parent();
-        }
-        if path.is_empty() {
-            return Vec::new();
-        }
-        return vec![from_root(&path.join("::"))];
-    }
-    let mut found = Vec::new();
-    for index in 0..node.named_child_count() {
-        if let Some(child) = node.named_child(index) {
-            found.extend(globs(child, source));
-        }
-    }
-    found
 }

@@ -8,8 +8,7 @@ use crate::logic::core::repository::Repo;
 use crate::logic::core::trees;
 use crate::logic::packs::rust::language::grammar;
 use crate::logic::packs::rust::language::handles;
-use crate::logic::packs::rust::use_tree::flattened;
-use crate::logic::packs::rust::use_tree::use_leaves;
+use crate::logic::packs::rust::use_tree::leaves;
 
 // Repairs what the pack can repair by itself: each crowded use split to one
 // use per line, in every file of the repository that is not a fixture's or a
@@ -66,23 +65,8 @@ fn split_uses(root: Node, source: &str) -> Option<String> {
 
 fn collect_splits(node: Node, source: &str, spots: &mut Vec<(usize, usize, String)>) {
     if node.kind() == "use_declaration" {
-        let mut names = 0;
-        let mut visibility = String::new();
-        let mut argument = None;
-        for index in 0..node.named_child_count() {
-            if let Some(child) = node.named_child(index) {
-                if child.kind() == "visibility_modifier" {
-                    visibility = format!("{} ", &source[child.byte_range()]);
-                } else {
-                    names += use_leaves(child);
-                    argument = Some(child);
-                }
-            }
-        }
-        let Some(argument) = argument else {
-            return;
-        };
-        if names <= 1
+        let leaves = leaves(node, source);
+        if leaves.len() <= 1
             || node
                 .prev_named_sibling()
                 .is_some_and(|previous| previous.kind() == "attribute_item")
@@ -92,9 +76,14 @@ fn collect_splits(node: Node, source: &str, spots: &mut Vec<(usize, usize, Strin
         let start = node.start_byte();
         let line_start = source[..start].rfind('\n').map(|at| at + 1).unwrap_or(0);
         let indent = &source[line_start..start];
-        let lines: Vec<String> = flattened("", argument, source)
+        let visibility = node
+            .named_child(0)
+            .filter(|child| child.kind() == "visibility_modifier")
+            .map(|child| format!("{} ", &source[child.byte_range()]))
+            .unwrap_or_default();
+        let lines: Vec<String> = leaves
             .iter()
-            .map(|path| format!("{visibility}use {path};"))
+            .map(|leaf| format!("{visibility}use {};", leaf.written()))
             .collect();
         spots.push((start, node.end_byte(), lines.join(&format!("\n{indent}"))));
         return;

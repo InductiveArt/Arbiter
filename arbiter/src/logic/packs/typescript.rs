@@ -1,3 +1,5 @@
+mod aliases;
+mod compiler_paths;
 mod import_shape;
 mod language;
 mod laws;

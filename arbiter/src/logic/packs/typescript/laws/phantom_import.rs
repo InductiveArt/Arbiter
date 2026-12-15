@@ -4,11 +4,14 @@ use crate::domain::finding::Finding;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::packs::typescript::language::generated;
+use crate::logic::packs::typescript::paths::contract;
 use crate::logic::packs::typescript::reading::Reading;
+use crate::logic::packs::typescript::routes::Lead;
+use crate::logic::packs::typescript::routes::Routes;
 
 // A generated import answers for a contract; one resolving to none is named
 // where it stands, never left to read as dead code.
-pub fn instances(readings: &[Reading], repo: &Repo) -> Vec<Finding> {
+pub fn instances(readings: &[Reading], repo: &Repo, routes: &Routes) -> Vec<Finding> {
     let mut phantom = BTreeSet::new();
     let mut findings = Vec::new();
     for (_, file, from, line) in readings.iter().flat_map(|reading| {
@@ -26,13 +29,10 @@ pub fn instances(readings: &[Reading], repo: &Repo) -> Vec<Finding> {
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
-        if generated(&leaf) || !from.starts_with('.') {
+        if generated(&leaf) || matches!(routes.lead(file, from), Lead::Package(_)) {
             continue;
         }
-        let Some(contract) = from.rsplit('/').next().and_then(|last| {
-            last.strip_suffix("_pb")
-                .or_else(|| last.strip_suffix(".pb"))
-        }) else {
+        let Some(contract) = contract(from) else {
             continue;
         };
         let ending = format!("/{contract}.proto");

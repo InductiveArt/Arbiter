@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 use std::collections::HashMap;
-use std::collections::HashSet;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::language::pinned;
@@ -8,10 +7,11 @@ use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::packs::python::distributions::distribution_map;
 use crate::logic::packs::python::distributions::normalized;
+use crate::logic::packs::python::distributions::standard;
 use crate::logic::packs::python::distributions::Declared;
-use crate::logic::packs::python::distributions::STDLIB;
 use crate::logic::packs::python::language::generated;
 use crate::logic::packs::python::language::ADAPTER;
+use crate::logic::packs::python::modules::dotted;
 use crate::logic::packs::python::modules::module_file;
 use crate::logic::packs::python::reading::Reading;
 
@@ -24,25 +24,28 @@ pub fn instances(
     declared: &HashMap<usize, Declared>,
 ) -> Vec<Finding> {
     let provided = pinned(ADAPTER);
-    let stdlib: HashSet<&str> = STDLIB.lines().collect();
     let known = distribution_map();
     let mut named = BTreeSet::new();
     let mut findings = Vec::new();
     let spoken = readings
         .iter()
         .flat_map(|reading| {
-            reading
-                .imports
-                .iter()
-                .map(move |import| (&reading.file, &import.module, import.line))
+            reading.imports.iter().map(move |import| {
+                (
+                    &reading.file,
+                    &import.module,
+                    Some(&import.name),
+                    import.line,
+                )
+            })
         })
         .chain(readings.iter().flat_map(|reading| {
             reading
                 .plains
                 .iter()
-                .map(move |plain| (&reading.file, &plain.module, plain.line))
+                .map(move |plain| (&reading.file, &plain.module, None, plain.line))
         }));
-    for (file, module, line) in spoken {
+    for (file, module, symbol, line) in spoken {
         let unit = repo.unit_of(file);
         let home = repo.units[unit].path.clone();
         if is_test(&home) {
@@ -57,8 +60,18 @@ pub fn instances(
         if generated(&name) {
             continue;
         }
+        // A relative import names a place in its own package, never a distribution.
+        if module.starts_with('.') {
+            continue;
+        }
         let top = module.split('.').next().unwrap_or(module);
-        if stdlib.contains(top) || module_file(module, &repo.files).is_some() {
+        // A package without an init file is known by the modules taken from it.
+        let taken = symbol.map(|symbol| dotted(module, symbol));
+        let held = [Some(module), taken.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|path| module_file(path, &repo.files).is_some());
+        if standard(top) || held {
             continue;
         }
         let distribution = normalized(&known.get(top).cloned().unwrap_or_else(|| top.to_string()));

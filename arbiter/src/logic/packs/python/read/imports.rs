@@ -2,6 +2,8 @@ use tree_sitter::Tree;
 
 use crate::logic::core::trees;
 use crate::logic::packs::python::language::BAR;
+use crate::logic::packs::python::modules::dotted;
+use crate::logic::packs::python::reading::Binding;
 
 const USES: &str = include_str!("../../../../../packs/python/uses.scm");
 
@@ -16,6 +18,35 @@ pub fn imports(tree: &Tree, source: &str) -> Vec<(String, String, usize)> {
             let module = captures.iter().find(|capture| capture.name == "module")?;
             let name = captures.iter().find(|capture| capture.name == "name")?;
             Some((module.text.clone(), name.text.clone(), name.line))
+        })
+        .collect()
+}
+
+// Each name an import binds: an import statement binds the first segment of
+// its module, or an alias for the whole of it.
+pub fn bindings(tree: &Tree, source: &str) -> Vec<Binding> {
+    trees::matches(USES, tree, source)
+        .into_iter()
+        .filter_map(|captures| {
+            let text = |wanted: &str| {
+                let capture = captures.iter().find(|capture| capture.name == wanted)?;
+                Some(capture.text.clone())
+            };
+            let bound = text("bound");
+            if let Some(module) = text("plain") {
+                let first = module.split('.').next().unwrap_or(&module).to_string();
+                return Some(Binding {
+                    path: bound.as_ref().map_or(first.clone(), |_| module),
+                    name: bound.unwrap_or(first),
+                    whole: true,
+                });
+            }
+            let name = text("name")?;
+            Some(Binding {
+                path: dotted(&text("module")?, &name),
+                name: bound.unwrap_or(name),
+                whole: false,
+            })
         })
         .collect()
 }

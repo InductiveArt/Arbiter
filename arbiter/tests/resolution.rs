@@ -1,0 +1,612 @@
+use std::fs;
+use std::path::PathBuf;
+
+use arbiter::logic::core::graph::Graph;
+use arbiter::logic::laws;
+use arbiter::logic::packs::graphed;
+
+// A repository written for one test, gone when the test is.
+struct Written {
+    root: PathBuf,
+    found: Graph,
+}
+
+impl Written {
+    fn new(name: &str, files: &[(&str, &str)]) -> Written {
+        let root =
+            std::env::temp_dir().join(format!("arbiter-resolution-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for (file, content) in files {
+            let at = root.join(file);
+            fs::create_dir_all(at.parent().expect("a file sits in a folder")).expect("writable");
+            fs::write(at, content).expect("writable");
+        }
+        let found = graphed(&root.to_string_lossy()).expect("the folder exists");
+        Written { root, found }
+    }
+
+    // Every file reaching the definition of a name in a file, sorted.
+    fn users(&self, name: &str, file: &str) -> Vec<String> {
+        let def = self
+            .found
+            .defs
+            .iter()
+            .position(|def| def.name == name && def.file.to_string_lossy() == file)
+            .unwrap_or_else(|| panic!("{file} defines {name}"));
+        let mut users: Vec<String> = self
+            .found
+            .edges
+            .iter()
+            .filter(|edge| edge.def == def)
+            .map(|edge| edge.file.to_string_lossy().into_owned())
+            .collect();
+        users.sort();
+        users.dedup();
+        users
+    }
+
+    // What one rule says of the repository, each finding with its file.
+    fn told(&self, rule: &str) -> Vec<String> {
+        laws::findings(&self.found)
+            .iter()
+            .filter(|finding| finding.rule.as_deref() == Some(rule))
+            .map(|finding| format!("{} {}", finding.file.to_string_lossy(), finding.reason))
+            .collect()
+    }
+}
+
+impl Drop for Written {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+const CARGO: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+
+#[test]
+fn a_rust_use_tree_reaches_every_name_it_binds_however_deep() {
+    let written = Written::new(
+        "use-tree",
+        &[
+            ("app/Cargo.toml", CARGO),
+            (
+                "app/src/lib.rs",
+                "pub mod deps;\npub mod outer;\npub mod user;\n",
+            ),
+            (
+                "app/src/deps.rs",
+                "pub fn nested() {}\npub fn renamed() {}\npub fn whole() {}\npub fn starred() {}\npub fn untouched() {}\n",
+            ),
+            ("app/src/outer/mod.rs", "pub mod inner;\n"),
+            ("app/src/outer/inner.rs", "pub fn deepest() {}\npub fn aliased() {}\n"),
+            (
+                "app/src/user.rs",
+                "use crate::{\n    deps::{self, nested, renamed as other},\n    outer::{inner::{deepest}, inner as within},\n};\n\n\
+                 pub fn go() {\n    nested();\n    other();\n    deps::whole();\n    deepest();\n    within::aliased();\n}\n",
+            ),
+        ],
+    );
+    for (name, file) in [
+        ("nested", "app/src/deps.rs"),
+        ("renamed", "app/src/deps.rs"),
+        ("whole", "app/src/deps.rs"),
+        ("deepest", "app/src/outer/inner.rs"),
+        ("aliased", "app/src/outer/inner.rs"),
+    ] {
+        assert_eq!(written.users(name, file), ["app/src/user.rs"], "{name}");
+    }
+    assert!(written.users("untouched", "app/src/deps.rs").is_empty());
+}
+
+#[test]
+fn a_rust_name_passes_through_the_modules_that_forward_it() {
+    let written = Written::new(
+        "forwarded",
+        &[
+            ("app/Cargo.toml", CARGO),
+            ("app/src/lib.rs", "pub mod rules;\npub mod user;\n"),
+            (
+                "app/src/rules/mod.rs",
+                "pub(crate) use sorting::*;\npub(crate) use naming::named;\n\nmod naming;\nmod sorting;\n",
+            ),
+            (
+                "app/src/rules/sorting.rs",
+                "pub(crate) fn sorted() {}\npub(crate) fn untouched() {}\n",
+            ),
+            ("app/src/rules/naming.rs", "pub(crate) fn named() {}\n"),
+            (
+                "app/src/user.rs",
+                "use crate::rules;\n\npub fn go() {\n    rules::sorted();\n    rules::named();\n}\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        written.users("sorted", "app/src/rules/sorting.rs"),
+        ["app/src/user.rs"],
+        "a glob forwards each name of its module"
+    );
+    assert_eq!(
+        written.users("named", "app/src/rules/naming.rs"),
+        ["app/src/rules/mod.rs", "app/src/user.rs"],
+    );
+    assert!(written
+        .users("untouched", "app/src/rules/sorting.rs")
+        .is_empty());
+}
+
+#[test]
+fn a_rust_crate_is_rooted_where_its_manifest_says() {
+    let manifest = format!("{CARGO}\n[[bin]]\nname = \"app\"\npath = \"crates/core/main.rs\"\n");
+    let written = Written::new(
+        "target",
+        &[
+            ("Cargo.toml", &manifest),
+            (
+                "crates/core/main.rs",
+                "mod flags;\nmod messages;\n\nfn main() {\n    flags::parse::parsed();\n}\n",
+            ),
+            (
+                "crates/core/messages.rs",
+                "pub(crate) fn told() {}\npub(crate) fn untouched() {}\n",
+            ),
+            ("crates/core/flags/mod.rs", "pub(crate) mod parse;\n"),
+            (
+                "crates/core/flags/parse.rs",
+                "pub(crate) fn parsed() {\n    crate::messages::told();\n}\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        written.users("told", "crates/core/messages.rs"),
+        ["crates/core/flags/parse.rs"]
+    );
+    assert_eq!(
+        written.users("parsed", "crates/core/flags/parse.rs"),
+        ["crates/core/main.rs"]
+    );
+    assert!(written
+        .users("untouched", "crates/core/messages.rs")
+        .is_empty());
+}
+
+#[test]
+fn a_rust_crate_is_reached_by_the_name_its_unit_takes_it_under() {
+    let written = Written::new(
+        "members",
+        &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.dependencies]\nheld_shapes = { path = \"crates/shapes\", package = \"shapes\" }\n",
+            ),
+            (
+                "crates/shapes/Cargo.toml",
+                "[package]\nname = \"shapes\"\nversion = \"0.1.0\"\n",
+            ),
+            (
+                "crates/shapes/src/lib.rs",
+                "pub fn inherited() {}\npub fn through_facade() {}\npub fn untouched() {}\n",
+            ),
+            (
+                "crates/facade/Cargo.toml",
+                "[package]\nname = \"facade\"\nversion = \"0.1.0\"\n\n[dependencies]\nshapes = { path = \"../shapes\" }\n",
+            ),
+            ("crates/facade/src/lib.rs", "pub extern crate shapes as held;\n"),
+            (
+                "crates/app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nheld_shapes = { workspace = true }\nfacade = { path = \"../facade\" }\n",
+            ),
+            (
+                "crates/app/src/lib.rs",
+                "enum Kind {\n    One,\n}\n\nfn go() {\n    use Kind::*;\n    held_shapes::inherited();\n    facade::held::through_facade();\n}\n",
+            ),
+        ],
+    );
+    for name in ["inherited", "through_facade"] {
+        assert_eq!(
+            written.users(name, "crates/shapes/src/lib.rs"),
+            ["crates/app/src/lib.rs"],
+            "{name}"
+        );
+    }
+    assert!(written
+        .users("untouched", "crates/shapes/src/lib.rs")
+        .is_empty());
+    for rule in ["undeclared-dependency", "unused-dependency"] {
+        assert!(written.told(rule).is_empty(), "{:?}", written.told(rule));
+    }
+}
+
+#[test]
+fn a_rust_name_is_declared_by_its_library_s_name_its_target_s_table_or_its_file() {
+    let written = Written::new(
+        "declared",
+        &[
+            (
+                "shapes/Cargo.toml",
+                "[package]\nname = \"acme-shapes\"\nversion = \"0.1.0\"\n\n[lib]\nname = \"shapes\"\n",
+            ),
+            ("shapes/src/lib.rs", "pub fn round() {}\npub fn untouched() {}\n"),
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nacme-shapes = { path = \"../shapes\" }\n\n[target.'cfg(unix)'.dependencies]\nlibc = \"0.2\"\nunread = \"1\"\n",
+            ),
+            (
+                "app/src/lib.rs",
+                "use libc::getpid;\nuse shapes::round;\n\nmacro_rules! pair {\n    () => {};\n}\npub(crate) use pair;\n\nfn go() {\n    round();\n    getpid();\n}\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        written.users("round", "shapes/src/lib.rs"),
+        ["app/src/lib.rs"]
+    );
+    assert!(written.users("untouched", "shapes/src/lib.rs").is_empty());
+    assert!(
+        written.told("undeclared-dependency").is_empty(),
+        "{:?}",
+        written.told("undeclared-dependency")
+    );
+    assert_eq!(
+        written.told("unused-dependency"),
+        ["app/Cargo.toml unread is declared, and nothing in the unit reaches it"]
+    );
+}
+
+#[test]
+fn a_typescript_specifier_leads_where_the_compiler_s_paths_say() {
+    let written = Written::new(
+        "paths",
+        &[
+            (
+                "config/package.json",
+                "{ \"name\": \"@repo/config\", \"version\": \"0.0.0\" }",
+            ),
+            (
+                "config/next.json",
+                "{\n  // Comments and trailing commas are the format's own.\n  \"compilerOptions\": { \"paths\": { \"never/*\": [\"./*\"] }, },\n}",
+            ),
+            (
+                "web/package.json",
+                "{ \"name\": \"web\", \"imports\": { \"#parts/*\": \"./src/parts/*.ts\" } }",
+            ),
+            (
+                "web/tsconfig.base.json",
+                "{ \"compilerOptions\": { \"paths\": { \"@/*\": [\"./missing/*\", \"./src/*\"], \"@/special\": [\"./src/exact.ts\"] } } }",
+            ),
+            (
+                "web/tsconfig.json",
+                "{ \"extends\": [\"@repo/config/next.json\", \"./tsconfig.base\"], /* kept */ }",
+            ),
+            ("web/src/deps.ts", "export const aliased = 1;\nexport const forwarded = 1;\nexport const untouched = 1;\n"),
+            ("web/src/exact.ts", "export const exact = 1;\n"),
+            ("web/src/parts/chip.ts", "export const chip = 1;\n"),
+            ("web/src/barrel.ts", "export { forwarded } from \"@/deps\";\n"),
+            (
+                "web/src/user.ts",
+                "import { aliased } from \"@/deps\";\nimport { forwarded } from \"@/barrel\";\nimport { exact } from \"@/special\";\nimport { chip } from \"#parts/chip\";\nimport { ghost } from \"@/generated/later\";\n\nexport const all = [aliased, forwarded, exact, chip, ghost];\n",
+            ),
+        ],
+    );
+    for (name, file) in [
+        ("aliased", "web/src/deps.ts"),
+        ("forwarded", "web/src/deps.ts"),
+        ("exact", "web/src/exact.ts"),
+        ("chip", "web/src/parts/chip.ts"),
+    ] {
+        assert_eq!(written.users(name, file), ["web/src/user.ts"], "{name}");
+    }
+    assert!(written.users("untouched", "web/src/deps.ts").is_empty());
+    assert!(
+        written.told("undeclared-dependency").is_empty(),
+        "an alias names a place, never a package: {:?}",
+        written.told("undeclared-dependency")
+    );
+}
+
+#[test]
+fn a_typescript_specifier_naming_what_is_built_leads_to_its_source() {
+    let written = Written::new(
+        "built",
+        &[
+            (
+                "lib/package.json",
+                "{ \"name\": \"lib\", \"exports\": { \".\": { \"import\": \"./dist/index.js\" }, \"./src/db\": { \"import\": \"./dist/src/db.js\" } } }",
+            ),
+            ("lib/src/index.ts", "export { surfaced } from \"./deps.js\";\n"),
+            (
+                "lib/src/deps.ts",
+                "export const surfaced = 1;\nexport const beside = 1;\nexport const untouched = 1;\n",
+            ),
+            ("lib/src/db.ts", "export const stored = 1;\n"),
+            ("lib/src/view.tsx", "export const drawn = 1;\n"),
+            (
+                "lib/src/inside.ts",
+                "import { beside } from \"./deps.js\";\nimport { drawn } from \"./view.jsx\";\n\nconst both = [beside, drawn];\n",
+            ),
+            (
+                "web/package.json",
+                "{ \"name\": \"web\", \"dependencies\": { \"lib\": \"workspace:*\" } }",
+            ),
+            (
+                "web/src/user.ts",
+                "import { surfaced } from \"lib\";\nimport { stored } from \"lib/src/db\";\n\nconst both = [surfaced, stored];\n",
+            ),
+        ],
+    );
+    for (name, file, user) in [
+        ("surfaced", "lib/src/deps.ts", "web/src/user.ts"),
+        ("stored", "lib/src/db.ts", "web/src/user.ts"),
+        ("beside", "lib/src/deps.ts", "lib/src/inside.ts"),
+        ("drawn", "lib/src/view.tsx", "lib/src/inside.ts"),
+    ] {
+        assert_eq!(written.users(name, file), [user], "{name}");
+    }
+    assert!(written.users("untouched", "lib/src/deps.ts").is_empty());
+}
+
+#[test]
+fn a_default_import_reaches_the_name_its_module_exports_as_default() {
+    let written = Written::new(
+        "default",
+        &[
+            ("package.json", "{ \"name\": \"web\" }"),
+            (
+                "src/table.ts",
+                "export default function Table() {}\nexport function untouched() {}\n",
+            ),
+            ("src/unread.ts", "export default function Unread() {}\n"),
+            ("src/barrel.ts", "export { default } from \"./table\";\n"),
+            (
+                "src/user.ts",
+                "import Table from \"./table\";\n\nTable();\n",
+            ),
+            (
+                "src/through.ts",
+                "import { default as Held } from \"./barrel\";\n\nHeld();\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        written.users("Table", "src/table.ts"),
+        ["src/through.ts", "src/user.ts"]
+    );
+    assert!(written.users("untouched", "src/table.ts").is_empty());
+    assert!(written.users("Unread", "src/unread.ts").is_empty());
+}
+
+#[test]
+fn a_typescript_barrel_forwards_each_name_as_it_offers_it() {
+    let written = Written::new(
+        "barrel",
+        &[
+            ("package.json", "{ \"name\": \"web\" }"),
+            (
+                "src/icons.ts",
+                "export const File = 1;\nexport const Run = 1;\n",
+            ),
+            (
+                "src/deps.ts",
+                "export const plain = 1;\nexport const inner = 1;\nexport const starred = 1;\n",
+            ),
+            (
+                "src/table.ts",
+                "export default function Table() {}\nexport const beside = 1;\n",
+            ),
+            (
+                "src/barrel.ts",
+                "export * as Icons from \"./icons\";\nexport { plain, inner as outer } from \"./deps\";\nexport { default as Grid } from \"./table\";\n",
+            ),
+            ("src/far.ts", "export * from \"./barrel\";\n"),
+            (
+                "src/user.ts",
+                "import { Icons } from \"./far\";\nimport { outer } from \"./far\";\nimport { Grid } from \"./barrel\";\n\nconst all = [Icons.File, outer, Grid];\n",
+            ),
+        ],
+    );
+    for (name, file) in [
+        ("File", "src/icons.ts"),
+        ("Run", "src/icons.ts"),
+        ("inner", "src/deps.ts"),
+        ("Table", "src/table.ts"),
+    ] {
+        assert_eq!(written.users(name, file), ["src/user.ts"], "{name}");
+    }
+    for (name, file) in [
+        ("plain", "src/deps.ts"),
+        ("starred", "src/deps.ts"),
+        ("beside", "src/table.ts"),
+    ] {
+        assert!(written.users(name, file).is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn an_alias_crossing_into_another_unit_is_held_as_a_path_is() {
+    let written = Written::new(
+        "crossing",
+        &[
+            ("ui/package.json", "{ \"name\": \"ui\" }"),
+            ("ui/src/button.ts", "export const button = 1;\n"),
+            ("web/package.json", "{ \"name\": \"web\" }"),
+            (
+                "web/tsconfig.json",
+                "{ \"compilerOptions\": { \"paths\": { \"~ui/*\": [\"../ui/src/*\"] } } }",
+            ),
+            (
+                "web/src/user.ts",
+                "import { button } from \"~ui/button\";\n\nexport const used = button;\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        written.users("button", "ui/src/button.ts"),
+        ["web/src/user.ts"]
+    );
+    assert_eq!(
+        written.told("interior-import"),
+        ["web/src/user.ts reaches ui/src/button.ts inside ui; a unit is entered through the routes its manifest declares"]
+    );
+}
+
+const PYPROJECT: &str = "[project]\nname = \"demo\"\nversion = \"0\"\n";
+
+#[test]
+fn a_python_name_stands_for_what_its_import_bound() {
+    let written = Written::new(
+        "bound",
+        &[
+            ("pyproject.toml", PYPROJECT),
+            (
+                "src/demo/deps.py",
+                "def beside(): ...\ndef through_module(): ...\ndef renamed_module(): ...\ndef above(): ...\ndef dotted(): ...\ndef untouched(): ...\n",
+            ),
+            ("src/other/deps.py", "def beside(): ...\n"),
+            ("src/demo/a.py", "from .deps import beside\n\nbeside()\n"),
+            ("src/demo/b.py", "from demo import deps\n\ndeps.through_module()\n"),
+            ("src/demo/c.py", "from . import deps as held\n\nheld.renamed_module()\n"),
+            ("src/demo/sub/d.py", "from ..deps import above\n\nabove()\n"),
+            ("src/demo/e.py", "import demo.deps as held\n\nheld.dotted()\n"),
+        ],
+    );
+    for (name, user) in [
+        ("beside", "src/demo/a.py"),
+        ("through_module", "src/demo/b.py"),
+        ("renamed_module", "src/demo/c.py"),
+        ("above", "src/demo/sub/d.py"),
+        ("dotted", "src/demo/e.py"),
+    ] {
+        assert_eq!(written.users(name, "src/demo/deps.py"), [user], "{name}");
+    }
+    assert!(
+        written.users("beside", "src/other/deps.py").is_empty(),
+        "a relative import reaches its own package, never a lookalike"
+    );
+    assert!(written.users("untouched", "src/demo/deps.py").is_empty());
+    assert!(
+        written.told("undeclared-dependency").is_empty(),
+        "a relative import names no distribution: {:?}",
+        written.told("undeclared-dependency")
+    );
+}
+
+#[test]
+fn a_python_name_passes_through_a_package_and_a_generated_module() {
+    let written = Written::new(
+        "package",
+        &[
+            ("app/pyproject.toml", PYPROJECT),
+            (
+                "app/src/demo/inner/deps.py",
+                "def named(): ...\ndef starred(): ...\ndef untouched(): ...\n",
+            ),
+            (
+                "app/src/demo/inner/__init__.py",
+                "from .deps import named as offered\nfrom .deps import *\nfrom . import again\n",
+            ),
+            ("app/src/demo/inner/again.py", "from demo.inner import offered\n"),
+            ("app/src/demo/gen/invoice_pb2.py", ""),
+            (
+                "app/src/demo/user.py",
+                "from demo.gen import invoice_pb2\nfrom demo.inner import offered\nfrom demo import inner\n\noffered()\ninner.starred()\ninvoice_pb2.Invoice()\n",
+            ),
+            (
+                "proto/billing/invoice.proto",
+                "syntax = \"proto3\";\npackage billing;\nmessage Invoice { string id = 1; }\n",
+            ),
+        ],
+    );
+    let user = "app/src/demo/user.py".to_string();
+    for (name, file) in [
+        ("named", "app/src/demo/inner/deps.py"),
+        ("starred", "app/src/demo/inner/deps.py"),
+        ("Invoice", "proto/billing/invoice.proto"),
+    ] {
+        assert!(written.users(name, file).contains(&user), "{name}");
+    }
+    assert!(written
+        .users("untouched", "app/src/demo/inner/deps.py")
+        .is_empty());
+}
+
+#[test]
+fn a_standard_library_name_is_the_repository_s_only_from_a_folder_around_the_importer() {
+    let written = Written::new(
+        "standard",
+        &[
+            ("pyproject.toml", PYPROJECT),
+            ("resources/tomllib/__init__.py", "def loads(): ...\n"),
+            ("src/demo/__init__.py", ""),
+            ("src/demo/json.py", "def dumps(): ...\n"),
+            (
+                "src/demo/user.py",
+                "import json\nimport tomllib\n\ntomllib.loads()\njson.dumps()\n",
+            ),
+            ("test/helpers.py", "def held(): ...\n"),
+            (
+                "test/test_user.py",
+                "from test.helpers import held\n\nheld()\n",
+            ),
+        ],
+    );
+    assert!(written
+        .users("loads", "resources/tomllib/__init__.py")
+        .is_empty());
+    assert!(written.users("dumps", "src/demo/json.py").is_empty());
+    assert_eq!(
+        written.users("held", "test/helpers.py"),
+        ["test/test_user.py"]
+    );
+}
+
+#[test]
+fn a_relative_import_is_held_to_a_package_s_interior_as_any_other() {
+    let written = Written::new(
+        "interior",
+        &[
+            ("pyproject.toml", PYPROJECT),
+            ("src/demo/held/_inner.py", "def closed(): ...\n"),
+            (
+                "src/demo/held/beside.py",
+                "from ._inner import closed\n\nclosed()\n",
+            ),
+            (
+                "src/demo/user.py",
+                "from .held._inner import closed\n\nclosed()\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        written.told("private-import"),
+        ["src/demo/user.py imports src.demo.held._inner, the interior of src.demo.held; a module named with _ is entered from inside its package"]
+    );
+}
+
+#[test]
+fn a_python_function_handed_to_an_object_by_its_decorator_is_used() {
+    let written = Written::new(
+        "handed",
+        &[
+            ("pyproject.toml", PYPROJECT),
+            (
+                "src/demo/app.py",
+                "import functools\nimport functools as tools\n\nfrom web import Router\nfrom web import shared\n\nrouter = Router()\n\n\n\
+                 @router.get(\"/\")\ndef routed(): ...\n\n\n\
+                 @shared.task\nasync def scheduled(): ...\n\n\n\
+                 @router.model\nclass Registered: ...\n\n\n\
+                 @functools.cache\ndef cached(): ...\n\n\n\
+                 @tools.lru_cache(maxsize=1)\ndef sized(): ...\n\n\n\
+                 def plain(): ...\n",
+            ),
+        ],
+    );
+    let dead = written.told("dead-symbol");
+    assert_eq!(
+        dead,
+        [
+            "src/demo/app.py cached has no user anywhere",
+            "src/demo/app.py sized has no user anywhere",
+            "src/demo/app.py plain has no user anywhere",
+        ],
+        "an object's method keeps what it is handed; a module's function only wraps it"
+    );
+}

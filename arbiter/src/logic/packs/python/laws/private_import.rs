@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::repository::Repo;
+use crate::logic::packs::python::modules::beside;
+use crate::logic::packs::python::modules::dotted;
 use crate::logic::packs::python::modules::module_file;
 use crate::logic::packs::python::reading::Reading;
 
@@ -17,15 +19,19 @@ pub fn instances(readings: &[Reading], repo: &Repo) -> Vec<Finding> {
         let imported = reading
             .imports
             .iter()
-            .map(|import| (format!("{}.{}", import.module, import.name), import.line))
+            .map(|import| (dotted(&import.module, &import.name), import.line))
             .chain(
                 reading
                     .plains
                     .iter()
                     .map(|plain| (plain.module.clone(), plain.line)),
             );
-        for (dotted, line) in imported {
-            let Some((module, package)) = closed(&dotted, &reading.file, repo) else {
+        for (path, line) in imported {
+            let path = match beside(&path, &reading.file) {
+                Some(place) => from_top(&place),
+                None => path,
+            };
+            let Some((module, package)) = closed(&path, &reading.file, repo) else {
                 continue;
             };
             if seen.insert((module.clone(), line)) {
@@ -43,15 +49,18 @@ pub fn instances(readings: &[Reading], repo: &Repo) -> Vec<Finding> {
     findings
 }
 
+// A place in the repository as the dotted path from its top.
+fn from_top(place: &Path) -> String {
+    let segments: Vec<&str> = place.iter().filter_map(|part| part.to_str()).collect();
+    segments.join(".")
+}
+
 // The private module a dotted path passes through, with its package, when
 // the importing file sits outside that package. A path that names no file
 // of this repository - a third party's, or a symbol past its module - is
 // read up to the longest module it does name.
-fn closed(dotted: &str, importer: &Path, repo: &Repo) -> Option<(String, String)> {
-    if dotted.starts_with('.') {
-        return None;
-    }
-    let segments: Vec<&str> = dotted.split('.').collect();
+fn closed(path: &str, importer: &Path, repo: &Repo) -> Option<(String, String)> {
+    let segments: Vec<&str> = path.split('.').collect();
     let (count, file) = (1..=segments.len()).rev().find_map(|count| {
         module_file(&segments[..count].join("."), &repo.files).map(|file| (count, file))
     })?;

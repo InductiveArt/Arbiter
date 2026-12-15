@@ -25,16 +25,16 @@ pub fn instances(
         if is_test(&home) {
             continue;
         }
-        // A module the file declares, or a name it imports, is no crate.
+        // A name the file declares, or one it imports, is no crate.
         let local: HashSet<&str> = reading
-            .modules
+            .openings
             .iter()
             .map(String::as_str)
             .chain(
                 reading
                     .imports
                     .iter()
-                    .filter(|import| binds(&import.name, &import.from))
+                    .filter(|import| binds(import))
                     .map(|import| import.name.as_str()),
             )
             .collect();
@@ -53,7 +53,8 @@ pub fn instances(
             let dashed = first.replace('_', "-");
             // A crate's own name is reached from its binaries as the library half.
             if declared.get(&unit).is_some_and(|crates| {
-                crates.names.contains(&dashed) || crates.own.as_deref() == Some(dashed.as_str())
+                crates.taken.contains_key(&dashed)
+                    || crates.crate_name.as_deref() == Some(dashed.as_str())
             }) {
                 continue;
             }
