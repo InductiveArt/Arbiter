@@ -10,6 +10,7 @@ use crate::logic::packs::typescript::paths::contract;
 use crate::logic::packs::typescript::reading::Forward;
 use crate::logic::packs::typescript::reading::Reading;
 use crate::logic::packs::typescript::routes::manifest_routes;
+use crate::logic::packs::typescript::routes::Routes;
 
 // Each import read to the definitions it reaches: where its specifier leads,
 // passing through every barrel; a generated module answers for the contract
@@ -22,30 +23,12 @@ pub fn edges(
     repo: &Repo,
 ) -> Vec<Edge> {
     let routes = manifest_routes(root, repo);
-    // Each name a barrel forwards, with the file it takes it from.
-    let mut barrels: HashMap<&Path, Vec<(&Forward, PathBuf)>> = HashMap::new();
-    for reading in readings {
-        for forward in &reading.forwards {
-            if let Some(target) = routes.lead(&reading.file, &forward.from).file() {
-                let barrel = barrels.entry(reading.file.as_path()).or_default();
-                barrel.push((forward, target));
-            }
-        }
-    }
-    let mut offered: HashMap<&Path, Vec<usize>> = HashMap::new();
+    let mut offered: HashMap<&Path, Vec<(&str, usize)>> = HashMap::new();
     for (index, def) in defs.iter().enumerate().filter(|(_, def)| def.pack == mine) {
-        offered.entry(&def.file).or_default().push(index);
+        let names = offered.entry(&def.file).or_default();
+        names.push((def.name.as_str(), index));
     }
-    let defaults: HashMap<&Path, &str> = readings
-        .iter()
-        .filter_map(|reading| Some((reading.file.as_path(), reading.default.as_deref()?)))
-        .collect();
-    let modules = Modules {
-        defs,
-        offered,
-        defaults,
-        barrels,
-    };
+    let modules = Modules::of(readings, &routes, offered);
     let mut edges = Vec::new();
     for (file, from, name, line) in readings.iter().flat_map(|reading| {
         reading
@@ -72,18 +55,46 @@ pub fn edges(
     edges
 }
 
-// What every module of the repository offers, by its file.
-struct Modules<'graph> {
-    defs: &'graph [Def],
-    offered: HashMap<&'graph Path, Vec<usize>>,
+// What every module of the repository offers, by its file. A definition is
+// a place in a list its asker keeps: the graph's for an edge, a law's own
+// for what only that law reads.
+pub struct Modules<'graph> {
+    // Each definition a file holds, by its name.
+    offered: HashMap<&'graph Path, Vec<(&'graph str, usize)>>,
     defaults: HashMap<&'graph Path, &'graph str>,
+    // Each name a barrel forwards, with the file it takes it from.
     barrels: HashMap<&'graph Path, Vec<(&'graph Forward, PathBuf)>>,
 }
 
-impl Modules<'_> {
+impl<'graph> Modules<'graph> {
+    pub fn of(
+        readings: &'graph [Reading],
+        routes: &Routes,
+        offered: HashMap<&'graph Path, Vec<(&'graph str, usize)>>,
+    ) -> Modules<'graph> {
+        let mut barrels: HashMap<&Path, Vec<(&Forward, PathBuf)>> = HashMap::new();
+        for reading in readings {
+            for forward in &reading.forwards {
+                if let Some(target) = routes.lead(&reading.file, &forward.from).file() {
+                    let barrel = barrels.entry(reading.file.as_path()).or_default();
+                    barrel.push((forward, target));
+                }
+            }
+        }
+        let defaults = readings
+            .iter()
+            .filter_map(|reading| Some((reading.file.as_path(), reading.default.as_deref()?)))
+            .collect();
+        Modules {
+            offered,
+            defaults,
+            barrels,
+        }
+    }
+
     // The definitions a name reaches from an entry, passing through every
     // barrel under the name each takes it by.
-    fn definitions(&self, entry: PathBuf, name: &str) -> Vec<usize> {
+    pub fn definitions(&self, entry: PathBuf, name: &str) -> Vec<usize> {
         let mut queue = vec![(entry, name.to_string())];
         let mut seen = HashSet::new();
         let mut found = Vec::new();
@@ -96,9 +107,13 @@ impl Modules<'_> {
                 name => Some(name),
             };
             let offered = self.offered.get(file.as_path()).into_iter().flatten();
-            found.extend(offered.copied().filter(|index| {
-                wanted.is_some_and(|wanted| wanted == "*" || self.defs[*index].name == wanted)
-            }));
+            found.extend(
+                offered
+                    .filter(|(name, _)| {
+                        wanted.is_some_and(|wanted| wanted == "*" || *name == wanted)
+                    })
+                    .map(|(_, place)| *place),
+            );
             for (forward, target) in self.barrels.get(file.as_path()).into_iter().flatten() {
                 if let Some(taken) = taken(forward, &name) {
                     queue.push((target.clone(), taken.to_string()));

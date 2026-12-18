@@ -63,7 +63,7 @@ pub fn instances(readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding>
     findings.extend(unused_dependency::instances(
         readings, root, repo, &declared,
     ));
-    findings.extend(undeclared_protocol::instances(readings, repo));
+    findings.extend(undeclared_protocol::instances(readings, repo, &routes));
     findings.extend(entry::instances(&judged, repo, &routes, &defined));
     findings
 }

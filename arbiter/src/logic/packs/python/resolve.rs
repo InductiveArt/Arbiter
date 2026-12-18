@@ -17,7 +17,21 @@ use crate::logic::packs::python::reading::Reading;
 // takes, then each one a dotted chain reaches through the module its first
 // name stands for.
 pub fn edges(readings: &[Reading], mine: usize, defs: &[Def], repo: &Repo) -> Vec<Edge> {
-    let modules = Modules::of(readings, mine, defs);
+    let mut defined: HashMap<(&Path, &str), Vec<usize>> = HashMap::new();
+    let mut contracted: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
+    for (index, def) in defs.iter().enumerate() {
+        let stem = def.file.file_stem().and_then(OsStr::to_str);
+        if def.pack == mine {
+            let key = (def.file.as_path(), def.name.as_str());
+            defined.entry(key).or_default().push(index);
+        } else if let (Some(stem), Some("proto")) =
+            (stem, def.file.extension().and_then(OsStr::to_str))
+        {
+            let key = (stem, def.name.as_str());
+            contracted.entry(key).or_default().push(index);
+        }
+    }
+    let modules = Modules::of(readings, defined, contracted);
     let mut edges = Vec::new();
     for reading in readings {
         let mut reached = |found: Vec<usize>, line: usize| {
@@ -61,24 +75,31 @@ pub fn edges(readings: &[Reading], mine: usize, defs: &[Def], repo: &Repo) -> Ve
     edges
 }
 
-// What every module of the repository offers by name.
-struct Modules<'graph> {
+// What every module of the repository offers by name. A definition is a
+// place in a list its asker keeps: the graph's for an edge, a law's own for
+// what only that law reads.
+pub struct Modules<'graph> {
     // Each file's reading, by the last segment of the module it is.
     readings: HashMap<&'graph str, Vec<&'graph Reading>>,
     // Each folder an init file makes a package of.
     packages: HashSet<&'graph Path>,
+    // Each definition, by its file and its name.
     defined: HashMap<(&'graph Path, &'graph str), Vec<usize>>,
-    // Each definition of a contract, by its name and its file's.
+    // Each definition of a contract, by its file's name and its own.
     contracted: HashMap<(&'graph str, &'graph str), Vec<usize>>,
 }
 
 impl<'graph> Modules<'graph> {
-    fn of(readings: &'graph [Reading], mine: usize, defs: &'graph [Def]) -> Modules<'graph> {
+    pub fn of(
+        readings: &'graph [Reading],
+        defined: HashMap<(&'graph Path, &'graph str), Vec<usize>>,
+        contracted: HashMap<(&'graph str, &'graph str), Vec<usize>>,
+    ) -> Modules<'graph> {
         let mut modules = Modules {
             readings: HashMap::new(),
             packages: HashSet::new(),
-            defined: HashMap::new(),
-            contracted: HashMap::new(),
+            defined,
+            contracted,
         };
         for reading in readings {
             if let Some(last) = last_segment(&reading.file) {
@@ -88,25 +109,13 @@ impl<'graph> Modules<'graph> {
                 modules.packages.extend(reading.file.parent());
             }
         }
-        for (index, def) in defs.iter().enumerate() {
-            let stem = def.file.file_stem().and_then(OsStr::to_str);
-            if def.pack == mine {
-                let key = (def.file.as_path(), def.name.as_str());
-                modules.defined.entry(key).or_default().push(index);
-            } else if let (Some(stem), Some("proto")) =
-                (stem, def.file.extension().and_then(OsStr::to_str))
-            {
-                let key = (stem, def.name.as_str());
-                modules.contracted.entry(key).or_default().push(index);
-            }
-        }
         modules
     }
 
     // The definitions a name reaches in a module as a file names it: the
     // module's own, or those of the modules it takes the name from. Each file
     // is asked for a name once, since modules may take names from each other.
-    fn definitions(
+    pub fn definitions(
         &self,
         reading: &Reading,
         module: &str,

@@ -638,6 +638,109 @@ fn a_class_standing_where_an_interface_is_asked_names_it() {
     let _ = fs::remove_dir_all(&root);
 }
 
+// Each class the pack of a language finds standing unnamed where a protocol
+// is asked, by its file and the reason given.
+fn unnamed_doors(root: &std::path::Path, label: &str) -> Vec<(String, String)> {
+    let graph = graphed(&root.to_string_lossy()).expect("the folder exists");
+    graph
+        .packs
+        .iter()
+        .find(|pack| pack.language().label() == label)
+        .expect("the pack exists")
+        .integrity(&graph.root, &graph.repo)
+        .iter()
+        .filter(|finding| finding.rule.as_deref() == Some("undeclared-protocol"))
+        .map(|finding| {
+            (
+                finding.file.to_string_lossy().to_string(),
+                finding.reason.clone(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_python_call_is_held_to_the_function_it_reaches() {
+    let root = std::env::temp_dir().join(format!("arbiter-doors-reach-py-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    for (file, text) in [
+        ("kit/pyproject.toml", "[project]\nname = \"kit\"\nversion = \"0\"\n"),
+        ("kit/src/kit/__init__.py", "from kit.doors import opened\n"),
+        (
+            "kit/src/kit/doors.py",
+            "from typing import Protocol\n\n\nclass Keeper(Protocol):\n    def keep(self, item: str) -> str: ...\n\n\nclass Crate(Keeper):\n    def keep(self, item: str) -> str:\n        return item\n\n\ndef opened(keeper: Keeper) -> str:\n    return keeper.keep(\"x\")\n",
+        ),
+        ("desk/pyproject.toml", "[project]\nname = \"desk\"\nversion = \"0\"\n"),
+        ("desk/src/desk/__init__.py", ""),
+        (
+            "desk/src/desk/app.py",
+            "class Ledger:\n    def keep(self, item: str) -> str:\n        return item\n\n\ndef opened(ledger: Ledger) -> str:\n    return ledger.keep(\"x\")\n\n\nprint(opened(Ledger()))\n",
+        ),
+        (
+            "desk/src/desk/lent.py",
+            "from kit import opened\n\n\nclass Crate:\n    def keep(self, item: str) -> str:\n        return item\n\n\nprint(opened(Crate()))\n",
+        ),
+    ] {
+        let path = root.join(file);
+        fs::create_dir_all(path.parent().expect("the file sits in a folder"))
+            .expect("the folder is writable");
+        fs::write(path, text).expect("the folder is writable");
+    }
+
+    // The desk's own opened asks for no protocol, and its Crate is not the
+    // kit's: one name in two files is two things.
+    assert_eq!(
+        unnamed_doors(&root, "python"),
+        [(
+            "desk/src/desk/lent.py".to_string(),
+            "Crate stands where Keeper is asked and names no such base; \
+             a protocol satisfied by shape is still named"
+                .to_string()
+        )]
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_typescript_call_is_held_to_the_function_it_reaches() {
+    let root = std::env::temp_dir().join(format!("arbiter-doors-reach-ts-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    for (file, text) in [
+        ("package.json", "{\n  \"name\": \"demo\",\n  \"version\": \"0.0.0\"\n}\n"),
+        (
+            "src/doors.ts",
+            "export interface Keeper {\n  keep(item: string): string;\n}\n\nexport class Crate implements Keeper {\n  keep(item: string): string {\n    return item;\n  }\n}\n\nexport function opened(keeper: Keeper): string {\n  return keeper.keep(\"x\");\n}\n",
+        ),
+        ("src/shelf.ts", "export { opened } from \"./doors\";\n"),
+        (
+            "src/app.ts",
+            "class Ledger {\n  keep(item: string): string {\n    return item;\n  }\n}\n\nfunction opened(ledger: Ledger): string {\n  return ledger.keep(\"x\");\n}\n\nopened(new Ledger());\n",
+        ),
+        (
+            "src/lent.ts",
+            "import { opened } from \"./shelf\";\n\nclass Crate {\n  keep(item: string): string {\n    return item;\n  }\n}\n\nopened(new Crate());\n",
+        ),
+    ] {
+        let path = root.join(file);
+        fs::create_dir_all(path.parent().expect("the file sits in a folder"))
+            .expect("the folder is writable");
+        fs::write(path, text).expect("the folder is writable");
+    }
+
+    assert_eq!(
+        unnamed_doors(&root, "typescript"),
+        [(
+            "src/lent.ts".to_string(),
+            "Crate stands where Keeper is asked and names no such base; \
+             a protocol satisfied by shape is still named"
+                .to_string()
+        )]
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[test]
 fn a_broken_unit_declaration_is_named_never_read_as_virgin() {
     let root = std::env::temp_dir().join(format!("arbiter-units-record-{}", std::process::id()));
