@@ -1,12 +1,18 @@
-# What a library reads by its own rule, where no pack knows the library or the
+# What a library uses by its own rule, where no pack knows the library or the
 # repository configured the place. Each entry sits under its language and the
 # library's name: the packages whose declaration brings the library into a
-# unit, and the files it then reads, from the unit's folder. Those files are
-# roots: the library calls what they offer, so nothing there is a dead symbol.
-# In a pattern ** is any run of folders, * any run of characters in one name,
-# and {a,b} either. Each entry is counted in the ledger like any suppression,
-# and one that roots no file is stale.
+# unit, then what it uses there. The files it reads, from the unit's folder,
+# are roots: the library calls what they offer, so nothing there is a dead
+# symbol. In a pattern ** is any run of folders, * any run of characters in
+# one name, and {a,b} either. The marks it takes a definition by are each a
+# decorator or an attribute as written, its arguments left out. Each entry is
+# counted in the ledger like any suppression, and one that reaches nothing is
+# stale.
 #
 # [python.alembic]
 # declared = ["alembic"]
 # files = ["db/migrations/*.py"]
+#
+# [rust.tauri]
+# declared = ["tauri"]
+# marks = ["tauri::command"]
