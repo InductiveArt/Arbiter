@@ -34,7 +34,7 @@ fn read_dials(
     found: &FoundUnits,
     environments: &Environments,
 ) -> Result<Dials, TaskFailure> {
-    let languages = crate::logic::packs::all();
+    let languages = crate::logic::packs::languages();
     let mut dials = Dials {
         findings: Vec::new(),
         notes: Vec::new(),

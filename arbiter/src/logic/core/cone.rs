@@ -97,6 +97,7 @@ mod tests {
     use crate::domain::file::File;
     use crate::domain::unit::Unit;
     use crate::logic::core::definition::Def;
+    use crate::logic::core::definition::Definition;
     use crate::logic::core::edge::Edge;
     use crate::logic::core::repository::Repo;
 
@@ -133,15 +134,12 @@ mod tests {
     }
 
     fn def(unit: usize) -> Def {
-        Def {
-            name: "x".to_string(),
-            file: PathBuf::new(),
-            line: 1,
+        Def::placed(
+            Definition::read("x".to_string(), 1, &[]),
+            PathBuf::new(),
             unit,
-            pack: 0,
-            self_used: false,
-            marks: Vec::new(),
-        }
+            0,
+        )
     }
 
     fn edge(def: usize, unit: usize) -> Edge {

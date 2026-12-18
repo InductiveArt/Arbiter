@@ -117,14 +117,16 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     let mut carried = marks(&tree, source);
     let offered = definitions(&tree, source)
         .into_iter()
-        .map(|(name, line)| Definition {
-            marks: carried.remove(&(name.clone(), line)).unwrap_or_default(),
-            self_used: handed.contains(&(name.clone(), line))
-                || mentions
-                    .iter()
-                    .any(|(mentioned, at)| *mentioned == name && *at != line),
-            name,
-            line,
+        .map(|(name, line)| {
+            let place = (name, line);
+            let marks = carried.remove(&place).unwrap_or_default();
+            let handed = handed.contains(&place);
+            let read = Definition::read(place.0, line, &mentions);
+            Definition {
+                self_used: read.self_used || handed,
+                marks,
+                ..read
+            }
         })
         .collect();
     Some((reading, offered))

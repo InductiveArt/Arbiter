@@ -9,18 +9,18 @@ use std::process::Command;
 // provides is unpacked into its home now, once, so no run waits on it. A gap
 // is a broken machine, so the caller stops before running anything.
 pub fn preflight(root: &Path) -> Vec<String> {
-    let packs = crate::logic::packs::all();
+    let languages = crate::logic::packs::languages();
     // A folder that cannot be read leaves no gap to name: the run says why.
     let Ok(repo) = root
         .canonicalize()
         .map_err(|error| error.to_string())
-        .and_then(|root| crate::logic::core::units::scan(&root, &packs))
+        .and_then(|root| crate::logic::core::units::scan(&root, &languages))
     else {
         return Vec::new();
     };
     let mut needed: std::collections::BTreeMap<&str, Vec<&str>> = Default::default();
-    for pack in &packs {
-        let Some(manifest) = pack.manifest() else {
+    for language in &languages {
+        let Some(manifest) = language.manifest() else {
             continue;
         };
         // A manifest on a test path is a fixture's: its language demands nothing.
@@ -35,8 +35,8 @@ pub fn preflight(root: &Path) -> Vec<String> {
         if !present {
             continue;
         }
-        for binary in pack.axioms() {
-            needed.entry(binary).or_default().push(pack.label());
+        for binary in language.axioms() {
+            needed.entry(binary).or_default().push(language.label());
         }
     }
     let home = home();

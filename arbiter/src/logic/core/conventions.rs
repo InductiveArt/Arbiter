@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 
-use crate::logic::core::pack::Pack;
+use crate::logic::core::language::Language;
 use crate::logic::core::repository::Repo;
 
 pub const RECORD: &str = ".arbiter/conventions.toml";
@@ -112,23 +112,25 @@ pub struct Held {
 
 // Every convention at work, the ones each pack ships and the ones the
 // repository records alike. A record that does not parse holds nothing.
-pub fn held(packs: &[Box<dyn Pack>], root: &Path, repo: &Repo) -> Vec<Held> {
+pub fn held(languages: &[&dyn Language], root: &Path, repo: &Repo) -> Vec<Held> {
     let mut known: Vec<(usize, Convention)> = Vec::new();
-    for (index, pack) in packs.iter().enumerate() {
+    for (index, language) in languages.iter().enumerate() {
         let shipped: Libraries =
-            toml::from_str(pack.conventions()).expect("a pack's conventions parse");
+            toml::from_str(language.conventions()).expect("a pack's conventions parse");
         known.extend(shipped.into_values().map(|convention| (index, convention)));
     }
     for stated in recorded(root).unwrap_or_default() {
-        if let Some(index) = packs
+        if let Some(index) = languages
             .iter()
-            .position(|pack| pack.label() == stated.language)
+            .position(|language| language.label() == stated.language)
         {
             known.push((index, stated.convention));
         }
     }
-    let declared: Vec<HashMap<usize, HashSet<String>>> =
-        packs.iter().map(|pack| pack.declared(root, repo)).collect();
+    let declared: Vec<HashMap<usize, HashSet<String>>> = languages
+        .iter()
+        .map(|language| language.declared(root, repo))
+        .collect();
     known
         .into_iter()
         .map(|(pack, convention)| Held {

@@ -6,7 +6,6 @@ use crate::domain::finding::Finding;
 use crate::logic::core::language::pinned;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
-use crate::logic::packs::typescript::language::unjudged;
 use crate::logic::packs::typescript::language::ADAPTER;
 use crate::logic::packs::typescript::packages::developmental;
 use crate::logic::packs::typescript::packages::packaged;
@@ -21,7 +20,7 @@ const BUILTINS: &str = include_str!("../../../../../packs/typescript/builtins.tx
 // per unit at the first file importing it: shipped code leans on the shipped
 // tables alone, development code on devDependencies too.
 pub fn instances(
-    readings: &[Reading],
+    readings: &[&Reading],
     repo: &Repo,
     routes: &Routes,
     declared: &HashMap<usize, Declared>,
@@ -39,14 +38,6 @@ pub fn instances(
         let unit = repo.unit_of(file);
         let home = repo.units[unit].path.clone();
         if is_test(&home) {
-            continue;
-        }
-        // Generated code and scripts are scanned and hold no finding: their imports only reach.
-        let leaf = file
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_default();
-        if unjudged(&leaf) {
             continue;
         }
         if from.starts_with("node:") || matches!(routes.lead(file, from), Lead::Place(_)) {

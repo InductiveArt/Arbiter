@@ -32,7 +32,11 @@ fn find_law_instances(
         .map_err(TaskFailure::from)?;
     let findings = match laws::all().iter().find(|core| core.name == law.name) {
         Some(core) => (core.run)(&graph),
-        None => match graph.packs.iter().find(|pack| pack.label() == law.name) {
+        None => match graph
+            .packs
+            .iter()
+            .find(|pack| pack.language().label() == law.name)
+        {
             Some(language) => language.integrity(&graph.root, &graph.repo),
             None => return Err(TaskFailure::from(format!("no law is named {}", law.name))),
         },

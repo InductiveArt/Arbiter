@@ -1,8 +1,8 @@
 use std::process::ExitCode;
 
 use crate::domain::ecosystem::Ecosystem;
-use crate::logic::core::pack::Pack;
-use crate::logic::packs::all;
+use crate::logic::core::language::Language;
+use crate::logic::packs::languages;
 use crate::tasks::load_ecosystems::load_ecosystems;
 
 const HEADS: [&str; 7] = [
@@ -18,7 +18,7 @@ const HEADS: [&str; 7] = [
 pub fn run() -> ExitCode {
     match load_ecosystems() {
         Ok(ecosystems) => {
-            print!("{}", shown(&all(), &ecosystems));
+            print!("{}", shown(&languages(), &ecosystems));
             ExitCode::SUCCESS
         }
         Err(failure) => {
@@ -32,12 +32,12 @@ pub fn run() -> ExitCode {
 // marking a unit and when that file only lists members; its pack gives the
 // checks holding a unit in the order run, the executables those stand on,
 // the lockfiles read and the folders never read.
-pub fn shown(packs: &[Box<dyn Pack>], ecosystems: &[Ecosystem]) -> String {
+pub fn shown(languages: &[&dyn Language], ecosystems: &[Ecosystem]) -> String {
     let mut rows = vec![HEADS.map(str::to_string)];
-    for pack in packs {
+    for language in languages {
         let ecosystem = ecosystems
             .iter()
-            .find(|ecosystem| ecosystem.name == pack.label());
+            .find(|ecosystem| ecosystem.name == language.label());
         let held: Vec<&str> = ecosystem.map_or_else(Vec::new, |ecosystem| {
             ecosystem
                 .tools
@@ -46,15 +46,15 @@ pub fn shown(packs: &[Box<dyn Pack>], ecosystems: &[Ecosystem]) -> String {
                 .collect()
         });
         rows.push([
-            pack.label().to_string(),
+            language.label().to_string(),
             ecosystem
                 .map_or("none", |ecosystem| ecosystem.marker.as_str())
                 .to_string(),
             ruled(ecosystem),
             joined(&held),
-            joined(pack.axioms()),
-            joined(pack.lockfiles()),
-            joined(pack.outputs()),
+            joined(language.axioms()),
+            joined(language.lockfiles()),
+            joined(language.outputs()),
         ]);
     }
     let widths: [usize; 7] =

@@ -13,6 +13,7 @@ use crate::logic::core::cone::cones;
 use crate::logic::core::drift::UnitDrift;
 use crate::logic::core::graph::graph;
 use crate::logic::core::graph::Graph;
+use crate::logic::core::language::Language;
 use crate::logic::core::pack::Pack;
 use crate::logic::core::pack::Packed;
 use crate::logic::core::repository::is_test;
@@ -29,30 +30,37 @@ pub fn graphed(asked: &str) -> Option<Graph> {
     graph(asked, all()).ok()
 }
 
-// Every language arbiter reads.
+// A pack of every language arbiter reads, each with nothing read yet.
 pub fn all() -> Vec<Box<dyn Pack>> {
     vec![
-        Box::new(Packed::new(Cpp)),
-        Box::new(Packed::new(Infra)),
-        Box::new(Packed::new(Proto)),
-        Box::new(Packed::new(Python)),
-        Box::new(Packed::new(Rust)),
-        Box::new(Packed::new(TypeScript)),
+        Box::new(Packed::new(&Cpp)),
+        Box::new(Packed::new(&Infra)),
+        Box::new(Packed::new(&Proto)),
+        Box::new(Packed::new(&Python)),
+        Box::new(Packed::new(&Rust)),
+        Box::new(Packed::new(&TypeScript)),
     ]
+}
+
+// Every language arbiter reads, each at its pack's place.
+pub fn languages() -> Vec<&'static dyn Language> {
+    crate::logic::core::pack::languages(&all())
 }
 
 // Every folder name a language keeps its build output under, which no
 // listing reads.
 pub fn outputs() -> Vec<&'static str> {
-    all()
+    languages()
         .iter()
         .flat_map(|language| language.outputs().iter().copied())
         .collect()
 }
 
 // The language going by the name, when arbiter reads one.
-pub fn language(name: &str) -> Option<Box<dyn Pack>> {
-    all().into_iter().find(|pack| pack.label() == name)
+pub fn language(name: &str) -> Option<&'static dyn Language> {
+    languages()
+        .into_iter()
+        .find(|language| language.label() == name)
 }
 
 // Every language's drift checks in every unit, unit by unit as the units
@@ -62,7 +70,7 @@ pub fn language(name: &str) -> Option<Box<dyn Pack>> {
 // fixing run knows before it repairs anything. Each note tells a check a
 // language cannot plan yet.
 pub fn drift_checks(root: &Path, units: &[Unit], notes: &mut Vec<String>) -> Vec<UnitDrift> {
-    let languages = all();
+    let languages = languages();
     let found_units = FoundUnits {
         units: units.to_vec(),
         foreign: Vec::new(),
@@ -89,7 +97,7 @@ pub fn drift_checks(root: &Path, units: &[Unit], notes: &mut Vec<String>) -> Vec
 
 #[cfg(test)]
 mod tests {
-    use super::all;
+    use super::languages;
     use crate::logic::core::ecosystems::ecosystems;
     use crate::logic::core::rule::PER_LANGUAGE;
     use crate::logic::core::toolchains::provider;
@@ -99,7 +107,7 @@ mod tests {
     // answers for every program a run may start.
     #[test]
     fn every_program_a_record_starts_is_provided_or_named_as_an_axiom() {
-        let languages = all();
+        let languages = languages();
         let records = ecosystems(&languages).expect("the records read");
         for language in &languages {
             let Some(record) = records
@@ -145,7 +153,7 @@ mod tests {
 
     #[test]
     fn every_language_marks_its_units_with_the_manifest_its_record_names() {
-        let languages = all();
+        let languages = languages();
         let records = ecosystems(&languages).expect("the records read");
         for language in &languages {
             let record = records
@@ -162,12 +170,12 @@ mod tests {
 
     #[test]
     fn every_pack_states_its_stance_on_every_rule_a_pack_answers() {
-        for pack in all() {
+        for language in languages() {
             for rule in PER_LANGUAGE {
                 assert!(
-                    pack.stances().of(rule.name).is_some(),
+                    language.stances().of(rule.name).is_some(),
                     "{} gives no stance on {}",
-                    pack.label(),
+                    language.label(),
                     rule.name
                 );
             }

@@ -40,12 +40,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     }
     let offered = definitions(&tree, source)
         .into_iter()
-        .map(|(name, line)| Definition {
-            name,
-            line,
-            self_used: false,
-            marks: Vec::new(),
-        })
+        .map(|(name, line)| Definition::read(name, line, &[]))
         .collect();
     Some((reading, offered))
 }

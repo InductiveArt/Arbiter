@@ -24,15 +24,15 @@ pub fn run(arguments: &[String]) -> ExitCode {
 // The tag column answers origin and power at a glance: a core row holds
 // on one graph, a record row waits for the user's record.
 fn matrix() {
-    let packs = crate::logic::packs::all();
+    let languages = crate::logic::packs::languages();
     let width = laws::matrix()
         .iter()
         .map(|rule| rule.name.len())
         .max()
         .unwrap_or(0);
     print!("  {:width$}  {:14}", "rule", "power");
-    for pack in &packs {
-        print!("  {:10}", pack.label());
+    for language in &languages {
+        print!("  {:10}", language.label());
     }
     println!();
     for (group, members) in laws::groups() {
@@ -43,8 +43,8 @@ fn matrix() {
                 continue;
             }
             print!("  {:width$}  {:14}", rule.name, tagged(rule.name));
-            for pack in &packs {
-                let cell = match pack.stances().of(rule.name) {
+            for language in &languages {
+                let cell = match language.stances().of(rule.name) {
                     Some(Stance::Held) => "held",
                     Some(Stance::Never(_)) => "never",
                     Some(Stance::Open) | None => "open",
@@ -96,11 +96,13 @@ fn ruled(asked: &str) -> ExitCode {
         if laws::per_language(asked) {
             labeled("found", "by each language's pack, stance by stance");
             println!();
-            for pack in crate::logic::packs::all() {
-                match pack.stances().of(asked) {
-                    Some(Stance::Held) => println!("  {:10} held", pack.label()),
-                    Some(Stance::Never(why)) => println!("  {:10} never — {why}", pack.label()),
-                    Some(Stance::Open) | None => println!("  {:10} open", pack.label()),
+            for language in crate::logic::packs::languages() {
+                match language.stances().of(asked) {
+                    Some(Stance::Held) => println!("  {:10} held", language.label()),
+                    Some(Stance::Never(why)) => {
+                        println!("  {:10} never — {why}", language.label())
+                    }
+                    Some(Stance::Open) | None => println!("  {:10} open", language.label()),
                 }
             }
         } else {

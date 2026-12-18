@@ -4,7 +4,8 @@ use std::path::PathBuf;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::graph::Graph;
-use crate::logic::core::pack::Pack;
+use crate::logic::core::language::Language;
+use crate::logic::core::pack::languages;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::rule;
@@ -27,15 +28,15 @@ pub fn versions_law() -> Law {
 
 // One third party at two versions of one epoch across the lockfiles, as one law.
 fn instances(found: &Graph) -> Vec<Finding> {
-    split_version(&found.root, &found.repo, &found.packs)
+    split_version(&found.root, &found.repo, &languages(&found.packs))
 }
 
 // A third party resolved at two versions of one epoch across the
 // repository's lockfiles is named with each of them and its place.
-fn split_version(root: &Path, repo: &Repo, packs: &[Box<dyn Pack>]) -> Vec<Finding> {
+fn split_version(root: &Path, repo: &Repo, languages: &[&dyn Language]) -> Vec<Finding> {
     let mut findings = Vec::new();
-    for pack in packs {
-        let locks = pack.lockfiles();
+    for language in languages {
+        let locks = language.lockfiles();
         if locks.is_empty() {
             continue;
         }
@@ -58,9 +59,9 @@ fn split_version(root: &Path, repo: &Repo, packs: &[Box<dyn Pack>]) -> Vec<Findi
             let Ok(text) = fs::read_to_string(root.join(path)) else {
                 continue;
             };
-            for (locked, version) in pack.locked(&name, &text) {
+            for (locked, version) in language.locked(&name, &text) {
                 versions
-                    .entry((locked, pack.epoch(&version)))
+                    .entry((locked, language.epoch(&version)))
                     .or_default()
                     .entry(version)
                     .or_insert_with(|| path.clone());

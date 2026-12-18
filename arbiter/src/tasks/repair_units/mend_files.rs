@@ -12,7 +12,7 @@ pub fn mend_files(
     folder: &Folder,
     found: &FoundUnits,
 ) -> Result<Vec<String>, TaskFailure> {
-    let languages = crate::logic::packs::all();
+    let languages = crate::logic::packs::languages();
     let repo = units::repo(found.clone(), &languages);
     let mut notes = Vec::new();
     for language in &languages {

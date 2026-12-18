@@ -147,12 +147,9 @@ fn fix_splits_an_import_to_one_per_line() {
     .expect("the folder is writable");
 
     let graph = graphed(&root.to_string_lossy()).expect("the folder exists");
-    let pack = graph
-        .packs
-        .iter()
-        .find(|pack| pack.label() == "typescript")
-        .expect("the typescript pack exists");
-    let notes = pack.mend(&graph.root, &graph.repo);
+    let typescript =
+        arbiter::logic::packs::language("typescript").expect("arbiter reads typescript");
+    let notes = typescript.mend(&graph.root, &graph.repo);
     assert_eq!(notes.len(), 1, "one file is rewritten");
 
     let mended = fs::read_to_string(root.join("user.ts")).expect("the file stays readable");
@@ -162,12 +159,7 @@ fn fix_splits_an_import_to_one_per_line() {
     );
 
     let again = graphed(&root.to_string_lossy()).expect("the folder exists");
-    let quiet = again
-        .packs
-        .iter()
-        .find(|pack| pack.label() == "typescript")
-        .expect("the typescript pack exists")
-        .mend(&again.root, &again.repo);
+    let quiet = typescript.mend(&again.root, &again.repo);
     assert!(quiet.is_empty(), "a split file stays split");
 
     let _ = fs::remove_dir_all(&root);
@@ -226,12 +218,8 @@ fn fix_splits_a_use_to_one_per_line() {
     .expect("the folder is writable");
 
     let graph = graphed(&root.to_string_lossy()).expect("the folder exists");
-    let pack = graph
-        .packs
-        .iter()
-        .find(|pack| pack.label() == "rust")
-        .expect("the rust pack exists");
-    let notes = pack.mend(&graph.root, &graph.repo);
+    let rust = arbiter::logic::packs::language("rust").expect("arbiter reads rust");
+    let notes = rust.mend(&graph.root, &graph.repo);
     assert_eq!(notes.len(), 1, "one file is rewritten");
 
     let mended = fs::read_to_string(root.join("src/lib.rs")).expect("the file stays readable");
@@ -244,7 +232,7 @@ fn fix_splits_a_use_to_one_per_line() {
     let quiet = again
         .packs
         .iter()
-        .find(|pack| pack.label() == "rust")
+        .find(|pack| pack.language().label() == "rust")
         .expect("the rust pack exists")
         .integrity(&again.root, &again.repo);
     assert!(
@@ -344,7 +332,7 @@ fn a_computed_python_import_is_named_and_a_literal_reaches() {
     let shown: Vec<String> = graph
         .packs
         .iter()
-        .find(|pack| pack.label() == "python")
+        .find(|pack| pack.language().label() == "python")
         .expect("the python pack exists")
         .integrity(&graph.root, &graph.repo)
         .iter()
@@ -386,7 +374,7 @@ fn a_contracts_import_outside_its_module_needs_a_declared_dependency() {
     let shown: Vec<String> = graph
         .packs
         .iter()
-        .find(|pack| pack.label() == "proto")
+        .find(|pack| pack.language().label() == "proto")
         .expect("the proto pack exists")
         .integrity(&graph.root, &graph.repo)
         .iter()
@@ -467,7 +455,7 @@ fn a_module_named_with_an_underscore_is_entered_only_from_inside_its_package() {
     let mut shown: Vec<(String, Option<u32>)> = graph
         .packs
         .iter()
-        .find(|pack| pack.label() == "python")
+        .find(|pack| pack.language().label() == "python")
         .expect("the python pack exists")
         .integrity(&graph.root, &graph.repo)
         .iter()
@@ -488,7 +476,7 @@ fn a_module_named_with_an_underscore_is_entered_only_from_inside_its_package() {
     let reason = graph
         .packs
         .iter()
-        .find(|pack| pack.label() == "python")
+        .find(|pack| pack.language().label() == "python")
         .expect("the python pack exists")
         .integrity(&graph.root, &graph.repo)
         .into_iter()
@@ -566,7 +554,7 @@ fn a_class_standing_where_a_protocol_is_asked_names_it() {
     let shown: Vec<String> = graph
         .packs
         .iter()
-        .find(|pack| pack.label() == "python")
+        .find(|pack| pack.language().label() == "python")
         .expect("the python pack exists")
         .integrity(&graph.root, &graph.repo)
         .iter()
@@ -604,7 +592,7 @@ fn a_class_standing_where_an_interface_is_asked_names_it() {
     let shown: Vec<String> = graph
         .packs
         .iter()
-        .find(|pack| pack.label() == "typescript")
+        .find(|pack| pack.language().label() == "typescript")
         .expect("the typescript pack exists")
         .integrity(&graph.root, &graph.repo)
         .iter()
@@ -671,7 +659,7 @@ fn lists_members(marker: &str, content: &str) -> bool {
         &mut || Ok(()),
     )
     .expect("the folder is listed");
-    let records = arbiter::logic::core::ecosystems::ecosystems(&arbiter::logic::packs::all())
+    let records = arbiter::logic::core::ecosystems::ecosystems(&arbiter::logic::packs::languages())
         .expect("the records read");
     let markers = arbiter::logic::core::markers::read_markers(
         &root,

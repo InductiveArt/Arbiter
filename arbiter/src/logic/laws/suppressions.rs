@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use crate::domain::finding::line_at;
 use crate::domain::finding::Finding;
 use crate::logic::core::graph::Graph;
+use crate::logic::core::pack::languages;
 use crate::logic::core::rule;
 use crate::logic::core::rule::Law;
 use crate::logic::core::rule::Rule;
@@ -29,11 +30,11 @@ fn instances(found: &Graph) -> Vec<Finding> {
     let mut findings = Vec::new();
     let (subjects, guards) = crate::logic::core::record::read(&found.root);
     findings.extend(guards);
+    let languages = languages(&found.packs);
     for subject in &subjects {
-        if !found
-            .packs
+        if !languages
             .iter()
-            .any(|pack| pack.label() == subject.language)
+            .any(|language| language.label() == subject.language)
         {
             findings.push(Finding {
                 check: "integrity".to_string(),

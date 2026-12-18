@@ -80,7 +80,7 @@ impl Language for Python {
         language::OUTPUTS
     }
 
-    fn generated(&self, name: &str) -> bool {
+    fn unjudged(&self, name: &str) -> bool {
         language::generated(name)
     }
 

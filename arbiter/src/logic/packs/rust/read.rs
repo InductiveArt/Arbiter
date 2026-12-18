@@ -100,12 +100,8 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     let offered = definitions(&tree, source)
         .into_iter()
         .map(|(name, line)| Definition {
-            self_used: mentions
-                .iter()
-                .any(|(mentioned, at)| *mentioned == name && *at != line),
             marks: carried.remove(&line).unwrap_or_default(),
-            name,
-            line,
+            ..Definition::read(name, line, &mentions)
         })
         .collect();
     Some((reading, offered))

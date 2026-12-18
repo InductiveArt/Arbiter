@@ -65,14 +65,7 @@ impl Language for TypeScript {
     }
 
     fn shapes(&self, file: &Path, source: &str) -> Vec<trees::Shape> {
-        if language::scripted(&file.to_string_lossy()) {
-            return Vec::new();
-        }
         trees::shapes(&language::grammar(file), source)
-    }
-
-    fn roots(&self, _root: &Path, _repo: &Repo) -> Vec<PathBuf> {
-        Vec::new()
     }
 
     fn conventions(&self) -> &'static str {
@@ -106,8 +99,8 @@ impl Language for TypeScript {
         lockfiles::locked(name, text)
     }
 
-    fn generated(&self, name: &str) -> bool {
-        language::generated(name)
+    fn unjudged(&self, name: &str) -> bool {
+        language::unjudged(name)
     }
 
     fn mend(&self, root: &Path, repo: &Repo) -> Vec<String> {

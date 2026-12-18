@@ -28,9 +28,8 @@ fn read_graph(
     folder: &Folder,
     found: &FoundUnits,
 ) -> Result<GraphData, TaskFailure> {
-    let packs = crate::logic::packs::all();
-    let repo = units::repo(found.clone(), &packs);
-    let graph = graph::read(folder.path.clone(), repo, packs);
+    let repo = units::repo(found.clone(), &crate::logic::packs::languages());
+    let graph = graph::read(folder.path.clone(), repo, crate::logic::packs::all());
     context.measure("files", graph.repo.files.len() as f64);
     context.measure("definitions", graph.defs.len() as f64);
     context.measure("edges", graph.edges.len() as f64);

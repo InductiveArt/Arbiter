@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use crate::logic::core::conventions;
 use crate::logic::core::definition::Def;
 use crate::logic::core::edge::Edge;
+use crate::logic::core::pack::languages;
 use crate::logic::core::pack::Pack;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
@@ -27,7 +28,7 @@ pub fn graph(asked: &str, packs: Vec<Box<dyn Pack>>) -> Result<Graph, String> {
     let root = PathBuf::from(asked)
         .canonicalize()
         .map_err(|_| format!("no folder at {asked}"))?;
-    let repo = units::scan(&root, &packs)?;
+    let repo = units::scan(&root, &languages(&packs))?;
     let scan_seconds = clock.elapsed().as_secs_f64();
     let mut found = read(root, repo, packs);
     found.scan_seconds = scan_seconds;
@@ -38,9 +39,14 @@ pub fn graph(asked: &str, packs: Vec<Box<dyn Pack>>) -> Result<Graph, String> {
 // what it defines and uses, then each use resolved to what it reaches.
 pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Graph {
     let clock = std::time::Instant::now();
-    let held = conventions::held(&packs, &root, &repo);
+    let languages = languages(&packs);
+    let held = conventions::held(&languages, &root, &repo);
     let mut rooted = conventions::roots(&held, &repo);
-    rooted.extend(packs.iter().flat_map(|pack| pack.roots(&root, &repo)));
+    rooted.extend(
+        languages
+            .iter()
+            .flat_map(|language| language.roots(&root, &repo)),
+    );
     repo.roots.extend(rooted);
     let mut defs: Vec<Def> = Vec::new();
     for file in &repo.files {
@@ -51,24 +57,19 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
-        let Some(index) = packs.iter().position(|pack| pack.handles(&name)) else {
+        let Some(index) = languages
+            .iter()
+            .position(|language| language.handles(&name))
+        else {
             continue;
         };
         let unit = repo.unit_of(file);
-        // Tests, roots and generated files are leaves: they use, and offer nothing they define.
+        // Tests, roots and unjudged files are leaves: they use, and offer nothing they define.
         let surface =
-            !is_test(file) && !repo.roots.contains(file) && !packs[index].generated(&name);
-        for definition in packs[index].scan(file, &source, surface) {
-            defs.push(Def {
-                name: definition.name,
-                file: file.clone(),
-                line: definition.line,
-                unit,
-                pack: index,
-                self_used: definition.self_used
-                    || conventions::taken(&held, index, unit, &definition.marks),
-                marks: definition.marks,
-            });
+            !is_test(file) && !repo.roots.contains(file) && !languages[index].unjudged(&name);
+        for mut read in packs[index].scan(file, &source, surface) {
+            read.self_used |= conventions::taken(&held, index, unit, &read.marks);
+            defs.push(Def::placed(read, file.clone(), unit, index));
         }
     }
     let mut edges = Vec::new();

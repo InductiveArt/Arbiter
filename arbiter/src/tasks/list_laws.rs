@@ -20,7 +20,7 @@ fn list_laws(context: &mut TaskContext) -> Result<Vec<LawName>, TaskFailure> {
         .iter()
         .map(|law| law.name.to_string())
         .chain(
-            crate::logic::packs::all()
+            crate::logic::packs::languages()
                 .iter()
                 .map(|language| language.label().to_string()),
         )

@@ -9,23 +9,28 @@ use crate::domain::found_units::FoundUnits;
 use crate::domain::marker::Marker;
 use crate::domain::unit::Unit;
 use crate::logic::core::ecosystems::ecosystems;
+use crate::logic::core::language::Language;
 use crate::logic::core::listing::committed::committed;
 use crate::logic::core::listing::list;
 use crate::logic::core::markers::read_markers;
-use crate::logic::core::pack::Pack;
 use crate::logic::core::repository::Repo;
 
 // The units under a folder as the languages find them: the files no rule
 // keeps out, grouped under the folders their markers make units, and the
 // folders below holding a repository of their own.
-pub fn find(root: &Path, packs: &[Box<dyn Pack>]) -> Result<FoundUnits, String> {
-    let outputs: Vec<&str> = packs
+pub fn find(root: &Path, languages: &[&dyn Language]) -> Result<FoundUnits, String> {
+    let outputs: Vec<&str> = languages
         .iter()
-        .flat_map(|pack| pack.outputs().iter().copied())
+        .flat_map(|language| language.outputs().iter().copied())
         .collect();
     let carried = committed(root);
     let listing = list(root, &outputs, &carried, &mut || Ok(()))?;
-    let markers = read_markers(root, &listing.files, &ecosystems(packs)?, &mut || Ok(()))?;
+    let markers = read_markers(
+        root,
+        &listing.files,
+        &ecosystems(languages)?,
+        &mut || Ok(()),
+    )?;
     Ok(FoundUnits {
         units: group_files_by_unit(&listing.files, &markers),
         foreign: listing.foreign,
@@ -35,10 +40,10 @@ pub fn find(root: &Path, packs: &[Box<dyn Pack>]) -> Result<FoundUnits, String> 
 // The repository the graph reads, built from the units found: their files,
 // and what a law asks of the files by name: the manifests, the lockfiles and
 // the PUBLISHED marks.
-pub fn repo(found: FoundUnits, packs: &[Box<dyn Pack>]) -> Repo {
-    let lockfiles: HashSet<&str> = packs
+pub fn repo(found: FoundUnits, languages: &[&dyn Language]) -> Repo {
+    let lockfiles: HashSet<&str> = languages
         .iter()
-        .flat_map(|pack| pack.lockfiles().iter().copied())
+        .flat_map(|language| language.lockfiles().iter().copied())
         .collect();
     let named = |file: &PathBuf, names: &HashSet<&str>| {
         file.file_name()
@@ -77,8 +82,8 @@ pub fn repo(found: FoundUnits, packs: &[Box<dyn Pack>]) -> Repo {
 }
 
 // The repository under a folder, found and built in one go.
-pub fn scan(root: &Path, packs: &[Box<dyn Pack>]) -> Result<Repo, String> {
-    Ok(repo(find(root, packs)?, packs))
+pub fn scan(root: &Path, languages: &[&dyn Language]) -> Result<Repo, String> {
+    Ok(repo(find(root, languages)?, languages))
 }
 
 // Every unit, sorted by path, the listed folder itself first. A unit is the

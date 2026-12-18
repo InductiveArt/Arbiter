@@ -66,7 +66,7 @@ fn snapshot(run: &GateRun) -> serde_json::Value {
             })
         })
         .collect();
-    let adapters: Vec<serde_json::Value> = ecosystems(&crate::logic::packs::all())
+    let adapters: Vec<serde_json::Value> = ecosystems(&crate::logic::packs::languages())
         .unwrap_or_default()
         .iter()
         .map(|ecosystem| {

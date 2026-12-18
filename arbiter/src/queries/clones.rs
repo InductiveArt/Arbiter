@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use crate::logic::core::graph::Graph;
+use crate::logic::core::pack::languages;
 use crate::logic::core::repository::is_test;
 use crate::logic::packs::graphed;
 use crate::queries::query::Query;
@@ -75,16 +76,17 @@ pub struct Group {
 }
 
 pub fn clones(found: &Graph) -> Vec<Group> {
+    let languages = languages(&found.packs);
     let mut by_structure: BTreeMap<String, Vec<(Place, String, usize)>> = BTreeMap::new();
     for file in &found.repo.files {
         let name = file
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
-        let Some(index) = found.packs.iter().position(|pack| pack.handles(&name)) else {
+        let Some(language) = languages.iter().find(|language| language.handles(&name)) else {
             continue;
         };
-        if found.packs[index].generated(&name) {
+        if language.unjudged(&name) {
             continue;
         }
         // A unit on a test path is a fixture: data for some test, not code to measure.
@@ -96,7 +98,7 @@ pub fn clones(found: &Graph) -> Vec<Group> {
         let Ok(source) = fs::read_to_string(found.root.join(file)) else {
             continue;
         };
-        for shape in found.packs[index].shapes(file, &source) {
+        for shape in language.shapes(file, &source) {
             by_structure.entry(shape.structure).or_default().push((
                 Place {
                     file: file.clone(),

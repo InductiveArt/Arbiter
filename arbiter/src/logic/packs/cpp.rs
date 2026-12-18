@@ -4,7 +4,6 @@ mod reading;
 mod resolve;
 
 use std::path::Path;
-use std::path::PathBuf;
 
 use crate::logic::core::definition::Def;
 use crate::logic::core::definition::Definition;
@@ -35,10 +34,6 @@ impl Language for Cpp {
 
     fn shapes(&self, _file: &Path, source: &str) -> Vec<trees::Shape> {
         trees::shapes(&language::grammar(), source)
-    }
-
-    fn roots(&self, _root: &Path, _repo: &Repo) -> Vec<PathBuf> {
-        Vec::new()
     }
 }
 

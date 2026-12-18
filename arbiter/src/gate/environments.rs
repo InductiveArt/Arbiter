@@ -26,9 +26,14 @@ use crate::logic::core::units;
 // repository is judged, so what a tool reports is about the code and never
 // about a machine nobody set up.
 pub fn prepared(root: &Path) -> Result<Environments, String> {
-    let packs = crate::logic::packs::all();
-    let found = units::find(root, &packs)?;
-    Ok(prepare(root, &home(), &found.units, &ecosystems(&packs)?))
+    let languages = crate::logic::packs::languages();
+    let found = units::find(root, &languages)?;
+    Ok(prepare(
+        root,
+        &home(),
+        &found.units,
+        &ecosystems(&languages)?,
+    ))
 }
 
 // One environment to prepare: its language, the folder holding its lock,

@@ -28,7 +28,7 @@ fn load_and_count_ecosystems(context: &mut TaskContext) -> Result<Vec<Ecosystem>
 
 // Every ecosystem this binary was built with, in the order of their names.
 pub fn load_ecosystems() -> Result<Vec<Ecosystem>, TaskFailure> {
-    ecosystems(&crate::logic::packs::all()).map_err(TaskFailure::from)
+    ecosystems(&crate::logic::packs::languages()).map_err(TaskFailure::from)
 }
 
 #[cfg(test)]

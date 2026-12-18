@@ -25,7 +25,6 @@ use arbiter::domain::subprocess::Subprocess;
 use arbiter::domain::subprocess::SubprocessExit;
 use arbiter::domain::unit::Unit;
 use arbiter::logic::laws;
-use arbiter::logic::packs::all;
 use arbiter::logic::packs::graphed;
 use arbiter::report::files;
 use arbiter::report::of_plan;
@@ -532,7 +531,10 @@ fn the_tasks_view_tells_when_a_read_fires_and_every_limit_a_task_sets() {
 
 #[test]
 fn the_languages_view_tells_each_language_s_marker_rule_checks_needs_locks_and_outputs() {
-    let told = languages::shown(&all(), &load_ecosystems().expect("the records are read"));
+    let told = languages::shown(
+        &arbiter::logic::packs::languages(),
+        &load_ecosystems().expect("the records are read"),
+    );
     let rows: Vec<Vec<&str>> = told
         .lines()
         .map(|line| {

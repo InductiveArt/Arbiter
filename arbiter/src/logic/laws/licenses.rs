@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::graph::Graph;
+use crate::logic::core::pack::languages;
 use crate::logic::core::rule;
 use crate::logic::core::rule::Law;
 use crate::logic::core::rule::Rule;
@@ -55,8 +56,8 @@ fn instances(found: &Graph) -> Vec<Finding> {
     };
     let mut findings = Vec::new();
     let mut seen = BTreeSet::new();
-    for pack in &found.packs {
-        for (place, package, license) in pack.licenses(&found.root, &found.repo) {
+    for language in languages(&found.packs) {
+        for (place, package, license) in language.licenses(&found.root, &found.repo) {
             if permitted(&license, &allowed) {
                 continue;
             }

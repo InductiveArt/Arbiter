@@ -6,6 +6,7 @@ use crate::logic::core::conventions;
 use crate::logic::core::conventions::Recorded;
 use crate::logic::core::definition::Def;
 use crate::logic::core::graph::Graph;
+use crate::logic::core::pack::languages;
 use crate::logic::core::rule;
 use crate::logic::core::rule::Law;
 use crate::logic::core::rule::Rule;
@@ -52,12 +53,12 @@ fn instances(found: &Graph) -> Vec<Finding> {
         rule: Some("stale-convention".to_string()),
         reason,
     };
+    let languages = languages(&found.packs);
     let mut findings = Vec::new();
     for stated in &stated {
-        if !found
-            .packs
+        if !languages
             .iter()
-            .any(|pack| pack.label() == stated.language)
+            .any(|language| language.label() == stated.language)
         {
             findings.push(stale(
                 stated,
@@ -68,15 +69,15 @@ fn instances(found: &Graph) -> Vec<Finding> {
             ));
         }
     }
-    for (index, pack) in found.packs.iter().enumerate() {
+    for (index, language) in languages.iter().enumerate() {
         let own: Vec<&Recorded> = stated
             .iter()
-            .filter(|stated| stated.language == pack.label())
+            .filter(|stated| stated.language == language.label())
             .collect();
         if own.is_empty() {
             continue;
         }
-        let declared = pack.declared(&found.root, &found.repo);
+        let declared = language.declared(&found.root, &found.repo);
         for stated in own {
             let declaring = conventions::declaring(&stated.convention, &declared);
             let takes = |def: &Def| {

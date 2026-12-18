@@ -15,6 +15,22 @@ pub struct Definition {
     pub marks: Vec<String>,
 }
 
+impl Definition {
+    // A name read at its line, used by the file itself when one of the
+    // file's mentions names it away from that line.
+    pub fn read(name: String, line: usize, mentions: &[(String, usize)]) -> Definition {
+        let self_used = mentions
+            .iter()
+            .any(|(mentioned, at)| *mentioned == name && *at != line);
+        Definition {
+            name,
+            line,
+            self_used,
+            marks: Vec::new(),
+        }
+    }
+}
+
 // A definition placed in the graph: its file, its unit, and the pack that read it.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Def {
@@ -27,4 +43,18 @@ pub struct Def {
     // unit declares takes it by a mark.
     pub self_used: bool,
     pub marks: Vec<String>,
+}
+
+impl Def {
+    pub fn placed(read: Definition, file: PathBuf, unit: usize, pack: usize) -> Def {
+        Def {
+            name: read.name,
+            file,
+            line: read.line,
+            unit,
+            pack,
+            self_used: read.self_used,
+            marks: read.marks,
+        }
+    }
 }

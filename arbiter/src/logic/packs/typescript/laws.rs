@@ -17,6 +17,7 @@ use std::path::Path;
 use crate::domain::finding::Finding;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::toolchains::command;
+use crate::logic::packs::typescript::language::unjudged;
 use crate::logic::packs::typescript::language::MANIFEST;
 use crate::logic::packs::typescript::packages::declared_packages;
 use crate::logic::packs::typescript::reading::Reading;
@@ -47,16 +48,23 @@ pub fn instances(readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding>
     findings.extend(tautology::instances(readings, repo));
     findings.extend(crowded_import::instances(readings));
     findings.extend(comment_overreach::instances(readings));
+    // An unjudged file's imports reach and are held to nothing: the laws
+    // judging an import read the judged files, the law counting what is
+    // reached reads every one.
+    let judged: Vec<&Reading> = readings
+        .iter()
+        .filter(|reading| !unjudged(&reading.file.to_string_lossy()))
+        .collect();
     let declared = declared_packages(root, repo);
     findings.extend(undeclared_dependency::instances(
-        readings, repo, &routes, &declared,
+        &judged, repo, &routes, &declared,
     ));
-    findings.extend(phantom_import::instances(readings, repo, &routes));
+    findings.extend(phantom_import::instances(&judged, repo, &routes));
     findings.extend(unused_dependency::instances(
         readings, root, repo, &declared,
     ));
     findings.extend(undeclared_protocol::instances(readings, repo));
-    findings.extend(entry::instances(readings, repo, &routes, &defined));
+    findings.extend(entry::instances(&judged, repo, &routes, &defined));
     findings
 }
 

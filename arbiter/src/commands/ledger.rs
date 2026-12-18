@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
+use crate::logic::core::pack::languages;
 use crate::logic::core::reference::Reference;
 use crate::logic::core::suppression::Suppression;
 use crate::logic::core::toolchains::command;
@@ -37,8 +38,8 @@ pub fn run(arguments: &[String]) -> ExitCode {
                         packages.len(),
                         path.to_string_lossy()
                     );
-                    for pack in &found.packs {
-                        for reference in pack.references(&found.root, &found.repo) {
+                    for language in languages(&found.packs) {
+                        for reference in language.references(&found.root, &found.repo) {
                             println!("sign: {}", recorded(&found.root, &reference));
                         }
                     }

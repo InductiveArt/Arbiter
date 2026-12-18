@@ -3,6 +3,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::logic::core::measures::drawn;
+use crate::logic::core::pack::languages;
 use crate::logic::packs::graphed;
 use crate::queries::draft::drafted;
 use crate::queries::query::Query;
@@ -94,8 +95,8 @@ fn deps(name: &str, found: &crate::logic::core::graph::Graph) -> ExitCode {
         Some(grants) => println!("  grants: {}", grants.join(", ")),
         None => println!("  grants: everyone; no visibility is declared"),
     }
-    for pack in &found.packs {
-        let locks = pack.lockfiles();
+    for language in languages(&found.packs) {
+        let locks = language.lockfiles();
         if locks.is_empty() {
             continue;
         }
@@ -112,10 +113,10 @@ fn deps(name: &str, found: &crate::logic::core::graph::Graph) -> ExitCode {
             let Ok(text) = fs::read_to_string(found.root.join(path)) else {
                 continue;
             };
-            let locked = pack.locked(&name, &text);
+            let locked = language.locked(&name, &text);
             println!(
                 "  third parties ({}): {} locked",
-                pack.label(),
+                language.label(),
                 locked.len()
             );
             for (name, version) in locked {

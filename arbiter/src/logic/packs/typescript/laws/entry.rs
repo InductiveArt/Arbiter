@@ -6,7 +6,6 @@ use crate::domain::finding::Finding;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::packs::typescript::aliases::spanned;
-use crate::logic::packs::typescript::language::unjudged;
 use crate::logic::packs::typescript::reading::Reading;
 use crate::logic::packs::typescript::routes::Lead;
 use crate::logic::packs::typescript::routes::Routes;
@@ -15,7 +14,7 @@ use crate::logic::packs::typescript::routes::Routes;
 // defining a name, never through its surface, and another unit enters it
 // only through the routes its manifest declares.
 pub fn instances(
-    readings: &[Reading],
+    readings: &[&Reading],
     repo: &Repo,
     routes: &Routes,
     defined: &HashMap<PathBuf, Vec<(String, usize)>>,
@@ -30,12 +29,6 @@ pub fn instances(
             .iter()
             .map(move |import| (&reading.file, &import.from, &import.line))
     }) {
-        if file
-            .file_name()
-            .is_some_and(|name| unjudged(&name.to_string_lossy()))
-        {
-            continue;
-        }
         // One import statement carries many names and is read once.
         if !crossed.insert((file.clone(), *line, from.clone())) {
             continue;

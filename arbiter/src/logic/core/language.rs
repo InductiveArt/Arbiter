@@ -95,9 +95,11 @@ pub trait Language {
         &[]
     }
 
-    // Whether a file of this name is generated: scanned for its uses, holding no finding,
-    // since its contract's surface is the file it was generated from.
-    fn generated(&self, name: &str) -> bool {
+    // Whether a file of this name is read for what it uses and judged by
+    // nothing: it offers no name, no finding lands in it and no measure
+    // counts it. What a generator wrote is one, its contract's surface being
+    // the file it was generated from.
+    fn unjudged(&self, name: &str) -> bool {
         let _ = name;
         false
     }
@@ -145,7 +147,10 @@ pub trait Language {
     }
 
     // Files whose symbols live by being named from outside the repository.
-    fn roots(&self, root: &Path, repo: &Repo) -> Vec<PathBuf>;
+    fn roots(&self, root: &Path, repo: &Repo) -> Vec<PathBuf> {
+        let _ = (root, repo);
+        Vec::new()
+    }
 
     // The conventions of the libraries the pack knows, as TOML: under each
     // library's name, the packages that declare it and the files it reads

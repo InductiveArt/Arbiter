@@ -10,7 +10,6 @@ mod reading;
 mod resolve;
 
 use std::path::Path;
-use std::path::PathBuf;
 
 use crate::domain::file::File;
 use crate::domain::finding::Finding;
@@ -55,10 +54,6 @@ impl Language for Proto {
 
     fn adapter(&self) -> Option<&'static str> {
         Some(language::ADAPTER)
-    }
-
-    fn roots(&self, _root: &Path, _repo: &Repo) -> Vec<PathBuf> {
-        Vec::new()
     }
 
     fn drift_checks(

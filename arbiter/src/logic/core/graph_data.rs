@@ -34,7 +34,7 @@ impl GraphData {
         let mut readings = Vec::with_capacity(graph.packs.len());
         for pack in &graph.packs {
             readings.push(LanguageReadings {
-                language: pack.label().to_string(),
+                language: pack.language().label().to_string(),
                 readings: pack.written()?,
             });
         }
@@ -58,11 +58,11 @@ impl GraphData {
             ));
         }
         for (pack, written) in packs.iter_mut().zip(self.readings) {
-            if pack.label() != written.language {
+            if pack.language().label() != written.language {
                 return Err(format!(
                     "the graph was read with {} where {} stands now",
                     written.language,
-                    pack.label()
+                    pack.language().label()
                 ));
             }
             pack.restore(written.readings)?;

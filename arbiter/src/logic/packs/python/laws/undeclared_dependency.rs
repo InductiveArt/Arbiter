@@ -9,7 +9,6 @@ use crate::logic::packs::python::distributions::distribution_map;
 use crate::logic::packs::python::distributions::normalized;
 use crate::logic::packs::python::distributions::standard;
 use crate::logic::packs::python::distributions::Declared;
-use crate::logic::packs::python::language::generated;
 use crate::logic::packs::python::language::ADAPTER;
 use crate::logic::packs::python::modules::dotted;
 use crate::logic::packs::python::modules::module_file;
@@ -19,7 +18,7 @@ use crate::logic::packs::python::reading::Reading;
 // unit at the first file importing it: shipped code leans on the shipped
 // lists alone, a test on the dependency groups too.
 pub fn instances(
-    readings: &[Reading],
+    readings: &[&Reading],
     repo: &Repo,
     declared: &HashMap<usize, Declared>,
 ) -> Vec<Finding> {
@@ -49,15 +48,6 @@ pub fn instances(
         let unit = repo.unit_of(file);
         let home = repo.units[unit].path.clone();
         if is_test(&home) {
-            continue;
-        }
-        // Generated code is scanned and holds no finding: its imports reach, and
-        // the contract answers for what they name.
-        let name = file
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_default();
-        if generated(&name) {
             continue;
         }
         // A relative import names a place in its own package, never a distribution.

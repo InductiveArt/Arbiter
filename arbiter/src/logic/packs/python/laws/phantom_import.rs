@@ -3,12 +3,11 @@ use std::collections::BTreeSet;
 use crate::domain::finding::Finding;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
-use crate::logic::packs::python::language::generated;
 use crate::logic::packs::python::reading::Reading;
 
 // A generated import that names no contract is a resolver truth told at the
 // import site, never a dead contract somewhere else.
-pub fn instances(readings: &[Reading], repo: &Repo) -> Vec<Finding> {
+pub fn instances(readings: &[&Reading], repo: &Repo) -> Vec<Finding> {
     let mut phantom = BTreeSet::new();
     let mut findings = Vec::new();
     let spoken = readings
@@ -29,13 +28,6 @@ pub fn instances(readings: &[Reading], repo: &Repo) -> Vec<Finding> {
         let unit = repo.unit_of(file);
         let home = repo.units[unit].path.clone();
         if is_test(&home) {
-            continue;
-        }
-        let leaf = file
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_default();
-        if generated(&leaf) {
             continue;
         }
         let Some(contract) = module.rsplit('.').next().and_then(|last| {

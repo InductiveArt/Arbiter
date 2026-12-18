@@ -11,6 +11,7 @@ use crate::domain::finding::line_at;
 use crate::domain::finding::Finding;
 use crate::logic::core::conventions;
 use crate::logic::core::graph::Graph;
+use crate::logic::core::pack::languages;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::suppression::Suppression;
 
@@ -114,8 +115,8 @@ pub fn blanket_findings(found: &Graph) -> Vec<Finding> {
 // dependency decision, where a version move is only an upgrade.
 pub fn packages(found: &Graph) -> Vec<String> {
     let mut names = std::collections::BTreeSet::new();
-    for pack in &found.packs {
-        let locks = pack.lockfiles();
+    for language in languages(&found.packs) {
+        let locks = language.lockfiles();
         if locks.is_empty() {
             continue;
         }
@@ -134,8 +135,8 @@ pub fn packages(found: &Graph) -> Vec<String> {
             let Ok(text) = fs::read_to_string(found.root.join(path)) else {
                 continue;
             };
-            for (locked, _) in pack.locked(&name, &text) {
-                names.insert(format!("{}:{locked}", pack.label()));
+            for (locked, _) in language.locked(&name, &text) {
+                names.insert(format!("{}:{locked}", language.label()));
             }
         }
     }

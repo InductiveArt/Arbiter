@@ -4,7 +4,6 @@ mod read;
 mod reading;
 
 use std::path::Path;
-use std::path::PathBuf;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::definition::Def;
@@ -31,10 +30,6 @@ impl Language for Infra {
 
     fn handles(&self, name: &str) -> bool {
         language::handles(name)
-    }
-
-    fn roots(&self, _root: &Path, _repo: &Repo) -> Vec<PathBuf> {
-        Vec::new()
     }
 }
 
