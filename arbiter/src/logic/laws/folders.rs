@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
 use crate::domain::finding::Finding;
+use crate::logic::core::declarations::declared;
 use crate::logic::core::declarations::DECLARATIONS;
 use crate::logic::core::graph::Graph;
 use crate::logic::core::rule;
@@ -52,41 +52,19 @@ pub fn folders_law() -> Law {
 // own, so siblings cross a border to reach one another. A relative pattern
 // reads in the unit's frame; `//` reaches from the repository root.
 fn instances(found: &Graph) -> Vec<Finding> {
-    let Ok(text) = fs::read_to_string(found.root.join(DECLARATIONS)) else {
-        return Vec::new();
-    };
-    // A file that does not parse is already named where the units are read.
-    let Ok(parsed) = text.parse::<toml::Value>() else {
-        return Vec::new();
-    };
-    let Some(units) = parsed.get("units").and_then(toml::Value::as_table) else {
-        return Vec::new();
-    };
+    // A record that does not parse is already named where the units are read.
     let mut nodes: Vec<InnerNode> = Vec::new();
-    for (name, declaration) in units {
-        let Some(inner) = declaration.get("inner").and_then(toml::Value::as_table) else {
-            continue;
-        };
-        let Some(unit) = (0..found.repo.units.len()).find(|&at| found.repo.unit_name(at) == *name)
+    for (name, declaration) in declared(&found.root).unwrap_or_default() {
+        let Some(unit) = (0..found.repo.units.len()).find(|&at| found.repo.unit_name(at) == name)
         else {
             continue;
         };
-        for (path, node) in inner {
-            let read = |field: &str| -> Option<Vec<String>> {
-                Some(
-                    node.get(field)?
-                        .as_array()?
-                        .iter()
-                        .filter_map(toml::Value::as_str)
-                        .map(str::to_string)
-                        .collect(),
-                )
-            };
+        for (path, node) in declaration.inner {
             nodes.push(InnerNode {
                 unit,
-                path: path.clone(),
-                visibility: read("visibility"),
-                deps: read("deps"),
+                path,
+                visibility: node.visibility,
+                deps: node.deps,
             });
         }
     }

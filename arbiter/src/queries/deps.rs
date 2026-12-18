@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
+use crate::logic::core::declarations::declared;
 use crate::logic::core::measures::drawn;
 use crate::logic::core::pack::languages;
 use crate::logic::packs::graphed;
@@ -70,28 +71,13 @@ fn deps(name: &str, found: &crate::logic::core::graph::Graph) -> ExitCode {
     };
     println!("  uses: {}", listed(&uses));
     println!("  used by: {}", listed(&users));
-    let declared = fs::read_to_string(found.root.join(".arbiter/units.toml"))
-        .ok()
-        .and_then(|text| text.parse::<toml::Value>().ok());
-    let entry = declared
-        .as_ref()
-        .and_then(|parsed| parsed.get("units"))
-        .and_then(|units| units.get(name));
-    let names = |value: Option<&toml::Value>| -> Option<Vec<String>> {
-        Some(
-            value?
-                .as_array()?
-                .iter()
-                .filter_map(toml::Value::as_str)
-                .map(str::to_string)
-                .collect(),
-        )
-    };
-    match names(entry.and_then(|entry| entry.get("deps"))) {
+    let units = declared(&found.root).unwrap_or_default();
+    let entry = units.get(name);
+    match entry.and_then(|entry| entry.deps.as_ref()) {
         Some(deps) => println!("  declares: {}", deps.join(", ")),
         None => println!("  declares: nothing"),
     }
-    match names(entry.and_then(|entry| entry.get("visibility"))) {
+    match entry.and_then(|entry| entry.visibility.as_ref()) {
         Some(grants) => println!("  grants: {}", grants.join(", ")),
         None => println!("  grants: everyone; no visibility is declared"),
     }

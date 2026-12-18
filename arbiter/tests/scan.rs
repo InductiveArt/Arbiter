@@ -656,6 +656,52 @@ fn a_broken_unit_declaration_is_named_never_read_as_virgin() {
 }
 
 #[test]
+fn a_unit_declaration_of_the_wrong_form_is_named_where_it_is_written() {
+    let root = std::env::temp_dir().join(format!("arbiter-units-form-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join(".arbiter")).expect("the folder is writable");
+    let told = |record: &str| -> Vec<(Option<u32>, String)> {
+        fs::write(root.join(".arbiter/units.toml"), record).expect("the folder is writable");
+        let found = graphed(&root.to_string_lossy()).expect("the folder exists");
+        arbiter::logic::laws::findings(&found)
+            .into_iter()
+            .filter(|finding| finding.rule.as_deref() == Some("unparsable-user-record"))
+            .map(|finding| (finding.line, finding.reason))
+            .collect()
+    };
+
+    let mistyped = told("[units.\".\"]\npublished = true\n");
+    assert_eq!(
+        mistyped.len(),
+        1,
+        "a value of the wrong type is one finding"
+    );
+    assert_eq!(mistyped[0].0, Some(2), "named at the line it is written on");
+    assert!(
+        mistyped[0].1.contains("expected a string"),
+        "{}",
+        mistyped[0].1
+    );
+
+    let misspelled = told("[units.\".\"]\nvisiblity = [\"apps/*\"]\n");
+    assert_eq!(
+        misspelled.len(),
+        1,
+        "a key the record does not know is one finding"
+    );
+    assert!(misspelled[0].1.contains("visiblity"), "{}", misspelled[0].1);
+
+    let inner = told("[units.\".\".inner.\"src\"]\ndeps = \"src/domain\"\n");
+    assert_eq!(
+        inner.len(),
+        1,
+        "a folder's entry is held to its form as a unit's is"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_broken_reference_is_named_never_read_as_virgin() {
     let root = std::env::temp_dir().join(format!("arbiter-record-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);

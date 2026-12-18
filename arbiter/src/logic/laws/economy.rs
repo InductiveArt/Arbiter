@@ -1,7 +1,6 @@
 use crate::domain::finding::line_at;
 use crate::domain::finding::Finding;
 use crate::logic::core::declarations::declared;
-use crate::logic::core::declarations::published;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::graph::Graph;
 use crate::logic::core::repository::is_test;
@@ -32,9 +31,13 @@ pub fn economy_law() -> Law {
 
 // A public symbol no file but its own uses is named, inviting deletion.
 pub fn winnow(found: &Graph) -> Vec<Finding> {
-    let units = declared(&found.root);
+    let units = declared(&found.root).unwrap_or_default();
     let outward: Vec<bool> = (0..found.repo.units.len())
-        .map(|unit| published(&units, &found.repo.unit_name(unit)))
+        .map(|unit| {
+            units
+                .get(&found.repo.unit_name(unit))
+                .is_some_and(|declaration| declaration.published.is_some())
+        })
         .collect();
     let mut findings = Vec::new();
     for (index, def) in found.defs.iter().enumerate() {

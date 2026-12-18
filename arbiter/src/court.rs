@@ -178,53 +178,25 @@ fn snapshot(run: &GateRun) -> serde_json::Value {
 
 // The written unit declarations, so the panel shows intent beside the real.
 fn declared_units(run: &GateRun) -> Vec<serde_json::Value> {
-    let Ok(text) = fs::read_to_string(
-        run.root()
-            .join(crate::logic::core::declarations::DECLARATIONS),
-    ) else {
-        return Vec::new();
-    };
-    let Ok(parsed) = text.parse::<toml::Value>() else {
-        return Vec::new();
-    };
-    let Some(units) = parsed.get("units").and_then(toml::Value::as_table) else {
-        return Vec::new();
-    };
-    let listed = |value: &toml::Value, field: &str| -> Vec<String> {
-        value
-            .get(field)
-            .and_then(toml::Value::as_array)
-            .map(|list| {
-                list.iter()
-                    .filter_map(toml::Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    units
-        .iter()
-        .map(|(name, value)| {
-            let inner: Vec<serde_json::Value> = value
-                .get("inner")
-                .and_then(toml::Value::as_table)
-                .map(|table| {
-                    table
-                        .iter()
-                        .map(|(path, node)| {
-                            serde_json::json!({
-                                "path": path,
-                                "deps": listed(node, "deps"),
-                                "visibility": listed(node, "visibility"),
-                            })
-                        })
-                        .collect()
+    crate::logic::core::declarations::declared(run.root())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, declaration)| {
+            let inner: Vec<serde_json::Value> = declaration
+                .inner
+                .into_iter()
+                .map(|(path, node)| {
+                    serde_json::json!({
+                        "path": path,
+                        "deps": node.deps.unwrap_or_default(),
+                        "visibility": node.visibility.unwrap_or_default(),
+                    })
                 })
-                .unwrap_or_default();
+                .collect();
             serde_json::json!({
                 "name": name,
-                "deps": listed(value, "deps"),
-                "visibility": listed(value, "visibility"),
+                "deps": declaration.deps.unwrap_or_default(),
+                "visibility": declaration.visibility.unwrap_or_default(),
                 "inner": inner,
             })
         })

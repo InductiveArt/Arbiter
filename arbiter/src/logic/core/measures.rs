@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use crate::logic::core::declarations::declared;
 use crate::logic::core::declarations::fits;
+use crate::logic::core::declarations::Declaration;
 use crate::logic::core::graph::strongly_connected;
 use crate::logic::core::graph::Graph;
 use crate::logic::core::repository::is_test;
@@ -91,7 +93,7 @@ pub fn sibling_cycles(found: &Graph) -> Vec<(String, Vec<String>)> {
 // Every resolved cross-unit edge of the code units, with whether it breaks
 // the declarations: the drawable truth, declared against real.
 pub fn drawn(found: &Graph) -> Vec<(String, String, bool)> {
-    let units = declared(&found.root);
+    let units = declared(&found.root).unwrap_or_default();
     let mut pairs: BTreeSet<(String, String)> = BTreeSet::new();
     for edge in &found.edges {
         let owner = found.defs[edge.def].unit;
@@ -175,24 +177,16 @@ pub fn sibling_graphs(
     graphs
 }
 
-// One field of one unit's declaration, as the written list; None where the
-// unit or the field stays undeclared, which binds nothing.
-pub fn listed(units: &toml::value::Table, name: &str, field: &str) -> Option<Vec<String>> {
-    let list = units.get(name)?.get(field)?.as_array()?;
-    Some(
-        list.iter()
-            .filter_map(toml::Value::as_str)
-            .map(str::to_string)
-            .collect(),
-    )
-}
-
 // Whether one resolved edge stands inside the declarations, both ways: the
 // owner's visibility invites the user, and the user's deps name the owner.
-pub fn sanctioned(units: &toml::value::Table, user: &str, owner: &str) -> (bool, bool) {
-    let invited = listed(units, owner, "visibility")
+pub fn sanctioned(units: &BTreeMap<String, Declaration>, user: &str, owner: &str) -> (bool, bool) {
+    let invited = units
+        .get(owner)
+        .and_then(|declaration| declaration.visibility.as_ref())
         .is_none_or(|patterns| patterns.iter().any(|pattern| fits(pattern, user)));
-    let declared =
-        listed(units, user, "deps").is_none_or(|declared| declared.contains(&owner.to_string()));
+    let declared = units
+        .get(user)
+        .and_then(|declaration| declaration.deps.as_ref())
+        .is_none_or(|deps| deps.iter().any(|dep| dep == owner));
     (invited, declared)
 }

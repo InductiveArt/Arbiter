@@ -1,12 +1,11 @@
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
 use crate::domain::finding::Finding;
+use crate::logic::core::declarations::declared;
 use crate::logic::core::declarations::DECLARATIONS;
 use crate::logic::core::graph::Graph;
-use crate::logic::core::measures::listed;
 use crate::logic::core::measures::sanctioned;
 use crate::logic::core::measures::shown;
 use crate::logic::core::rule;
@@ -51,20 +50,23 @@ pub fn boundaries_law() -> Law {
 // The declared unit graph, held against the resolved one. A unit declaring nothing is
 // unchecked: the file is adopted one unit at a time, the way a baseline is.
 fn instances(found: &Graph) -> Vec<Finding> {
-    let Ok(text) = fs::read_to_string(found.root.join(DECLARATIONS)) else {
+    let units = match declared(&found.root) {
+        Ok(units) => units,
+        Err(broken) => {
+            return vec![Finding::integrity(
+                Path::new(DECLARATIONS),
+                broken.line,
+                "unparsable-user-record",
+                format!(
+                    "{DECLARATIONS} does not parse; the declared boundaries cannot be read: {}",
+                    broken.reason
+                ),
+            )];
+        }
+    };
+    if units.is_empty() {
         return Vec::new();
-    };
-    let Ok(parsed) = text.parse::<toml::Value>() else {
-        return vec![Finding::integrity(
-            Path::new(DECLARATIONS),
-            0,
-            "unparsable-user-record",
-            format!("{DECLARATIONS} does not parse; the declared boundaries cannot be read"),
-        )];
-    };
-    let Some(units) = parsed.get("units").and_then(toml::Value::as_table) else {
-        return Vec::new();
-    };
+    }
     let mut findings = Vec::new();
     // Each resolved edge between two different units, as (user, owner, first user file).
     let mut between: BTreeSet<(String, String)> = BTreeSet::new();
@@ -81,9 +83,12 @@ fn instances(found: &Graph) -> Vec<Finding> {
         }
     }
     for (user, owned, file, line) in &witness {
-        let (invited, declared) = sanctioned(units, user, owned);
+        let (invited, declared) = sanctioned(&units, user, owned);
         if !invited {
-            let patterns = listed(units, owned, "visibility").unwrap_or_default();
+            let patterns = units
+                .get(owned)
+                .and_then(|declaration| declaration.visibility.clone())
+                .unwrap_or_default();
             findings.push(Finding::integrity(
                 file,
                 *line,
@@ -103,7 +108,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
             ));
         }
     }
-    for (name, _) in units {
+    for (name, declaration) in &units {
         // A declaration of no unit holds nothing: its grants and deps are not weighed.
         if !(0..found.repo.units.len()).any(|unit| shown(found, unit) == *name) {
             findings.push(Finding::integrity(
@@ -114,7 +119,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
             ));
             continue;
         }
-        if let Some(patterns) = listed(units, name, "visibility") {
+        if let Some(patterns) = &declaration.visibility {
             // A starred grant spans units that may not exist yet; only a named one can be stale.
             for pattern in patterns {
                 if pattern.contains('*') {
@@ -122,7 +127,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
                 }
                 let used = between
                     .iter()
-                    .any(|(user, owned)| owned == name && *user == pattern);
+                    .any(|(user, owned)| owned == name && user == pattern);
                 if !used {
                     findings.push(Finding::integrity(
                         Path::new(DECLARATIONS),
@@ -133,7 +138,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
                 }
             }
         }
-        if let Some(declared) = listed(units, name, "deps") {
+        if let Some(declared) = &declaration.deps {
             for dependency in declared {
                 let used = between.contains(&(name.clone(), dependency.clone()));
                 if !used {
