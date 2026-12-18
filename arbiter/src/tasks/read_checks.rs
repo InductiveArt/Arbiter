@@ -256,7 +256,6 @@ mod tests {
     use super::read_checks;
     use crate::domain::diagnostic::Diagnostic;
     use crate::domain::ecosystem::Reader;
-    use crate::domain::file::File;
     use crate::domain::finding::Finding;
     use crate::domain::folder::Folder;
     use crate::domain::read_checks::CheckVerdict;
@@ -341,11 +340,7 @@ mod tests {
     // An exit with 0 of a program that staged one file with the content given.
     fn staging(file: &str, content: &str) -> SubprocessExit {
         SubprocessExit {
-            staged: vec![File {
-                path: PathBuf::from(file),
-                bytes: content.len() as u64,
-                digest: Digest::of(content.as_bytes()),
-            }],
+            staged: vec![Digest::file(Path::new(file), content.as_bytes())],
             ..exit(0, "")
         }
     }

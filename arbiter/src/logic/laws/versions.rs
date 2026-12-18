@@ -78,13 +78,12 @@ fn split_version(root: &Path, repo: &Repo, languages: &[&dyn Language]) -> Vec<F
             let Some(anchor) = seen.values().min() else {
                 continue;
             };
-            findings.push(Finding {
-                check: "integrity".to_string(),
-                file: anchor.clone(),
-                line: None,
-                rule: Some("split-version".to_string()),
-                reason: format!("{name} is locked at {}", places.join(" and ")),
-            });
+            findings.push(Finding::integrity(
+                anchor,
+                0,
+                "split-version",
+                format!("{name} is locked at {}", places.join(" and ")),
+            ));
         }
     }
     findings

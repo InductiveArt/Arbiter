@@ -20,14 +20,12 @@ pub fn edges(readings: &[Reading], mine: usize, defs: &[Def], repo: &Repo) -> Ve
     let modules = Modules::of(readings, mine, defs);
     let mut edges = Vec::new();
     for reading in readings {
-        let unit = repo.unit_of(&reading.file);
         let mut reached = |found: Vec<usize>, line: usize| {
-            edges.extend(found.into_iter().map(|def| Edge {
-                def,
-                file: reading.file.clone(),
-                line,
-                unit,
-            }));
+            edges.extend(
+                found
+                    .into_iter()
+                    .map(|def| Edge::used(def, &reading.file, line, repo)),
+            );
         };
         for import in &reading.imports {
             let found =

@@ -107,7 +107,6 @@ mod tests {
             .iter()
             .map(|path| Unit {
                 path: PathBuf::from(path),
-                markers: Vec::new(),
                 files: files
                     .iter()
                     .filter(|(file, _)| {
@@ -119,6 +118,7 @@ mod tests {
                         digest: digest.to_string(),
                     })
                     .collect(),
+                ..Unit::default()
             })
             .collect();
         Repo {

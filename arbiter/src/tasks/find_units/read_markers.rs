@@ -61,13 +61,7 @@ mod tests {
             fs::create_dir_all(file.parent().expect("a file sits in a folder"))
                 .expect("the folder is made");
             fs::write(&file, content).expect("the file is written");
-            let mut digest = Digest::new();
-            digest.eat(content.as_bytes());
-            listed.push(File {
-                path: PathBuf::from(path),
-                bytes: content.len() as u64,
-                digest: digest.hex(),
-            });
+            listed.push(Digest::file(Path::new(path), content.as_bytes()));
         }
         (root, listed)
     }
@@ -80,9 +74,7 @@ mod tests {
                 has: has.iter().map(|key| key.to_string()).collect(),
                 lacks: lacks.iter().map(|key| key.to_string()).collect(),
             }),
-            tools: Vec::new(),
-            environments: Vec::new(),
-            configs: Vec::new(),
+            ..Ecosystem::default()
         }
     }
 

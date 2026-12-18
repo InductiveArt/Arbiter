@@ -107,8 +107,7 @@ mod tests {
             name: name.to_string(),
             run: vec!["true".to_string()],
             fix: Some(vec!["sh".to_string(), "-c".to_string(), script.to_string()]),
-            findings: None,
-            prepared: false,
+            ..Tool::default()
         }
     }
 
@@ -127,7 +126,6 @@ mod tests {
         let ecosystem = Ecosystem {
             name: "python".to_string(),
             marker: "pyproject.toml".to_string(),
-            members_only: None,
             tools: vec![
                 tool("format_python", "printf A > src/a.py"),
                 tool("lint_python", "true"),
@@ -136,17 +134,16 @@ mod tests {
                     "printf new > src/new.py; rm src/old.py; exit 1",
                 ),
             ],
-            environments: Vec::new(),
-            configs: Vec::new(),
+            ..Ecosystem::default()
         };
         let app = Unit {
             path: PathBuf::from("app"),
             markers: vec![Marker {
                 path: PathBuf::from("app/pyproject.toml"),
                 ecosystem: "python".to_string(),
-                members_only: false,
+                ..Marker::default()
             }],
-            files: Vec::new(),
+            ..Unit::default()
         };
         let mut context = TaskContext::new(
             TaskAttemptId::new(RunId::next(), "repair_units", 1),

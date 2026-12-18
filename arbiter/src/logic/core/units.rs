@@ -113,8 +113,7 @@ pub fn group_files_by_unit(files: &[File], markers: &[Marker]) -> Vec<Unit> {
 fn unit(folder: &Path) -> Unit {
     Unit {
         path: folder.to_path_buf(),
-        markers: Vec::new(),
-        files: Vec::new(),
+        ..Unit::default()
     }
 }
 
@@ -144,7 +143,7 @@ mod tests {
             .map(|(path, ecosystem)| Marker {
                 path: PathBuf::from(path),
                 ecosystem: ecosystem.to_string(),
-                members_only: false,
+                ..Marker::default()
             })
             .collect()
     }

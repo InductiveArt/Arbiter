@@ -1,3 +1,7 @@
+use std::path::Path;
+
+use crate::domain::file::File;
+
 // 128-bit FNV-1a: stable across runs and platforms, fast, and wide enough for
 // a local cache whose adversary is chance, never an attacker.
 pub struct Digest(u128);
@@ -26,6 +30,16 @@ impl Digest {
         let mut digest = Digest::new();
         digest.eat(bytes);
         digest.hex()
+    }
+
+    // A file as its content tells it: its path, its size and the digest of
+    // what it holds.
+    pub fn file(path: &Path, content: &[u8]) -> File {
+        File {
+            path: path.to_path_buf(),
+            bytes: content.len() as u64,
+            digest: Digest::of(content),
+        }
     }
 }
 

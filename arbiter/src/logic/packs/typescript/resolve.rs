@@ -59,23 +59,13 @@ pub fn edges(
             let ending = format!("/{contract}.proto");
             for (index, def) in defs.iter().enumerate() {
                 if def.name == *name && def.file.to_string_lossy().ends_with(&ending) {
-                    edges.push(Edge {
-                        def: index,
-                        file: file.clone(),
-                        line: *line,
-                        unit: repo.unit_of(file),
-                    });
+                    edges.push(Edge::used(index, file, *line, repo));
                 }
             }
         }
         if let Some(entry) = routes.lead(file, from).file() {
             for index in modules.definitions(entry, name) {
-                edges.push(Edge {
-                    def: index,
-                    file: file.clone(),
-                    line: *line,
-                    unit: repo.unit_of(file),
-                });
+                edges.push(Edge::used(index, file, *line, repo));
             }
         }
     }

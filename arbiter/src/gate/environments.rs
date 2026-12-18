@@ -300,9 +300,9 @@ mod tests {
             markers: vec![Marker {
                 path: PathBuf::from(path).join("unit.toml"),
                 ecosystem: "x".to_string(),
-                members_only: false,
+                ..Marker::default()
             }],
-            files: Vec::new(),
+            ..Unit::default()
         }
     }
 
@@ -317,15 +317,13 @@ mod tests {
         Ecosystem {
             name: "x".to_string(),
             marker: "unit.toml".to_string(),
-            members_only: None,
-            tools: Vec::new(),
             environments: vec![Environment {
                 lock: "x.lock".to_string(),
                 prepare: vec!["sh".to_string(), "-c".to_string(), script],
                 folder: "env".to_string(),
                 variables: [("X_ENV".to_string(), "{environment}".to_string())].into(),
             }],
-            configs: Vec::new(),
+            ..Ecosystem::default()
         }
     }
 

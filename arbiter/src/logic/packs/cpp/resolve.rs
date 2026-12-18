@@ -20,12 +20,7 @@ pub fn edges(readings: &[Reading], mine: usize, defs: &[Def], repo: &Repo) -> Ve
                 .any(|name| *name == header || name.ends_with(&format!("/{header}")));
             let called = reading.calls.iter().find(|call| call.name == def.name);
             if let (true, Some(call)) = (included, called) {
-                edges.push(Edge {
-                    def: index,
-                    file: reading.file.clone(),
-                    line: call.line,
-                    unit: repo.unit_of(&reading.file),
-                });
+                edges.push(Edge::used(index, &reading.file, call.line, repo));
             }
         }
     }

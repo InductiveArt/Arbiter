@@ -89,8 +89,7 @@ mod tests {
             .iter()
             .map(|path| Unit {
                 path: PathBuf::from(path),
-                markers: Vec::new(),
-                files: Vec::new(),
+                ..Unit::default()
             })
             .collect();
 

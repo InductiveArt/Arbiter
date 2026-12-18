@@ -9,7 +9,7 @@ use serde_json::Value;
 // units, how to tell such a file that only lists members, the tools its
 // units are run through, in the order written, and how a lock prepares the
 // environment a tool may need.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Ecosystem {
     pub name: String,
     pub marker: String,
@@ -39,7 +39,7 @@ pub struct MembersOnly {
 // findings when it is, and whether it runs in the unit's prepared
 // environment. A word holding `{pack}` is given the folder the config files
 // are written to.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Tool {
     #[serde(rename = "tool")]
     pub name: String,
@@ -209,19 +209,16 @@ mod tests {
         let ecosystems = vec![Ecosystem {
             name: "python".to_string(),
             marker: "pyproject.toml".to_string(),
-            members_only: None,
             tools: vec![Tool {
                 name: "lint_python".to_string(),
                 run: vec!["ruff".to_string(), "check".to_string()],
-                fix: None,
-                findings: None,
-                prepared: false,
+                ..Tool::default()
             }],
-            environments: Vec::new(),
             configs: vec![Config {
                 name: "ruff.toml".to_string(),
                 content: "line-length = 100\n".to_string(),
             }],
+            ..Ecosystem::default()
         }];
         let written = serde_json::to_vec(&ecosystems).expect("the ecosystems encode");
         let back: Vec<Ecosystem> = serde_json::from_slice(&written).expect("the ecosystems decode");

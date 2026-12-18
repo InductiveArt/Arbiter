@@ -256,7 +256,7 @@ mod tests {
                         members_only: *members_only,
                     })
                     .collect(),
-                files: Vec::new(),
+                ..Unit::default()
             })
             .collect()
     }
@@ -289,18 +289,14 @@ mod tests {
         Ecosystem {
             name: name.to_string(),
             marker: "marker".to_string(),
-            members_only: None,
             tools: tools
                 .iter()
                 .map(|(name, run)| Tool {
                     name: name.to_string(),
                     run: words(run),
-                    fix: None,
-                    findings: None,
-                    prepared: false,
+                    ..Tool::default()
                 })
                 .collect(),
-            environments: Vec::new(),
             configs: configs
                 .iter()
                 .map(|(name, content)| Config {
@@ -308,6 +304,7 @@ mod tests {
                     content: content.to_string(),
                 })
                 .collect(),
+            ..Ecosystem::default()
         }
     }
 

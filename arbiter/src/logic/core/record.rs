@@ -2,7 +2,6 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::domain::finding::line_at;
 use crate::domain::finding::Finding;
 use crate::logic::core::declarations::fits;
 
@@ -43,13 +42,13 @@ pub fn read(root: &Path) -> (Vec<Subject>, Vec<Finding>) {
     let Ok(parsed) = text.parse::<toml::Value>() else {
         return (
             Vec::new(),
-            vec![Finding {
-                check: "ledger".to_string(),
-                file: place,
-                line: None,
-                rule: Some("unparsable-user-record".to_string()),
-                reason: format!("{SUPPRESSIONS} does not parse; the record quiets nothing"),
-            }],
+            vec![Finding::by(
+                "ledger",
+                &place,
+                0,
+                "unparsable-user-record",
+                format!("{SUPPRESSIONS} does not parse; the record quiets nothing"),
+            )],
         );
     };
     let entries = parsed
@@ -64,13 +63,7 @@ pub fn read(root: &Path) -> (Vec<Subject>, Vec<Finding>) {
     };
     let mut subjects = Vec::new();
     let mut findings = Vec::new();
-    let blanket = |reason: String| Finding {
-        check: "ledger".to_string(),
-        file: place.clone(),
-        line: None,
-        rule: Some("blanket-suppression".to_string()),
-        reason,
-    };
+    let blanket = |reason: String| Finding::by("ledger", &place, 0, "blanket-suppression", reason);
     for entry in &entries {
         let listed = |name: &str| -> Vec<String> {
             entry
@@ -150,15 +143,16 @@ pub fn stale(
         .iter()
         .enumerate()
         .filter(|(at, subject)| subject.language == language && !live.contains(at))
-        .map(|(_, subject)| Finding {
-            check: "integrity".to_string(),
-            file: PathBuf::from(SUPPRESSIONS),
-            line: line_at(subject.line),
-            rule: Some("stale-suppression".to_string()),
-            reason: format!(
-                "the suppression of unused-dependency on {} quiets nothing",
-                subject.package
-            ),
+        .map(|(_, subject)| {
+            Finding::integrity(
+                Path::new(SUPPRESSIONS),
+                subject.line,
+                "stale-suppression",
+                format!(
+                    "the suppression of unused-dependency on {} quiets nothing",
+                    subject.package
+                ),
+            )
         })
         .collect()
 }

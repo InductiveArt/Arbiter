@@ -209,11 +209,7 @@ mod tests {
 
     // A file as a program's exit tells it staged: by its path and digest.
     fn staged(file: &str, content: &str) -> File {
-        File {
-            path: PathBuf::from(file),
-            bytes: content.len() as u64,
-            digest: Digest::of(content.as_bytes()),
-        }
+        Digest::file(Path::new(file), content.as_bytes())
     }
 
     #[test]

@@ -27,12 +27,7 @@ pub fn suppressions(file: &Path, tree: &Tree, source: &str) -> Vec<Suppression> 
                 _ => None,
             };
             if let Some((text, blanket)) = recorded {
-                found.push(Suppression {
-                    file: file.to_path_buf(),
-                    line: capture.line,
-                    text,
-                    blanket,
-                });
+                found.push(Suppression::written(file, capture.line, text, blanket));
             }
         }
     }

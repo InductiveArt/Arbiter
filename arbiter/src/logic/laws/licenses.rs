@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::PathBuf;
+use std::path::Path;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::graph::Graph;
@@ -33,13 +33,13 @@ fn instances(found: &Graph) -> Vec<Finding> {
         return Vec::new();
     };
     let Ok(parsed) = text.parse::<toml::Value>() else {
-        return vec![Finding {
-            check: "licenses".to_string(),
-            file: PathBuf::from(LICENSES),
-            line: None,
-            rule: Some("unparsable-user-record".to_string()),
-            reason: format!("{LICENSES} does not parse"),
-        }];
+        return vec![Finding::by(
+            "licenses",
+            Path::new(LICENSES),
+            0,
+            "unparsable-user-record",
+            format!("{LICENSES} does not parse"),
+        )];
     };
     // No allow key is no policy yet, the seeded file's state; an empty list
     // written out allows nothing.
@@ -64,15 +64,13 @@ fn instances(found: &Graph) -> Vec<Finding> {
             if !seen.insert((package.clone(), license.clone())) {
                 continue;
             }
-            findings.push(Finding {
-                check: "licenses".to_string(),
-                file: place,
-                line: None,
-                rule: Some("unallowed-license".to_string()),
-                reason: format!(
-                    "{package} is licensed {license}, which the allowlist does not name"
-                ),
-            });
+            findings.push(Finding::by(
+                "licenses",
+                &place,
+                0,
+                "unallowed-license",
+                format!("{package} is licensed {license}, which the allowlist does not name"),
+            ));
         }
     }
     findings

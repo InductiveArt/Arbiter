@@ -14,22 +14,17 @@ pub fn suppressions(file: &Path, tree: &Tree, source: &str) -> Vec<Suppression> 
     for captures in trees::matches(SUPPRESSIONS, tree, source) {
         for capture in captures {
             if let Some(blanket) = suppression_of(&capture.text) {
-                found.push(Suppression {
-                    file: file.to_path_buf(),
-                    line: capture.line,
-                    text: capture.text.trim().to_string(),
+                found.push(Suppression::written(
+                    file,
+                    capture.line,
+                    capture.text.trim().to_string(),
                     blanket,
-                });
+                ));
             }
         }
     }
     for (text, line) in marked(tree.root_node(), source) {
-        found.push(Suppression {
-            file: file.to_path_buf(),
-            line,
-            text,
-            blanket: false,
-        });
+        found.push(Suppression::written(file, line, text, false));
     }
     found
 }

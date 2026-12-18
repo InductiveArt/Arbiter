@@ -503,11 +503,7 @@ fn the_tasks_view_tells_when_a_read_fires_and_every_limit_a_task_sets() {
     })
     .cached_when(|code: &u8| *code == 0);
     let alone = Task::new("seed", |_: &mut TaskContext, (): ()| {
-        Ok::<Unit, TaskFailure>(Unit {
-            path: PathBuf::new(),
-            markers: Vec::new(),
-            files: Vec::new(),
-        })
+        Ok::<Unit, TaskFailure>(Unit::default())
     });
     assert_eq!(
         tasks::shown(&[shaped, tested, alone]),

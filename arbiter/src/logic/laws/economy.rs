@@ -1,4 +1,3 @@
-use crate::domain::finding::line_at;
 use crate::domain::finding::Finding;
 use crate::logic::core::declarations::declared;
 use crate::logic::core::edge::Edge;
@@ -65,13 +64,7 @@ pub fn winnow(found: &Graph) -> Vec<Finding> {
                 format!("{} has no user but tests", def.name),
             )
         };
-        findings.push(Finding {
-            check: "winnow".to_string(),
-            file: def.file.clone(),
-            line: line_at(def.line),
-            rule: Some(name.to_string()),
-            reason,
-        });
+        findings.push(Finding::by("winnow", &def.file, def.line, name, reason));
     }
     findings.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
     findings

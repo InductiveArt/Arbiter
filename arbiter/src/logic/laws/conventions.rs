@@ -1,6 +1,5 @@
-use std::path::PathBuf;
+use std::path::Path;
 
-use crate::domain::finding::line_at;
 use crate::domain::finding::Finding;
 use crate::logic::core::conventions;
 use crate::logic::core::conventions::Recorded;
@@ -30,28 +29,30 @@ pub fn conventions_law() -> Law {
 // convention reaching nothing, so that no entry outlives the code it was
 // written for.
 fn instances(found: &Graph) -> Vec<Finding> {
-    let place = PathBuf::from(conventions::RECORD);
+    let place = Path::new(conventions::RECORD);
     let stated = match conventions::recorded(&found.root) {
         Ok(stated) => stated,
         Err(broken) => {
-            return vec![Finding {
-                check: "conventions".to_string(),
-                file: place,
-                line: None,
-                rule: Some("unparsable-user-record".to_string()),
-                reason: format!(
+            return vec![Finding::by(
+                "conventions",
+                place,
+                0,
+                "unparsable-user-record",
+                format!(
                     "{} does not parse; the record roots nothing: {broken}",
                     conventions::RECORD
                 ),
-            }];
+            )];
         }
     };
-    let stale = |stated: &Recorded, reason: String| Finding {
-        check: "conventions".to_string(),
-        file: place.clone(),
-        line: line_at(stated.line),
-        rule: Some("stale-convention".to_string()),
-        reason,
+    let stale = |stated: &Recorded, reason: String| {
+        Finding::by(
+            "conventions",
+            place,
+            stated.line,
+            "stale-convention",
+            reason,
+        )
     };
     let languages = languages(&found.packs);
     let mut findings = Vec::new();

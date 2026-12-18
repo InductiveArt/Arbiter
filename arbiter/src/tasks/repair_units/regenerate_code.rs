@@ -98,7 +98,6 @@ mod tests {
     use task_runner::contract::TaskAttemptId;
 
     use super::regenerate_code;
-    use crate::domain::file::File;
     use crate::domain::subprocess::Subprocess;
     use crate::domain::subprocess::SubprocessExit;
     use crate::logic::core::digest::Digest;
@@ -162,11 +161,10 @@ mod tests {
             signal: None,
             stdout: String::new(),
             stderr: "the generator told why\n".to_string(),
-            staged: vec![File {
-                path: PathBuf::from("gen/shop_pb.ts"),
-                bytes: content.len() as u64,
-                digest: Digest::of(content.as_bytes()),
-            }],
+            staged: vec![Digest::file(
+                Path::new("gen/shop_pb.ts"),
+                content.as_bytes(),
+            )],
         }
     }
 

@@ -89,10 +89,7 @@ mod tests {
             Ecosystem {
                 name: "python".to_string(),
                 marker: "pyproject.toml".to_string(),
-                members_only: None,
-                tools: Vec::new(),
-                environments: Vec::new(),
-                configs: Vec::new(),
+                ..Ecosystem::default()
             },
             Ecosystem {
                 name: "rust".to_string(),
@@ -101,9 +98,7 @@ mod tests {
                     has: vec!["workspace".to_string()],
                     lacks: vec!["package".to_string()],
                 }),
-                tools: Vec::new(),
-                environments: Vec::new(),
-                configs: Vec::new(),
+                ..Ecosystem::default()
             },
         ]
     }

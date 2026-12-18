@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::path::PathBuf;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::definition::Def;
@@ -71,13 +70,12 @@ fn cycles(defs: &[Def], edges: &[Edge], repo: &Repo) -> Vec<Finding> {
             .map(|&unit| repo.units[unit].path.to_string_lossy().to_string())
             .collect();
         names.sort();
-        findings.push(Finding {
-            check: "integrity".to_string(),
-            file: PathBuf::from(&names[0]),
-            line: None,
-            rule: Some("unit-cycle".to_string()),
-            reason: format!("units import each other: {}", names.join(", ")),
-        });
+        findings.push(Finding::integrity(
+            Path::new(&names[0]),
+            0,
+            "unit-cycle",
+            format!("units import each other: {}", names.join(", ")),
+        ));
     }
     findings
 }

@@ -48,18 +48,12 @@ pub fn edges(
     };
     let mut edges = Vec::new();
     for reading in readings {
-        let unit = repo.unit_of(&reading.file);
         for used in &reading.uses {
             let mut seen = HashSet::new();
             for def in modules.definitions(reading, &used.module, &used.name, &mut seen) {
                 // A path back into its own file, as an inline module writes, is no edge.
                 if defs[def].file != reading.file {
-                    edges.push(Edge {
-                        def,
-                        file: reading.file.clone(),
-                        line: used.line,
-                        unit,
-                    });
+                    edges.push(Edge::used(def, &reading.file, used.line, repo));
                 }
             }
         }

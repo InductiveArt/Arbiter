@@ -1,7 +1,10 @@
+use std::path::Path;
 use std::path::PathBuf;
 
 use serde::Deserialize;
 use serde::Serialize;
+
+use crate::logic::core::repository::Repo;
 
 // One use of a definition: the definition by its place in the graph, and the
 // file, line and unit using it.
@@ -11,4 +14,17 @@ pub struct Edge {
     pub file: PathBuf,
     pub line: usize,
     pub unit: usize,
+}
+
+impl Edge {
+    // A definition used from a line of a file, in the unit the repository
+    // places that file in.
+    pub fn used(def: usize, file: &Path, line: usize, repo: &Repo) -> Self {
+        Edge {
+            def,
+            file: file.to_path_buf(),
+            line,
+            unit: repo.unit_of(file),
+        }
+    }
 }

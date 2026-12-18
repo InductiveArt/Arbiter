@@ -17,15 +17,21 @@ pub struct Finding {
 }
 
 impl Finding {
-    // A dial unset or lowered, placed at the unit's config file.
-    pub fn dial(home: &Path, config: &str, rule: &str, reason: String) -> Self {
+    // A rule broken at a place, as the check that found it names both; a
+    // line of zero is no line.
+    pub fn by(check: &str, file: &Path, line: usize, rule: &str, reason: String) -> Self {
         Finding {
-            check: "ecosystem-dials".to_string(),
-            file: home.join(config),
-            line: None,
+            check: check.to_string(),
+            file: file.to_path_buf(),
+            line: line_at(line),
             rule: Some(rule.to_string()),
             reason,
         }
+    }
+
+    // A dial unset or lowered, placed at the unit's config file.
+    pub fn dial(home: &Path, config: &str, rule: &str, reason: String) -> Self {
+        Finding::by("ecosystem-dials", &home.join(config), 0, rule, reason)
     }
 
     // The finding as every JSON line and snapshot writes it; a finding with no
@@ -42,13 +48,7 @@ impl Finding {
 
     // A finding of the integrity check: a law's rule broken at a place.
     pub fn integrity(file: &Path, line: usize, rule: &str, reason: String) -> Self {
-        Finding {
-            check: "integrity".to_string(),
-            file: file.to_path_buf(),
-            line: line_at(line),
-            rule: Some(rule.to_string()),
-            reason,
-        }
+        Finding::by("integrity", file, line, rule, reason)
     }
 }
 

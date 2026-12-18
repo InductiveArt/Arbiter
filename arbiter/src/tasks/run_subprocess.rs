@@ -152,11 +152,10 @@ fn staged_files(base: &Path, folder: &Path) -> io::Result<Vec<File>> {
             files.extend(staged_files(base, &path)?);
         } else if kind.is_file() {
             let content = fs::read(&path)?;
-            files.push(File {
-                path: path.strip_prefix(base).unwrap_or(&path).to_path_buf(),
-                bytes: content.len() as u64,
-                digest: Digest::of(&content),
-            });
+            files.push(Digest::file(
+                path.strip_prefix(base).unwrap_or(&path),
+                &content,
+            ));
         }
     }
     files.sort_by(|one, other| one.path.cmp(&other.path));
@@ -205,7 +204,6 @@ mod tests {
 
     use super::run_subprocess;
     use crate::domain::ecosystem::Config;
-    use crate::domain::file::File;
     use crate::domain::subprocess::Subprocess;
     use crate::domain::subprocess::SubprocessExit;
     use crate::logic::core::digest::Digest;
@@ -354,16 +352,8 @@ mod tests {
         assert_eq!(
             exit.staged,
             [
-                File {
-                    path: PathBuf::from("a_pb.ts"),
-                    bytes: 3,
-                    digest: Digest::of(b"one"),
-                },
-                File {
-                    path: PathBuf::from("gen/b_pb.ts"),
-                    bytes: 3,
-                    digest: Digest::of(b"two"),
-                },
+                Digest::file(Path::new("a_pb.ts"), b"one"),
+                Digest::file(Path::new("gen/b_pb.ts"), b"two"),
             ],
             "a link is never followed"
         );

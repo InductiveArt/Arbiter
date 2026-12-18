@@ -19,12 +19,7 @@ pub fn edges(readings: &[Reading], mine: usize, defs: &[Def], repo: &Repo) -> Ve
                     .iter()
                     .any(|path| def.file.to_string_lossy().ends_with(path));
                 if imported {
-                    edges.push(Edge {
-                        def: index,
-                        file: reading.file.clone(),
-                        line: typeref.line,
-                        unit: repo.unit_of(&reading.file),
-                    });
+                    edges.push(Edge::used(index, &reading.file, typeref.line, repo));
                 }
             }
         }

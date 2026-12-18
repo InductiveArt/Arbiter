@@ -7,7 +7,6 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde::Serialize;
 
-use crate::domain::finding::line_at;
 use crate::domain::finding::Finding;
 use crate::logic::core::conventions;
 use crate::logic::core::graph::Graph;
@@ -56,20 +55,20 @@ pub fn counted(found: &Graph) -> Vec<Suppression> {
         .filter(|suppression| !suppression.blanket)
         .collect();
     for subject in crate::logic::core::record::read(&found.root).0 {
-        all.push(Suppression {
-            file: PathBuf::from(crate::logic::core::record::SUPPRESSIONS),
-            line: subject.line,
-            text: subject.identity(),
-            blanket: false,
-        });
+        all.push(Suppression::written(
+            Path::new(crate::logic::core::record::SUPPRESSIONS),
+            subject.line,
+            subject.identity(),
+            false,
+        ));
     }
     for stated in conventions::recorded(&found.root).unwrap_or_default() {
-        all.push(Suppression {
-            file: PathBuf::from(conventions::RECORD),
-            line: stated.line,
-            text: stated.identity(),
-            blanket: false,
-        });
+        all.push(Suppression::written(
+            Path::new(conventions::RECORD),
+            stated.line,
+            stated.identity(),
+            false,
+        ));
     }
     all.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
     all
@@ -101,12 +100,14 @@ fn kept(found: &Graph) -> Vec<Suppression> {
 pub fn blanket_findings(found: &Graph) -> Vec<Finding> {
     blankets(found)
         .into_iter()
-        .map(|suppression| Finding {
-            check: "ledger".to_string(),
-            file: suppression.file.clone(),
-            line: line_at(suppression.line),
-            rule: Some("blanket-suppression".to_string()),
-            reason: format!("{} quiets more than one named rule", suppression.text),
+        .map(|suppression| {
+            Finding::by(
+                "ledger",
+                &suppression.file,
+                suppression.line,
+                "blanket-suppression",
+                format!("{} quiets more than one named rule", suppression.text),
+            )
         })
         .collect()
 }
@@ -164,13 +165,13 @@ pub fn broken_record(root: &Path) -> Vec<Finding> {
     if serde_json::from_str::<serde_json::Value>(&text).is_ok() {
         return Vec::new();
     }
-    vec![Finding {
-        check: "ledger".to_string(),
-        file: std::path::PathBuf::from(REFERENCE),
-        line: None,
-        rule: Some("unparsable-user-record".to_string()),
-        reason: format!("{REFERENCE} does not parse; the signature cannot be read"),
-    }]
+    vec![Finding::by(
+        "ledger",
+        Path::new(REFERENCE),
+        0,
+        "unparsable-user-record",
+        format!("{REFERENCE} does not parse; the signature cannot be read"),
+    )]
 }
 
 pub fn reference(root: &Path) -> Option<Vec<(String, String)>> {
@@ -240,18 +241,18 @@ pub fn added<'found>(
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::Path;
 
     use super::added;
     use crate::logic::core::suppression::Suppression;
 
     fn one(line: usize) -> Suppression {
-        Suppression {
-            file: PathBuf::from("a.rs"),
+        Suppression::written(
+            Path::new("a.rs"),
             line,
-            text: "#[allow(clippy::x)]".to_string(),
-            blanket: false,
-        }
+            "#[allow(clippy::x)]".to_string(),
+            false,
+        )
     }
 
     #[test]

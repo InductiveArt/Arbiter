@@ -1,6 +1,5 @@
-use std::path::PathBuf;
+use std::path::Path;
 
-use crate::domain::finding::line_at;
 use crate::domain::finding::Finding;
 use crate::logic::core::graph::Graph;
 use crate::logic::core::pack::languages;
@@ -36,16 +35,15 @@ fn instances(found: &Graph) -> Vec<Finding> {
             .iter()
             .any(|language| language.label() == subject.language)
         {
-            findings.push(Finding {
-                check: "integrity".to_string(),
-                file: PathBuf::from(crate::logic::core::record::SUPPRESSIONS),
-                line: line_at(subject.line),
-                rule: Some("stale-suppression".to_string()),
-                reason: format!(
+            findings.push(Finding::integrity(
+                Path::new(crate::logic::core::record::SUPPRESSIONS),
+                subject.line,
+                "stale-suppression",
+                format!(
                     "{} is suppressed for {}, which no pack reads",
                     subject.package, subject.language
                 ),
-            });
+            ));
         }
     }
     findings.extend(crate::logic::ledger::blanket_findings(found));

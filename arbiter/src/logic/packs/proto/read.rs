@@ -35,12 +35,10 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
             let Some(rest) = told.strip_prefix("buf:lint:ignore") else {
                 continue;
             };
-            reading.suppressions.push(Suppression {
-                file: file.to_path_buf(),
-                line: capture.line,
-                blanket: rest.trim().is_empty(),
-                text: told,
-            });
+            let blanket = rest.trim().is_empty();
+            reading
+                .suppressions
+                .push(Suppression::written(file, capture.line, told, blanket));
         }
     }
     if !surface {
