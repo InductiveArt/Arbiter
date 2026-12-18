@@ -90,7 +90,6 @@ fn stands_on(count: usize, defs: &[Def], edges: &[Edge]) -> Vec<BTreeSet<usize>>
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
     use std::path::PathBuf;
 
     use super::cones;
@@ -124,12 +123,9 @@ mod tests {
             .collect();
         Repo {
             units,
-            roots: BTreeSet::new(),
             files: files.iter().map(|(file, _)| PathBuf::from(file)).collect(),
-            manifests: Vec::new(),
             lockfiles: vec![PathBuf::from("Cargo.lock")],
-            published: BTreeSet::new(),
-            foreign: Vec::new(),
+            ..Repo::default()
         }
     }
 

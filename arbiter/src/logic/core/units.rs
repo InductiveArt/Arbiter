@@ -38,8 +38,7 @@ pub fn find(root: &Path, languages: &[&dyn Language]) -> Result<FoundUnits, Stri
 }
 
 // The repository the graph reads, built from the units found: their files,
-// and what a law asks of the files by name: the manifests, the lockfiles and
-// the PUBLISHED marks.
+// and what a law asks of the files by name: the manifests and the lockfiles.
 pub fn repo(found: FoundUnits, languages: &[&dyn Language]) -> Repo {
     let lockfiles: HashSet<&str> = languages
         .iter()
@@ -61,11 +60,6 @@ pub fn repo(found: FoundUnits, languages: &[&dyn Language]) -> Repo {
         .iter()
         .flat_map(|unit| unit.markers.iter().map(|marker| marker.path.clone()))
         .collect();
-    let published = files
-        .iter()
-        .filter(|file| file.file_name().is_some_and(|name| name == "PUBLISHED"))
-        .map(|file| file.parent().unwrap_or(Path::new("")).to_path_buf())
-        .collect();
     Repo {
         units: found.units,
         roots: BTreeSet::new(),
@@ -75,7 +69,6 @@ pub fn repo(found: FoundUnits, languages: &[&dyn Language]) -> Repo {
             .cloned()
             .collect(),
         manifests: manifests.into_iter().collect(),
-        published,
         foreign: found.foreign,
         files,
     }

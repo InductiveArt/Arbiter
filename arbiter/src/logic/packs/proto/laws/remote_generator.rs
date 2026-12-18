@@ -38,7 +38,6 @@ pub fn instances(root: &Path, repo: &Repo) -> Vec<Finding> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
     use std::env;
     use std::fs;
     use std::path::PathBuf;
@@ -68,16 +67,11 @@ mod tests {
             fs::write(path, content).expect("the config is written");
         }
         let repo = Repo {
-            units: Vec::new(),
-            roots: BTreeSet::new(),
             files: configs
                 .iter()
                 .map(|(file, _)| PathBuf::from(file))
                 .collect(),
-            manifests: Vec::new(),
-            lockfiles: Vec::new(),
-            published: BTreeSet::new(),
-            foreign: Vec::new(),
+            ..Repo::default()
         };
         let told: Vec<(String, Option<u32>, String)> = instances(&root, &repo)
             .into_iter()

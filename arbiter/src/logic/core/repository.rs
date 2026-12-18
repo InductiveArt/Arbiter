@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::domain::unit::Unit;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Repo {
     pub units: Vec<Unit>,
     // The files whose symbols live by being named from outside the repository.
@@ -15,19 +15,12 @@ pub struct Repo {
     pub files: Vec<PathBuf>,
     pub manifests: Vec<PathBuf>,
     pub lockfiles: Vec<PathBuf>,
-    // Folders holding a PUBLISHED marker: that unit's surface serves users
-    // the repository cannot see.
-    pub published: BTreeSet<PathBuf>,
     // Folders holding their own .arbiter: other repositories, gated from
     // their own root. The scan names each one and never crosses its border.
     pub foreign: Vec<PathBuf>,
 }
 
 impl Repo {
-    pub fn is_published(&self, unit: usize) -> bool {
-        self.published.contains(&self.units[unit].path)
-    }
-
     pub fn unit_of(&self, file: &Path) -> usize {
         self.units
             .iter()
@@ -66,7 +59,6 @@ pub fn is_test(file: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
     use std::path::Path;
     use std::path::PathBuf;
 
@@ -84,12 +76,7 @@ mod tests {
                     files: Vec::new(),
                 })
                 .collect(),
-            roots: BTreeSet::new(),
-            files: Vec::new(),
-            manifests: Vec::new(),
-            lockfiles: Vec::new(),
-            published: BTreeSet::new(),
-            foreign: Vec::new(),
+            ..Repo::default()
         }
     }
 

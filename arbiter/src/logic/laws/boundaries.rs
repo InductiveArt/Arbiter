@@ -36,7 +36,7 @@ pub const RULES: &[Rule] = &[
         "stale-unit-declaration",
         "units",
         ".arbiter/units.toml",
-        "a declared unit dep is used; one never used is deleted",
+        "a declared unit exists and uses each dep it declares; a declaration of neither is deleted",
     ),
 ];
 
@@ -104,6 +104,16 @@ fn instances(found: &Graph) -> Vec<Finding> {
         }
     }
     for (name, _) in units {
+        // A declaration of no unit holds nothing: its grants and deps are not weighed.
+        if !(0..found.repo.units.len()).any(|unit| shown(found, unit) == *name) {
+            findings.push(Finding::integrity(
+                Path::new(DECLARATIONS),
+                0,
+                "stale-unit-declaration",
+                format!("{name} is declared and no unit sits there"),
+            ));
+            continue;
+        }
         if let Some(patterns) = listed(units, name, "visibility") {
             // A starred grant spans units that may not exist yet; only a named one can be stale.
             for pattern in patterns {

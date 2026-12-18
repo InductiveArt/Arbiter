@@ -13,6 +13,9 @@ const UNITS_SEED: &str = "\
 # # The units this one uses, held both ways: using an undeclared unit is a
 # # finding, and so is declaring one never used.
 # deps = [\"libs/other\"]
+# # Its surface serves users the repository cannot see, named here: no
+# # symbol of the unit is dead for want of a user inside.
+# published = \"the SDK our customers install\"
 #
 # [units.\"libs/example\".inner.\"src/api\"]
 # # Inside the unit the same two consents apply to a folder or a file, and a

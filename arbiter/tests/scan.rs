@@ -117,10 +117,38 @@ fn a_published_unit_keeps_its_unused_surface() {
     let flagged = arbiter::logic::laws::economy::winnow(&graph);
     assert_eq!(flagged.len(), 1, "an unused symbol is a finding");
 
-    fs::write(root.join("PUBLISHED"), "").expect("the folder is writable");
+    fs::create_dir_all(root.join(".arbiter")).expect("the folder is writable");
+    fs::write(
+        root.join(".arbiter/units.toml"),
+        "[units.\".\"]\npublished = \"read by programs outside this repository\"\n",
+    )
+    .expect("the folder is writable");
     let declared = graphed(&path).expect("the folder exists");
     let kept = arbiter::logic::laws::economy::winnow(&declared);
     assert!(kept.is_empty(), "a published surface holds no finding");
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_declaration_naming_no_unit_is_stale() {
+    let root = std::env::temp_dir().join(format!("arbiter-no-unit-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join(".arbiter")).expect("the folder is writable");
+    fs::write(root.join("kept.py"), "value = 1\n").expect("the folder is writable");
+    fs::write(
+        root.join(".arbiter/units.toml"),
+        "[units.\"libs/gone\"]\npublished = \"read by programs outside this repository\"\n",
+    )
+    .expect("the folder is writable");
+
+    let graph = graphed(&root.to_string_lossy()).expect("the folder exists");
+    let stale: Vec<String> = arbiter::logic::laws::findings(&graph)
+        .into_iter()
+        .filter(|finding| finding.rule.as_deref() == Some("stale-unit-declaration"))
+        .map(|finding| finding.reason)
+        .collect();
+    assert_eq!(stale, ["libs/gone is declared and no unit sits there"]);
 
     let _ = fs::remove_dir_all(&root);
 }

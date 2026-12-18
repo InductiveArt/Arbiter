@@ -1,8 +1,7 @@
 use std::collections::BTreeSet;
-use std::fs;
 
+use crate::logic::core::declarations::declared;
 use crate::logic::core::declarations::fits;
-use crate::logic::core::declarations::DECLARATIONS;
 use crate::logic::core::graph::strongly_connected;
 use crate::logic::core::graph::Graph;
 use crate::logic::core::repository::is_test;
@@ -92,12 +91,7 @@ pub fn sibling_cycles(found: &Graph) -> Vec<(String, Vec<String>)> {
 // Every resolved cross-unit edge of the code units, with whether it breaks
 // the declarations: the drawable truth, declared against real.
 pub fn drawn(found: &Graph) -> Vec<(String, String, bool)> {
-    let empty = toml::value::Table::new();
-    let units = fs::read_to_string(found.root.join(DECLARATIONS))
-        .ok()
-        .and_then(|text| text.parse::<toml::Value>().ok())
-        .and_then(|parsed| parsed.get("units").and_then(toml::Value::as_table).cloned())
-        .unwrap_or(empty);
+    let units = declared(&found.root);
     let mut pairs: BTreeSet<(String, String)> = BTreeSet::new();
     for edge in &found.edges {
         let owner = found.defs[edge.def].unit;

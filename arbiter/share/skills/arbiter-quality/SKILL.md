@@ -169,8 +169,7 @@ Each finding has one expected fix. A suppression is never one of them.
 
 - Any suppression, in any language. Ask, with the why.
 - `arbiter ledger sign .` - recording suppressions and third parties.
-- A `PUBLISHED` marker (a unit whose unused surface is deliberate).
-- Entries in `.arbiter/units.toml` (visibility, deps), `suppressions.toml` (each quiets one rule for named packages in stated units), `conventions.toml` (each names what one declared library uses unnamed: files by place, definitions by mark) and `licenses.toml` - agents draft; the user signs by committing.
+- Entries in `.arbiter/units.toml` (visibility, deps, and `published`: a unit whose unused surface serves users outside the repository, named in the entry), `suppressions.toml` (each quiets one rule for named packages in stated units), `conventions.toml` (each names what one declared library uses unnamed: files by place, definitions by mark) and `licenses.toml` - agents draft; the user signs by committing.
 - Deleting a test, skipping a test, or mocking away a service a test needs. A skip form (`it.skip`, `it.only`, `test.todo`, `#[ignore]`, `@pytest.mark.skip`) is a counted suppression, and a focused test fails the run.
 
 ## When to stop and tell the user

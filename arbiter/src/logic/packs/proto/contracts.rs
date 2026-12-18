@@ -245,17 +245,12 @@ mod tests {
             ],
         );
         let repo = Repo {
-            units: Vec::new(),
-            roots: Default::default(),
-            files: Vec::new(),
             manifests: vec![
                 PathBuf::from("api/buf.yaml"),
                 PathBuf::from("api/Cargo.toml"),
                 PathBuf::from("tests/fixture/buf.yaml"),
             ],
-            lockfiles: Vec::new(),
-            published: Default::default(),
-            foreign: Vec::new(),
+            ..Repo::default()
         };
 
         let recorded = references(&root, &repo);

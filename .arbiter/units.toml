@@ -109,6 +109,9 @@ deps = [
 deps = []
 
 
+[units."task_runner"]
+published = "the runner's public surface serves users outside this repository"
+
 [units."task_runner".inner."src"]
 deps = ["proto"]
 
