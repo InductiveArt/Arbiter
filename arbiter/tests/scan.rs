@@ -742,6 +742,41 @@ fn a_typescript_call_is_held_to_the_function_it_reaches() {
 }
 
 #[test]
+fn an_image_whose_digest_a_template_fills_in_is_named_by_digest() {
+    let root = std::env::temp_dir().join(format!("arbiter-chart-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("chart/templates")).expect("the folder is writable");
+    fs::write(
+        root.join("chart/templates/api.yaml"),
+        "apiVersion: apps/v1\nkind: Deployment\nspec:\n  template:\n    spec:\n      containers:\n        - name: api\n          image: \"{{ .Values.image.repository }}@{{ .Values.image.digest }}\"\n        - name: side\n          image: \"{{ .Values.image.repository }}:{{ .Values.image.tag }}\"\n",
+    )
+    .expect("the folder is writable");
+
+    let graph = graphed(&root.to_string_lossy()).expect("the folder exists");
+    let shown: Vec<String> = graph
+        .packs
+        .iter()
+        .find(|pack| pack.language().label() == "infra")
+        .expect("the infra pack exists")
+        .integrity(&graph.root, &graph.repo)
+        .iter()
+        .filter(|finding| finding.rule.as_deref() == Some("unpinned-image"))
+        .map(|finding| format!("{} {}", finding.line.unwrap_or(0), finding.reason))
+        .collect();
+    // Nothing but a digest may follow the at sign, whatever the template
+    // fills in; a tag a template fills in is a tag all the same.
+    assert_eq!(
+        shown,
+        [
+            "10 {{ .Values.image.repository }}:{{ .Values.image.tag }} is pulled by tag; \
+          an image is named by digest, never by a tag alone"
+        ]
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_broken_unit_declaration_is_named_never_read_as_virgin() {
     let root = std::env::temp_dir().join(format!("arbiter-units-record-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);

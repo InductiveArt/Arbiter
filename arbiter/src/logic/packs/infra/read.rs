@@ -51,7 +51,9 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<Reading> {
             .trim_matches('"')
             .trim_matches('\'')
             .to_string();
-        if image.is_empty() || image.contains("@sha256:") {
+        // Nothing but a digest may follow the at sign, so one a template
+        // fills in is a digest whatever its value.
+        if image.is_empty() || image.contains("@sha256:") || image.contains("@{{") {
             continue;
         }
         reading.floating.push(FloatingImage {
