@@ -13,6 +13,7 @@ use crate::logic::packs::python::distributions::normalized;
 use crate::logic::packs::python::distributions::Declared;
 use crate::logic::packs::python::language::handles;
 use crate::logic::packs::python::language::ADAPTER;
+use crate::logic::packs::python::modules::landing;
 use crate::logic::packs::python::reading::Reading;
 
 // The mirror of an undeclared distribution: one a manifest declares and no
@@ -26,21 +27,39 @@ pub fn instances(
 ) -> Vec<Finding> {
     let provided = pinned(ADAPTER);
     let known = distribution_map();
+    // The units some manifest declares, each by the distribution its own
+    // manifest names: only an import landing in one of them reaches more
+    // than its first name says, so a repository declaring none resolves none.
+    let members: HashMap<usize, &String> = declared
+        .iter()
+        .filter_map(|(unit, entry)| Some((*unit, entry.name.as_ref()?)))
+        .filter(|(_, name)| declared.values().any(|entry| entry.dev.contains(*name)))
+        .collect();
+    let mut landed: HashMap<(&str, Option<&str>), Option<&String>> = HashMap::new();
     let mut reached: HashMap<usize, HashSet<String>> = HashMap::new();
     for reading in readings {
-        let modules = reading
+        let spoken = reading
             .imports
             .iter()
-            .map(|import| &import.module)
-            .chain(reading.plains.iter().map(|plain| &plain.module));
-        for module in modules {
+            .map(|import| (&import.module, Some(import.name.as_str())))
+            .chain(reading.plains.iter().map(|plain| (&plain.module, None)));
+        let seen = reached.entry(repo.unit_of(&reading.file)).or_default();
+        for (module, name) in spoken {
             let top = module.split('.').next().unwrap_or(module);
-            let distribution =
-                normalized(&known.get(top).cloned().unwrap_or_else(|| top.to_string()));
-            reached
-                .entry(repo.unit_of(&reading.file))
-                .or_default()
-                .insert(distribution);
+            seen.insert(normalized(
+                &known.get(top).cloned().unwrap_or_else(|| top.to_string()),
+            ));
+            if members.is_empty() {
+                continue;
+            }
+            // An import landing in such a unit reaches the distribution its
+            // manifest names, whatever its packages are called: a namespace
+            // shared by several units names none of them.
+            let member = *landed.entry((module.as_str(), name)).or_insert_with(|| {
+                let file = landing(module, name, &repo.files)?;
+                members.get(&repo.unit_of(&file)).copied()
+            });
+            seen.extend(member.cloned());
         }
     }
     let mut coded: HashSet<usize> = HashSet::new();

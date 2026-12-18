@@ -993,3 +993,39 @@ fn a_name_javascript_imports_is_used_and_javascript_holds_no_finding() {
         "no finding lands in JavaScript: {scripted:?}"
     );
 }
+
+#[test]
+fn a_workspace_member_is_reached_under_whatever_name_its_package_is_imported() {
+    let member = |name: &str| format!("[project]\nname = \"{name}\"\nversion = \"0\"\n");
+    let written = Written::new(
+        "member-name",
+        &[
+            ("libs/shapes/pyproject.toml", &member("kit-shapes")),
+            (
+                "libs/shapes/src/kit/shapes/__init__.py",
+                "def area() -> int:\n    return 1\n",
+            ),
+            ("libs/colors/pyproject.toml", &member("kit-colors")),
+            (
+                "libs/colors/src/kit/colors.py",
+                "def tint() -> int:\n    return 1\n",
+            ),
+            (
+                "app/pyproject.toml",
+                "[project]\nname = \"kit-app\"\nversion = \"0\"\n\
+                 dependencies = [\"kit-shapes\", \"kit-colors\", \"kit-gone\"]\n",
+            ),
+            (
+                "app/src/kit/app/run.py",
+                "from kit import colors\nfrom kit.shapes import area\n\n\n\
+                 def run() -> int:\n    return area() + colors.tint()\n",
+            ),
+        ],
+    );
+
+    assert_eq!(
+        written.told("unused-dependency"),
+        ["app/pyproject.toml kit-gone is declared, and nothing in the unit reaches it"],
+        "a namespace package reaches the member whose manifest names the distribution"
+    );
+}

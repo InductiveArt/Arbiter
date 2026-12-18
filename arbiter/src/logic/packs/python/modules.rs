@@ -93,6 +93,12 @@ fn manifest_entries(source: &str) -> Vec<String> {
     modules
 }
 
+// The file of the repository an import lands in: its module's own, or the
+// module a name taken from a package without an init file stands for.
+pub fn landing(module: &str, name: Option<&str>, files: &[PathBuf]) -> Option<PathBuf> {
+    module_file(module, files).or_else(|| module_file(&dotted(module, name?), files))
+}
+
 pub fn module_file(module: &str, files: &[PathBuf]) -> Option<PathBuf> {
     files
         .iter()

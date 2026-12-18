@@ -10,8 +10,7 @@ use crate::logic::packs::python::distributions::normalized;
 use crate::logic::packs::python::distributions::standard;
 use crate::logic::packs::python::distributions::Declared;
 use crate::logic::packs::python::language::ADAPTER;
-use crate::logic::packs::python::modules::dotted;
-use crate::logic::packs::python::modules::module_file;
+use crate::logic::packs::python::modules::landing;
 use crate::logic::packs::python::reading::Reading;
 
 // A module imported from no distribution the unit declares, named once per
@@ -55,12 +54,7 @@ pub fn instances(
             continue;
         }
         let top = module.split('.').next().unwrap_or(module);
-        // A package without an init file is known by the modules taken from it.
-        let taken = symbol.map(|symbol| dotted(module, symbol));
-        let held = [Some(module), taken.as_ref()]
-            .into_iter()
-            .flatten()
-            .any(|path| module_file(path, &repo.files).is_some());
+        let held = landing(module, symbol.map(String::as_str), &repo.files).is_some();
         if standard(top) || held {
             continue;
         }

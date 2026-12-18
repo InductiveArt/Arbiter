@@ -34,6 +34,9 @@ pub fn normalized(name: &str) -> String {
 #[derive(Default)]
 pub struct Declared {
     pub manifest: PathBuf,
+    // The distribution the unit is, as its manifest names it: what another
+    // unit declares to use it, whatever its packages are called.
+    pub name: Option<String>,
     pub shipped: HashSet<String>,
     pub dev: HashSet<String>,
 }
@@ -52,6 +55,11 @@ pub fn declared_distributions(root: &Path, repo: &Repo) -> HashMap<usize, Declar
         };
         let entry = declared.entry(repo.unit_of(manifest)).or_default();
         entry.manifest = manifest.clone();
+        entry.name = parsed
+            .get("project")
+            .and_then(|project| project.get("name"))
+            .and_then(toml::Value::as_str)
+            .map(normalized);
         let mut ships: Vec<&toml::Value> = Vec::new();
         ships.extend(
             parsed
