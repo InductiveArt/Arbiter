@@ -5,9 +5,9 @@ use std::path::Path;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::language::pinned;
-use crate::logic::core::record;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
+use crate::logic::core::subjects;
 use crate::logic::core::trees;
 use crate::logic::packs::typescript::language::grammar;
 use crate::logic::packs::typescript::language::handles;
@@ -72,7 +72,7 @@ pub fn instances(
         .values()
         .filter_map(|entry| entry.own.clone())
         .collect();
-    let (subjects, _) = record::read(root);
+    let (subjects, _) = subjects::read(root);
     let mut live: HashSet<usize> = HashSet::new();
     let mut findings = Vec::new();
     for (unit, entry) in declared {
@@ -101,7 +101,7 @@ pub fn instances(
                     continue;
                 }
             }
-            if let Some(at) = record::quiets(&subjects, "typescript", &name, package) {
+            if let Some(at) = subjects::quiets(&subjects, "typescript", &name, package) {
                 live.insert(at);
                 continue;
             }
@@ -113,6 +113,6 @@ pub fn instances(
             ));
         }
     }
-    findings.extend(record::stale(&subjects, "typescript", &live));
+    findings.extend(subjects::stale(&subjects, "typescript", &live));
     findings
 }

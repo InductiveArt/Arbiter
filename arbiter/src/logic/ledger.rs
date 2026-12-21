@@ -54,9 +54,9 @@ pub fn counted(found: &Graph) -> Vec<Suppression> {
         .into_iter()
         .filter(|suppression| !suppression.blanket)
         .collect();
-    for subject in crate::logic::core::record::read(&found.root).0 {
+    for subject in crate::logic::core::subjects::read(&found.root).0 {
         all.push(Suppression::written(
-            Path::new(crate::logic::core::record::SUPPRESSIONS),
+            Path::new(crate::logic::core::subjects::SUPPRESSIONS),
             subject.line,
             subject.identity(),
             false,

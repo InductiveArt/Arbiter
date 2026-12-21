@@ -436,7 +436,7 @@ fn a_record_blanket_is_refused_never_recorded() {
     )
     .expect("the folder is writable");
 
-    let (subjects, findings) = arbiter::logic::core::record::read(&root);
+    let (subjects, findings) = arbiter::logic::core::subjects::read(&root);
     assert!(subjects.is_empty(), "a refused entry records nothing");
     let named: Vec<&str> = findings
         .iter()

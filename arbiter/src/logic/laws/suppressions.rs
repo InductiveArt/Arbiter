@@ -27,7 +27,7 @@ pub fn suppressions_law() -> Law {
 // not parse.
 fn instances(found: &Graph) -> Vec<Finding> {
     let mut findings = Vec::new();
-    let (subjects, guards) = crate::logic::core::record::read(&found.root);
+    let (subjects, guards) = crate::logic::core::subjects::read(&found.root);
     findings.extend(guards);
     let languages = languages(&found.packs);
     for subject in &subjects {
@@ -36,7 +36,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
             .any(|language| language.label() == subject.language)
         {
             findings.push(Finding::integrity(
-                Path::new(crate::logic::core::record::SUPPRESSIONS),
+                Path::new(crate::logic::core::subjects::SUPPRESSIONS),
                 subject.line,
                 "stale-suppression",
                 format!(

@@ -5,9 +5,9 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use crate::domain::finding::Finding;
-use crate::logic::core::record;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
+use crate::logic::core::subjects;
 
 // Each dependency a manifest declares in a unit no external import leans on.
 // A record entry quieting one keeps it; an entry quieting nothing is stale.
@@ -18,7 +18,7 @@ pub fn instances(
     externals: &HashMap<usize, Vec<(PathBuf, String)>>,
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
-    let (subjects, _) = record::read(root);
+    let (subjects, _) = subjects::read(root);
     let mut live: HashSet<usize> = HashSet::new();
     for (unit, (manifest, deps)) in declared {
         let home = repo.units[*unit].path.clone();
@@ -30,7 +30,7 @@ pub fn instances(
         }
         let name = repo.unit_name(*unit);
         for dep in deps.iter().collect::<BTreeSet<_>>() {
-            if let Some(at) = record::quiets(&subjects, "proto", &name, dep) {
+            if let Some(at) = subjects::quiets(&subjects, "proto", &name, dep) {
                 live.insert(at);
                 continue;
             }
@@ -42,6 +42,6 @@ pub fn instances(
             ));
         }
     }
-    findings.extend(record::stale(&subjects, "proto", &live));
+    findings.extend(subjects::stale(&subjects, "proto", &live));
     findings
 }

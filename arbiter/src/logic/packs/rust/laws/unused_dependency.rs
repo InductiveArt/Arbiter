@@ -4,9 +4,9 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use crate::domain::finding::Finding;
-use crate::logic::core::record;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
+use crate::logic::core::subjects;
 use crate::logic::packs::rust::language::handles;
 use crate::logic::packs::rust::manifest::Crates;
 use crate::logic::packs::rust::reading::Reading;
@@ -42,7 +42,7 @@ pub fn instances(
             coded.insert(repo.unit_of(file));
         }
     }
-    let (subjects, _) = record::read(root);
+    let (subjects, _) = subjects::read(root);
     let mut live: HashSet<usize> = HashSet::new();
     let mut findings = Vec::new();
     for (unit, crates) in declared {
@@ -62,7 +62,7 @@ pub fn instances(
             if Some(name.as_str()) == crates.own.as_deref() {
                 continue;
             }
-            if let Some(at) = record::quiets(&subjects, "rust", &unit_name, name) {
+            if let Some(at) = subjects::quiets(&subjects, "rust", &unit_name, name) {
                 live.insert(at);
                 continue;
             }
@@ -74,6 +74,6 @@ pub fn instances(
             ));
         }
     }
-    findings.extend(record::stale(&subjects, "rust", &live));
+    findings.extend(subjects::stale(&subjects, "rust", &live));
     findings
 }

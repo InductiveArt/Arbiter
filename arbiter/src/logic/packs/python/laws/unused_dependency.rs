@@ -5,9 +5,9 @@ use std::path::Path;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::language::pinned;
-use crate::logic::core::record;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
+use crate::logic::core::subjects;
 use crate::logic::packs::python::distributions::distribution_map;
 use crate::logic::packs::python::distributions::normalized;
 use crate::logic::packs::python::distributions::Declared;
@@ -72,7 +72,7 @@ pub fn instances(
             coded.insert(repo.unit_of(file));
         }
     }
-    let (subjects, _) = record::read(root);
+    let (subjects, _) = subjects::read(root);
     let mut live: HashSet<usize> = HashSet::new();
     let mut findings = Vec::new();
     for (unit, entry) in declared {
@@ -98,7 +98,7 @@ pub fn instances(
             if distribution.starts_with("pytest-") && provided.contains("pytest") {
                 continue;
             }
-            if let Some(at) = record::quiets(&subjects, "python", &name, distribution) {
+            if let Some(at) = subjects::quiets(&subjects, "python", &name, distribution) {
                 live.insert(at);
                 continue;
             }
@@ -110,6 +110,6 @@ pub fn instances(
             ));
         }
     }
-    findings.extend(record::stale(&subjects, "python", &live));
+    findings.extend(subjects::stale(&subjects, "python", &live));
     findings
 }
