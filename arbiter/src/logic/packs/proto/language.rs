@@ -23,7 +23,6 @@ pub static STANCES: Stances = Stances(&[
         "phantom-import",
         Never("the contract is the source others generate from"),
     ),
-    ("comment-overreach", Held),
     ("undeclared-dependency", Held),
     ("unused-dependency", Held),
     (

@@ -2,7 +2,6 @@ use std::path::Path;
 
 use tree_sitter::Language;
 
-use crate::logic::core::stance::Stance::Held;
 use crate::logic::core::stance::Stance::Never;
 use crate::logic::core::stance::Stances;
 
@@ -17,7 +16,6 @@ pub static STANCES: Stances = Stances(&[
         "private-import",
         Never("an include names a header by path; the language marks no header private"),
     ),
-    ("comment-overreach", Held),
     (
         "unpinned-image",
         Never("the language names no container images"),
