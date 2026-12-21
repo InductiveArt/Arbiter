@@ -1,8 +1,10 @@
 use std::fs;
 use std::path::Path;
 
+use crate::logic::core::allowlist::LICENSES;
 use crate::logic::core::conventions;
 use crate::logic::core::declarations::DECLARATIONS;
+use crate::logic::core::subjects::SUPPRESSIONS;
 
 const UNITS_SEED: &str = "\
 # The unit graph, declared. The gate holds the resolved imports to this file
@@ -85,8 +87,8 @@ const CONVENTIONS_SEED: &str = "\
 // Each decision file beside the seed that teaches its form.
 const SEEDS: &[(&str, &str)] = &[
     (DECLARATIONS.file, UNITS_SEED),
-    (".arbiter/licenses.toml", LICENSES_SEED),
-    (".arbiter/suppressions.toml", SUPPRESSIONS_SEED),
+    (LICENSES.file, LICENSES_SEED),
+    (SUPPRESSIONS.file, SUPPRESSIONS_SEED),
     (conventions::RECORD.file, CONVENTIONS_SEED),
 ];
 
@@ -127,8 +129,41 @@ pub fn form(file: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+    use std::fs;
+    use std::process;
+
+    use serde::de::DeserializeOwned;
+
     use super::form;
     use super::SEEDS;
+    use crate::logic::core::allowlist::LICENSES;
+    use crate::logic::core::conventions;
+    use crate::logic::core::declarations::DECLARATIONS;
+    use crate::logic::core::subjects::SUPPRESSIONS;
+    use crate::logic::core::user_record::UserRecord;
+
+    // Whether a record reads the example its seed teaches, written out as
+    // a user following the seed would write it.
+    fn reads_its_seed<Form: DeserializeOwned + Default>(record: &UserRecord<Form>) -> bool {
+        let name = record.file.replace(['/', '.'], "-");
+        let root = env::temp_dir().join(format!("arbiter-seed{name}-{}", process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join(".arbiter")).expect("the folder is writable");
+        let taught = form(record.file).expect("every record is seeded");
+        fs::write(root.join(record.file), taught).expect("the folder is writable");
+        let read = record.read(&root).is_ok();
+        let _ = fs::remove_dir_all(&root);
+        read
+    }
+
+    #[test]
+    fn every_record_reads_the_form_its_seed_teaches() {
+        assert!(reads_its_seed(&DECLARATIONS));
+        assert!(reads_its_seed(&LICENSES));
+        assert!(reads_its_seed(&SUPPRESSIONS));
+        assert!(reads_its_seed(&conventions::RECORD));
+    }
 
     #[test]
     fn every_seed_s_form_is_the_toml_it_teaches() {

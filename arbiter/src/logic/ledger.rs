@@ -56,7 +56,7 @@ pub fn counted(found: &Graph) -> Vec<Suppression> {
         .collect();
     for subject in crate::logic::core::subjects::read(&found.root).0 {
         all.push(Suppression::written(
-            Path::new(crate::logic::core::subjects::SUPPRESSIONS),
+            Path::new(crate::logic::core::subjects::SUPPRESSIONS.file),
             subject.line,
             subject.identity(),
             false,

@@ -1,3 +1,5 @@
+use crate::logic::core::subjects::SUPPRESSIONS;
+
 // A rule is a finding-type with its law: the self-describing vocabulary the
 // matrix is built from. A law declares the rules it fires, so the
 // grid derives from the laws instead of a hand-kept list beside them.
@@ -103,7 +105,7 @@ pub const PER_LANGUAGE: &[Rule] = &[
         name: "stale-suppression",
         law: "a recorded suppression quiets one finding this run, or is named: one that suppresses nothing is stale",
         group: "suppressions",
-        power: Power::Record(".arbiter/suppressions.toml"),
+        power: Power::Record(SUPPRESSIONS.file),
         gated: false,
     },
     gated("unset-dial", "tooling", "a dial the bar requires is present in the unit's config"),

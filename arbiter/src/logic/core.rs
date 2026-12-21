@@ -5,6 +5,7 @@ pub mod digest;
 // plane that stamps it already stands on core.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+pub mod allowlist;
 pub mod cone;
 pub mod conventions;
 pub mod declarations;

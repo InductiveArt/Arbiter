@@ -1,11 +1,46 @@
-use std::fs;
+use std::collections::BTreeMap;
+use std::collections::HashSet;
 use std::path::Path;
-use std::path::PathBuf;
+
+use serde::de::IgnoredAny;
+use serde::Deserialize;
+use toml::Spanned;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::declarations::fits;
+use crate::logic::core::user_record::Broken;
+use crate::logic::core::user_record::UserRecord;
+use crate::logic::core::user_record::Written;
 
-pub const SUPPRESSIONS: &str = ".arbiter/suppressions.toml";
+// The suppressions the user signs in a record of their own, apart from the
+// code they quiet.
+pub const SUPPRESSIONS: UserRecord<Suppressions> =
+    UserRecord::at(".arbiter/suppressions.toml", "the record quiets nothing");
+
+// The record whole: its entries, in the order written.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Suppressions {
+    #[serde(default)]
+    suppression: Vec<Spanned<Entry>>,
+}
+
+// One entry as written. Any key may be left out: an entry too wide to honor
+// is a blanket the read refuses.
+#[derive(Deserialize)]
+struct Entry {
+    rule: Option<String>,
+    language: Option<String>,
+    #[serde(default)]
+    packages: Vec<Spanned<String>>,
+    #[serde(default)]
+    units: Vec<String>,
+    // Every other key it carries. An entry for a rule the record does not
+    // quiet may say anything and is refused for its rule; one for the rule
+    // it quiets is held to the keys above.
+    #[serde(flatten)]
+    unknown: BTreeMap<String, IgnoredAny>,
+}
 
 // One signed exception: a package the unused-dependency law of one language
 // may not name, in the units given. The grain is one subject per package,
@@ -35,79 +70,53 @@ impl Subject {
 // never signed; a form wider than its named subjects is a blanket, refused
 // and never recorded.
 pub fn read(root: &Path) -> (Vec<Subject>, Vec<Finding>) {
-    let place = PathBuf::from(SUPPRESSIONS);
-    let Ok(text) = fs::read_to_string(root.join(SUPPRESSIONS)) else {
-        return (Vec::new(), Vec::new());
+    let Written { form, lines } = match SUPPRESSIONS.read(root) {
+        Ok(written) => written,
+        Err(broken) => return (Vec::new(), vec![SUPPRESSIONS.unparsable("ledger", &broken)]),
     };
-    let Ok(parsed) = text.parse::<toml::Value>() else {
-        return (
-            Vec::new(),
-            vec![Finding::by(
-                "ledger",
-                &place,
-                0,
-                "unparsable-user-record",
-                format!("{SUPPRESSIONS} does not parse; the record quiets nothing"),
-            )],
-        );
-    };
-    let entries = parsed
-        .get("suppression")
-        .and_then(toml::Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let line_of = |needle: &str| {
-        text.lines()
-            .position(|line| line.contains(needle))
-            .map_or(0, |at| at + 1)
-    };
+    let place = Path::new(SUPPRESSIONS.file);
     let mut subjects = Vec::new();
     let mut findings = Vec::new();
-    let blanket = |reason: String| Finding::by("ledger", &place, 0, "blanket-suppression", reason);
-    for entry in &entries {
-        let listed = |name: &str| -> Vec<String> {
-            entry
-                .get(name)
-                .and_then(toml::Value::as_array)
-                .map(|list| {
-                    list.iter()
-                        .filter_map(toml::Value::as_str)
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
-        let word = |name: &str| entry.get(name).and_then(toml::Value::as_str);
-        match word("rule") {
+    let blanket = |reason: String| Finding::by("ledger", place, 0, "blanket-suppression", reason);
+    for entry in form.suppression {
+        let line = lines.at(entry.span().start);
+        let entry = entry.into_inner();
+        match entry.rule.as_deref() {
             Some("unused-dependency") => {
-                let Some(language) = word("language") else {
+                if let Some(key) = entry.unknown.keys().next() {
+                    let reason = format!(
+                        "unknown field `{key}`, expected one of `rule`, `language`, \
+                         `packages`, `units`"
+                    );
+                    let broken = Broken { line, reason };
+                    return (Vec::new(), vec![SUPPRESSIONS.unparsable("ledger", &broken)]);
+                }
+                let Some(language) = entry.language else {
                     findings.push(blanket(
                         "an entry names no language; a suppression covers one manifest's law"
                             .to_string(),
                     ));
                     continue;
                 };
-                let packages = listed("packages");
-                if packages.is_empty() || packages.iter().any(|package| package == "*") {
+                let every = |package: &Spanned<String>| package.get_ref() == "*";
+                if entry.packages.is_empty() || entry.packages.iter().any(every) {
                     findings.push(blanket(format!(
                         "an entry for {language} covers every package; a blanket form is refused"
                     )));
                     continue;
                 }
-                let units = listed("units");
-                if units.is_empty() {
+                if entry.units.is_empty() {
                     findings.push(blanket(format!(
                         "an entry for {language} names no units; a suppression covers a stated scope"
                     )));
                     continue;
                 }
-                for package in packages {
-                    let line = line_of(&format!("\"{package}\""));
+                for package in entry.packages {
                     subjects.push(Subject {
-                        language: language.to_string(),
-                        package,
-                        units: units.clone(),
-                        line,
+                        language: language.clone(),
+                        line: lines.at(package.span().start),
+                        package: package.into_inner(),
+                        units: entry.units.clone(),
                     });
                 }
             }
@@ -134,18 +143,14 @@ pub fn quiets(subjects: &[Subject], language: &str, unit: &str, package: &str) -
 
 // A subject that quieted nothing this run is named: the package is gone, or
 // imported after all, and a suppression that suppresses nothing is stale.
-pub fn stale(
-    subjects: &[Subject],
-    language: &str,
-    live: &std::collections::HashSet<usize>,
-) -> Vec<Finding> {
+pub fn stale(subjects: &[Subject], language: &str, live: &HashSet<usize>) -> Vec<Finding> {
     subjects
         .iter()
         .enumerate()
         .filter(|(at, subject)| subject.language == language && !live.contains(at))
         .map(|(_, subject)| {
             Finding::integrity(
-                Path::new(SUPPRESSIONS),
+                Path::new(SUPPRESSIONS.file),
                 subject.line,
                 "stale-suppression",
                 format!(

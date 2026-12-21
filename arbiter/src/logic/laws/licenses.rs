@@ -1,20 +1,17 @@
 use std::collections::BTreeSet;
-use std::fs;
-use std::path::Path;
 
 use crate::domain::finding::Finding;
+use crate::logic::core::allowlist::LICENSES;
 use crate::logic::core::graph::Graph;
 use crate::logic::core::pack::languages;
 use crate::logic::core::rule;
 use crate::logic::core::rule::Law;
 use crate::logic::core::rule::Rule;
 
-const LICENSES: &str = ".arbiter/licenses.toml";
-
 pub const RULES: &[Rule] = &[rule::record(
     "unallowed-license",
     "third-parties",
-    ".arbiter/licenses.toml",
+    LICENSES.file,
     "a written allowlist holds every third party's license; no list is no policy yet",
 )];
 
@@ -29,31 +26,14 @@ pub fn licenses_law() -> Law {
 // A written allowlist turns the licenses the ecosystems materialized into
 // findings; without the file, no license policy exists to hold anything to.
 fn instances(found: &Graph) -> Vec<Finding> {
-    let Ok(text) = fs::read_to_string(found.root.join(LICENSES)) else {
+    let allowlist = match LICENSES.read(&found.root) {
+        Ok(written) => written.form,
+        Err(broken) => return vec![LICENSES.unparsable("licenses", &broken)],
+    };
+    let Some(allowed) = &allowlist.allow else {
         return Vec::new();
     };
-    let Ok(parsed) = text.parse::<toml::Value>() else {
-        return vec![Finding::by(
-            "licenses",
-            Path::new(LICENSES),
-            0,
-            "unparsable-user-record",
-            format!("{LICENSES} does not parse"),
-        )];
-    };
-    // No allow key is no policy yet, the seeded file's state; an empty list
-    // written out allows nothing.
-    let Some(allowed) = parsed
-        .get("allow")
-        .and_then(toml::Value::as_array)
-        .map(|list| {
-            list.iter()
-                .filter_map(toml::Value::as_str)
-                .collect::<Vec<&str>>()
-        })
-    else {
-        return Vec::new();
-    };
+    let allowed: Vec<&str> = allowed.iter().map(String::as_str).collect();
     let mut findings = Vec::new();
     let mut seen = BTreeSet::new();
     for language in languages(&found.packs) {

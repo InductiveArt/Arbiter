@@ -10,7 +10,7 @@ use crate::logic::core::rule::Rule;
 pub const RULES: &[Rule] = &[rule::record(
     "blanket-suppression",
     "suppressions",
-    ".arbiter/suppressions.toml",
+    crate::logic::core::subjects::SUPPRESSIONS.file,
     "a suppression names the one rule it quiets; a blanket form is refused, never recorded",
 )];
 
@@ -36,7 +36,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
             .any(|language| language.label() == subject.language)
         {
             findings.push(Finding::integrity(
-                Path::new(crate::logic::core::subjects::SUPPRESSIONS),
+                Path::new(crate::logic::core::subjects::SUPPRESSIONS.file),
                 subject.line,
                 "stale-suppression",
                 format!(

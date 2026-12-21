@@ -151,7 +151,7 @@ Each finding has one expected fix. A suppression is never one of them.
 | `stale-folder-grant`, `stale-folder-declaration` | Delete the stale inner entry, or ask the user - the file is theirs. |
 | `unit-cycle`, `sibling-cycle` | Commit a direction, or extract the third thing both sides truly stand on; merging the siblings is honest too. An edge encodes construction, never association. A cycle is never suppressed: the record refuses one, and the design is finished instead. Before representing a folder, `arbiter find sibling-cycle .` maps every cycle among its children. |
 | `unallowed-license` | Ask the user: the allow list is a policy decision. |
-| `unparsable-user-record` | Repair the record's syntax and tell the user what broke - its content is theirs; a broken reference means the signature cannot be read. |
+| `unparsable-user-record` | Repair what the finding names at its line - a syntax error, a key the record does not know, a value of the wrong type - and tell the user what broke: its content is theirs. A broken reference means the signature cannot be read. |
 | `remote-generator` | Run the same plugin from the repository: `local:` naming a generator the repo builds or locks (a vendored crate, a pinned npm package), then prove with the diff that the generated code is unchanged. |
 | `stale-generated` | Regenerate from the contracts, or delete the orphaned output - never hand-edit generated code. |
 | `inter-language-break` | Restore compatibility, or ask the user to re-sign the contracts image - a break ships only with their signature. |

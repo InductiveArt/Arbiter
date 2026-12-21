@@ -876,6 +876,111 @@ fn a_convention_of_the_wrong_form_is_named_where_it_is_written() {
 }
 
 #[test]
+fn an_allowlist_of_the_wrong_form_is_named_never_read_as_no_policy() {
+    let mistyped = unread(
+        "licenses-type",
+        ".arbiter/licenses.toml",
+        "allow = \"MIT\"\n",
+    );
+    assert_eq!(mistyped.len(), 1, "{mistyped:?}");
+    assert_eq!(mistyped[0].0, Some(1));
+    assert!(
+        mistyped[0]
+            .1
+            .starts_with(".arbiter/licenses.toml does not parse; the allowlist cannot be read: "),
+        "{}",
+        mistyped[0].1
+    );
+
+    let misspelled = unread(
+        "licenses-key",
+        ".arbiter/licenses.toml",
+        "# what third parties may carry\nalow = [\"MIT\"]\n",
+    );
+    assert_eq!(misspelled.len(), 1, "{misspelled:?}");
+    assert_eq!(misspelled[0].0, Some(2));
+    assert!(misspelled[0].1.contains("alow"), "{}", misspelled[0].1);
+}
+
+#[test]
+fn a_suppression_record_of_the_wrong_form_is_named_never_read_as_empty() {
+    let misspelled = unread(
+        "suppressions-key",
+        ".arbiter/suppressions.toml",
+        "[[suppresion]]\nrule = \"unused-dependency\"\n",
+    );
+    assert_eq!(misspelled.len(), 1, "{misspelled:?}");
+    assert_eq!(misspelled[0].0, Some(1));
+    assert!(
+        misspelled[0]
+            .1
+            .starts_with(".arbiter/suppressions.toml does not parse; the record quiets nothing: "),
+        "{}",
+        misspelled[0].1
+    );
+    assert!(
+        misspelled[0].1.contains("suppresion"),
+        "{}",
+        misspelled[0].1
+    );
+
+    let mistyped = unread(
+        "suppressions-type",
+        ".arbiter/suppressions.toml",
+        "[[suppression]]\nrule = \"unused-dependency\"\nlanguage = \"python\"\n\
+         packages = \"coverage\"\nunits = [\"*\"]\n",
+    );
+    assert_eq!(mistyped.len(), 1, "{mistyped:?}");
+    assert_eq!(mistyped[0].0, Some(4));
+
+    let unknown = unread(
+        "suppressions-entry",
+        ".arbiter/suppressions.toml",
+        "# signed\n[[suppression]]\nrule = \"unused-dependency\"\nlanguage = \"python\"\n\
+         package = [\"coverage\"]\nunits = [\"*\"]\n",
+    );
+    assert_eq!(unknown.len(), 1, "{unknown:?}");
+    assert_eq!(unknown[0].0, Some(2), "named at the entry carrying it");
+    assert!(unknown[0].1.contains("`package`"), "{}", unknown[0].1);
+}
+
+#[test]
+fn a_recorded_suppression_is_placed_at_its_own_package() {
+    let root = std::env::temp_dir().join(format!("arbiter-subject-line-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join(".arbiter")).expect("the folder is writable");
+    fs::write(
+        root.join(".arbiter/suppressions.toml"),
+        "[[suppression]]\nrule = \"unused-dependency\"\nlanguage = \"python\"\n\
+         packages = [\"coverage\"]\nunits = [\"app\"]\n\n\
+         [[suppression]]\nrule = \"unused-dependency\"\nlanguage = \"rust\"\n\
+         packages = [\n  \"serde\",\n  \"coverage\",\n]\nunits = [\"tool\"]\n",
+    )
+    .expect("the folder is writable");
+    let (subjects, findings) = arbiter::logic::core::subjects::read(&root);
+    assert!(findings.is_empty());
+    let placed: Vec<(&str, &str, usize)> = subjects
+        .iter()
+        .map(|subject| {
+            (
+                subject.language.as_str(),
+                subject.package.as_str(),
+                subject.line,
+            )
+        })
+        .collect();
+    assert_eq!(
+        placed,
+        [
+            ("python", "coverage", 4),
+            ("rust", "serde", 11),
+            ("rust", "coverage", 12)
+        ]
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_broken_reference_is_named_never_read_as_virgin() {
     let root = std::env::temp_dir().join(format!("arbiter-record-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
