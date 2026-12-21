@@ -383,6 +383,41 @@ fn a_computed_python_import_is_named_and_a_literal_reaches() {
 }
 
 #[test]
+fn a_python_entry_point_loads_a_module_only_its_caller_can_name() {
+    let root = std::env::temp_dir().join(format!("arbiter-entry-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("src/demo")).expect("the folder is writable");
+    fs::write(
+        root.join("pyproject.toml"),
+        "[project]\nname = \"demo\"\nversion = \"0\"\n\n[project.scripts]\ndemo = \"demo.cli:main\"\n",
+    )
+    .expect("the folder is writable");
+    let loader = "import importlib\nimport sys\n\n\ndef main() -> None:\n    importlib.import_module(sys.argv[1])\n";
+    for file in ["src/demo/cli.py", "src/demo/plain.py"] {
+        fs::write(root.join(file), loader).expect("the folder is writable");
+    }
+
+    let graph = graphed(&root.to_string_lossy()).expect("the folder exists");
+    let hidden: Vec<String> = graph
+        .packs
+        .iter()
+        .find(|pack| pack.language().label() == "python")
+        .expect("the python pack exists")
+        .integrity(&graph.root, &graph.repo)
+        .iter()
+        .filter(|finding| finding.rule.as_deref() == Some("hidden-name"))
+        .map(|finding| finding.file.to_string_lossy().to_string())
+        .collect();
+    assert_eq!(
+        hidden,
+        ["src/demo/plain.py"],
+        "the entry point the manifest declares loads what its caller names; a module beside it does not"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_contracts_import_outside_its_module_needs_a_declared_dependency() {
     let root = std::env::temp_dir().join(format!("arbiter-buf-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);

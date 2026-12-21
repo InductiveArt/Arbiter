@@ -81,6 +81,9 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     for (module, line) in loaded(&tree, source) {
         match module {
             Some(module) => reading.plains.push(Plain { module, line }),
+            // A module named by data from outside has no literal to become,
+            // and an entry point is where that name arrives: only the other
+            // files are held to one.
             None if surface => {
                 let seen = Violation::at(line, Kind::ComputedImport);
                 reading.violations.push(seen);
