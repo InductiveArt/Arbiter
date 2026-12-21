@@ -6,40 +6,55 @@ use tree_sitter::Language;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::stance::Stance::Held;
 use crate::logic::core::stance::Stance::Never;
-use crate::logic::core::stance::Stance::Open;
 use crate::logic::core::stance::Stances;
 
-// The language's stance on every rule a pack answers: held, open, or never
-// with the reason Rust cannot break it.
-pub static STANCES: Stances = Stances {
-    reexport: Held,
-    self_entry: Never("a crate reaches its own items as crate::, never through its published name"),
-    interior_import: Never("pub already walls a crate's interior"),
-    hidden_name: Held,
-    crowded_import: Held,
-    private_import: Never("the compiler refuses a module reached past its visibility"),
-    phantom_import: Open,
-    comment_overreach: Held,
-    undeclared_dependency: Held,
-    unused_dependency: Held,
-    undeclared_protocol: Never("a trait is nominal; nothing implements invisibly"),
-    unpinned_image: Never("the language names no container images"),
-    tautology: Held,
-    stale_suppression: Held,
-    unset_dial: Held,
-    lowered_dial: Held,
-    untested_branch: Open,
-    off_channel_dependency: Held,
-    remote_generator: Never(
-        "the proto pack checks every unit's buf.gen.yaml, whatever its language",
+// The stances the language states: a rule held, or never with the reason
+// Rust cannot break it. A rule it does not name is open.
+pub static STANCES: Stances = Stances(&[
+    ("reexport", Held),
+    (
+        "self-entry",
+        Never("a crate reaches its own items as crate::, never through its published name"),
     ),
-    stale_generated: Never(
-        "the proto pack checks every unit's buf.gen.yaml, whatever its language",
+    (
+        "interior-import",
+        Never("pub already walls a crate's interior"),
     ),
-    inter_language_break: Never(
-        "the proto pack checks every unit's buf.gen.yaml, whatever its language",
+    ("hidden-name", Held),
+    ("crowded-import", Held),
+    (
+        "private-import",
+        Never("the compiler refuses a module reached past its visibility"),
     ),
-};
+    ("comment-overreach", Held),
+    ("undeclared-dependency", Held),
+    ("unused-dependency", Held),
+    (
+        "undeclared-protocol",
+        Never("a trait is nominal; nothing implements invisibly"),
+    ),
+    (
+        "unpinned-image",
+        Never("the language names no container images"),
+    ),
+    ("tautology", Held),
+    ("stale-suppression", Held),
+    ("unset-dial", Held),
+    ("lowered-dial", Held),
+    ("off-channel-dependency", Held),
+    (
+        "remote-generator",
+        Never("the proto pack checks every unit's buf.gen.yaml, whatever its language"),
+    ),
+    (
+        "stale-generated",
+        Never("the proto pack checks every unit's buf.gen.yaml, whatever its language"),
+    ),
+    (
+        "inter-language-break",
+        Never("the proto pack checks every unit's buf.gen.yaml, whatever its language"),
+    ),
+]);
 
 pub const LABEL: &str = "rust";
 

@@ -47,7 +47,7 @@ fn matrix() {
                 let cell = match language.stances().of(rule.name) {
                     Some(Stance::Held) => "held",
                     Some(Stance::Never(_)) => "never",
-                    Some(Stance::Open) | None => "open",
+                    None => "open",
                 };
                 print!("  {cell:10}");
             }
@@ -102,7 +102,7 @@ fn ruled(asked: &str) -> ExitCode {
                     Some(Stance::Never(why)) => {
                         println!("  {:10} never — {why}", language.label())
                     }
-                    Some(Stance::Open) | None => println!("  {:10} open", language.label()),
+                    None => println!("  {:10} open", language.label()),
                 }
             }
         } else {

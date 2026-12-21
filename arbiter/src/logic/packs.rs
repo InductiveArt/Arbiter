@@ -97,6 +97,8 @@ pub fn drift_checks(root: &Path, units: &[Unit], notes: &mut Vec<String>) -> Vec
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::languages;
     use crate::logic::core::ecosystems::ecosystems;
     use crate::logic::core::rule::PER_LANGUAGE;
@@ -169,14 +171,19 @@ mod tests {
     }
 
     #[test]
-    fn every_pack_states_its_stance_on_every_rule_a_pack_answers() {
+    fn every_stance_a_pack_states_is_on_a_rule_a_pack_answers_and_stated_once() {
         for language in languages() {
-            for rule in PER_LANGUAGE {
+            let mut stated = HashSet::new();
+            for (name, _) in language.stances().0 {
                 assert!(
-                    language.stances().of(rule.name).is_some(),
-                    "{} gives no stance on {}",
-                    language.label(),
-                    rule.name
+                    PER_LANGUAGE.iter().any(|rule| rule.name == *name),
+                    "{} states a stance on {name}, which no pack answers",
+                    language.label()
+                );
+                assert!(
+                    stated.insert(name),
+                    "{} states its stance on {name} twice",
+                    language.label()
                 );
             }
         }

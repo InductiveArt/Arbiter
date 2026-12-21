@@ -2,34 +2,48 @@ use tree_sitter::Language;
 
 use crate::logic::core::stance::Stance::Held;
 use crate::logic::core::stance::Stance::Never;
-use crate::logic::core::stance::Stance::Open;
 use crate::logic::core::stance::Stances;
 
-// The language's stance on every rule a pack answers: held, open, or never
-// with the reason a contract cannot break it.
-pub static STANCES: Stances = Stances {
-    reexport: Never("proto has no re-export form"),
-    self_entry: Never("a contract declares no routes"),
-    interior_import: Never("a contract declares no routes"),
-    hidden_name: Never("proto has no alias form"),
-    crowded_import: Never("an import names one file by syntax"),
-    private_import: Never("a contract offers every file it declares; no file is private"),
-    phantom_import: Never("the contract is the source others generate from"),
-    comment_overreach: Held,
-    undeclared_dependency: Held,
-    unused_dependency: Held,
-    undeclared_protocol: Never("a contract declares shapes, never classes"),
-    unpinned_image: Never("the language names no container images"),
-    tautology: Never("nothing of a contract executes"),
-    stale_suppression: Held,
-    unset_dial: Open,
-    lowered_dial: Open,
-    untested_branch: Never("a contract declares shapes; nothing of it executes"),
-    off_channel_dependency: Open,
-    remote_generator: Held,
-    stale_generated: Held,
-    inter_language_break: Held,
-};
+// The stances the language states: a rule held, or never with the reason
+// a contract cannot break it. A rule it does not name is open.
+pub static STANCES: Stances = Stances(&[
+    ("reexport", Never("proto has no re-export form")),
+    ("self-entry", Never("a contract declares no routes")),
+    ("interior-import", Never("a contract declares no routes")),
+    ("hidden-name", Never("proto has no alias form")),
+    (
+        "crowded-import",
+        Never("an import names one file by syntax"),
+    ),
+    (
+        "private-import",
+        Never("a contract offers every file it declares; no file is private"),
+    ),
+    (
+        "phantom-import",
+        Never("the contract is the source others generate from"),
+    ),
+    ("comment-overreach", Held),
+    ("undeclared-dependency", Held),
+    ("unused-dependency", Held),
+    (
+        "undeclared-protocol",
+        Never("a contract declares shapes, never classes"),
+    ),
+    (
+        "unpinned-image",
+        Never("the language names no container images"),
+    ),
+    ("tautology", Never("nothing of a contract executes")),
+    ("stale-suppression", Held),
+    (
+        "untested-branch",
+        Never("a contract declares shapes; nothing of it executes"),
+    ),
+    ("remote-generator", Held),
+    ("stale-generated", Held),
+    ("inter-language-break", Held),
+]);
 
 pub const LABEL: &str = "proto";
 

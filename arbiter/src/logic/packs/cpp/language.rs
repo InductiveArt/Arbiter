@@ -4,38 +4,29 @@ use tree_sitter::Language;
 
 use crate::logic::core::stance::Stance::Held;
 use crate::logic::core::stance::Stance::Never;
-use crate::logic::core::stance::Stance::Open;
 use crate::logic::core::stance::Stances;
 
-// The language's stance on every rule a pack answers: held, open, or never
-// with the reason C++ cannot break it.
-pub static STANCES: Stances = Stances {
-    reexport: Open,
-    self_entry: Open,
-    interior_import: Open,
-    hidden_name: Open,
-    crowded_import: Never("an include names one header by syntax"),
-    private_import: Never(
-        "an include names a header by path; the language marks no header private",
+// The stances the language states: a rule held, or never with the reason
+// C++ cannot break it. A rule it does not name is open.
+pub static STANCES: Stances = Stances(&[
+    (
+        "crowded-import",
+        Never("an include names one header by syntax"),
     ),
-    phantom_import: Open,
-    comment_overreach: Held,
-    undeclared_dependency: Open,
-    unused_dependency: Open,
-    undeclared_protocol: Open,
-    unpinned_image: Never("the language names no container images"),
-    tautology: Open,
-    stale_suppression: Open,
-    unset_dial: Open,
-    lowered_dial: Open,
-    untested_branch: Open,
-    off_channel_dependency: Open,
-    remote_generator: Never(
-        "the proto pack checks every unit's buf.gen.yaml, whatever its language",
+    (
+        "private-import",
+        Never("an include names a header by path; the language marks no header private"),
     ),
-    stale_generated: Open,
-    inter_language_break: Open,
-};
+    ("comment-overreach", Held),
+    (
+        "unpinned-image",
+        Never("the language names no container images"),
+    ),
+    (
+        "remote-generator",
+        Never("the proto pack checks every unit's buf.gen.yaml, whatever its language"),
+    ),
+]);
 
 pub const LABEL: &str = "cpp";
 

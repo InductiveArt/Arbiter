@@ -5,42 +5,40 @@ use tree_sitter::Language;
 
 use crate::logic::core::stance::Stance::Held;
 use crate::logic::core::stance::Stance::Never;
-use crate::logic::core::stance::Stance::Open;
 use crate::logic::core::stance::Stances;
 
-// The language's stance on every rule a pack answers: held, open, or never
-// with the reason TypeScript cannot break it.
-pub static STANCES: Stances = Stances {
-    reexport: Held,
-    self_entry: Held,
-    interior_import: Held,
-    hidden_name: Held,
-    crowded_import: Held,
-    private_import: Never(
+// The stances the language states: a rule held, or never with the reason
+// TypeScript cannot break it. A rule it does not name is open.
+pub static STANCES: Stances = Stances(&[
+    ("reexport", Held),
+    ("self-entry", Held),
+    ("interior-import", Held),
+    ("hidden-name", Held),
+    ("crowded-import", Held),
+    ("private-import", Never(
         "a package offers only the routes its manifest exports; the interior-import law holds the rest",
-    ),
-    phantom_import: Held,
-    comment_overreach: Held,
-    undeclared_dependency: Held,
-    unused_dependency: Held,
-    undeclared_protocol: Held,
-    unpinned_image: Never("the language names no container images"),
-    tautology: Held,
-    stale_suppression: Held,
-    unset_dial: Held,
-    lowered_dial: Held,
-    untested_branch: Open,
-    off_channel_dependency: Held,
-    remote_generator: Never(
+    )),
+    ("phantom-import", Held),
+    ("comment-overreach", Held),
+    ("undeclared-dependency", Held),
+    ("unused-dependency", Held),
+    ("undeclared-protocol", Held),
+    ("unpinned-image", Never("the language names no container images")),
+    ("tautology", Held),
+    ("stale-suppression", Held),
+    ("unset-dial", Held),
+    ("lowered-dial", Held),
+    ("off-channel-dependency", Held),
+    ("remote-generator", Never(
         "the proto pack checks every unit's buf.gen.yaml, whatever its language",
-    ),
-    stale_generated: Never(
+    )),
+    ("stale-generated", Never(
         "the proto pack checks every unit's buf.gen.yaml, whatever its language",
-    ),
-    inter_language_break: Never(
+    )),
+    ("inter-language-break", Never(
         "the proto pack checks every unit's buf.gen.yaml, whatever its language",
-    ),
-};
+    )),
+]);
 
 pub const LABEL: &str = "typescript";
 
