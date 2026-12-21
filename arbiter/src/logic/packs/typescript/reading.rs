@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::logic::core::suppression::Suppression;
+use crate::logic::core::violation::Violation;
 
 // What the TypeScript pack read from one file: what it imports and
 // re-exports, what the laws read in it, and the shapes interfaces are
@@ -20,11 +21,7 @@ pub struct Reading {
     // The name the file offers as its default.
     pub default: Option<String>,
     pub suppressions: Vec<Suppression>,
-    pub aliases: Vec<Alias>,
-    pub computed: Vec<Computed>,
-    pub crowded: Vec<CrowdedImport>,
-    pub overreaches: Vec<Overreach>,
-    pub tautologies: Vec<Tautology>,
+    pub violations: Vec<Violation>,
     pub doors: Doors,
 }
 
@@ -51,40 +48,6 @@ pub struct Forward {
     pub from: String,
     pub name: String,
     pub offered: String,
-    pub line: usize,
-}
-
-// A name an import binds under another name.
-#[derive(Serialize, Deserialize)]
-pub struct Alias {
-    pub alias: String,
-    pub line: usize,
-}
-
-// A module imported through a value only run time resolves.
-#[derive(Serialize, Deserialize)]
-pub struct Computed {
-    pub line: usize,
-}
-
-// An import statement binding more than one name.
-#[derive(Serialize, Deserialize)]
-pub struct CrowdedImport {
-    pub names: usize,
-    pub line: usize,
-}
-
-// A name a comment gives that the file neither defines, uses nor quotes.
-#[derive(Serialize, Deserialize)]
-pub struct Overreach {
-    pub token: String,
-    pub line: usize,
-}
-
-// The value an assertion compares with itself.
-#[derive(Serialize, Deserialize)]
-pub struct Tautology {
-    pub text: String,
     pub line: usize,
 }
 

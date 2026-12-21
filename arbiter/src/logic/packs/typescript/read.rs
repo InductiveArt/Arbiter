@@ -12,21 +12,19 @@ use tree_sitter::Tree;
 use crate::logic::core::definition::Definition;
 use crate::logic::core::prose;
 use crate::logic::core::trees;
+use crate::logic::core::violation::Kind;
+use crate::logic::core::violation::Violation;
 use crate::logic::packs::typescript::import_shape::import_shapes;
 use crate::logic::packs::typescript::language::grammar;
 use crate::logic::packs::typescript::language::scripted;
 use crate::logic::packs::typescript::read::doors::doors;
-use crate::logic::packs::typescript::read::imports::aliases;
-use crate::logic::packs::typescript::read::imports::computed;
+use crate::logic::packs::typescript::read::imports::hidden;
 use crate::logic::packs::typescript::read::reexports::forwards;
 use crate::logic::packs::typescript::read::reexports::reexports;
 use crate::logic::packs::typescript::read::suppressions::suppressions;
 use crate::logic::packs::typescript::read::tautologies::tautologies;
-use crate::logic::packs::typescript::reading::CrowdedImport;
 use crate::logic::packs::typescript::reading::Import;
-use crate::logic::packs::typescript::reading::Overreach;
 use crate::logic::packs::typescript::reading::Reading;
-use crate::logic::packs::typescript::reading::Tautology;
 
 const DEFINITIONS: &str = include_str!("../../../../packs/typescript/definitions.scm");
 const MENTIONS: &str = include_str!("../../../../packs/typescript/mentions.scm");
@@ -49,10 +47,10 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     let script = scripted(&file.to_string_lossy());
     if !script {
         reading.suppressions = suppressions(file, &tree, source);
-        reading.tautologies = tautologies(tree.root_node(), source)
-            .into_iter()
-            .map(|(text, line)| Tautology { text, line })
-            .collect();
+        for (compared, line) in tautologies(tree.root_node(), source) {
+            let seen = Kind::Tautology(format!("asserts {compared} equals itself"));
+            reading.violations.push(Violation::at(line, seen));
+        }
         doors(tree.root_node(), source, &mut reading.doors);
     }
     // A leaf offers nothing, so a name it passes on is a name it uses; a
@@ -73,24 +71,22 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
         .into_iter()
         .map(|(name, _)| name)
         .next();
-    reading.aliases = aliases(&tree, source);
-    reading.computed = computed(&tree, source);
+    reading.violations.extend(hidden(&tree, source));
     for shape in import_shapes(&tree, source) {
         let names = usize::from(shape.default.is_some())
             + usize::from(shape.namespace.is_some())
             + shape.named.len();
         if names > 1 {
-            reading.crowded.push(CrowdedImport {
-                names,
-                line: shape.row,
-            });
+            let seen = Violation::at(shape.row, Kind::CrowdedImport(names));
+            reading.violations.push(seen);
         }
     }
     let mentions = mentions(&tree, source);
     let idents: HashSet<String> = mentions.iter().map(|(name, _)| name.clone()).collect();
     let (comments, quoted) = trees::prose_parts(PROSE, &tree, source);
     for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
-        reading.overreaches.push(Overreach { token, line });
+        let seen = Violation::at(line, Kind::CommentOverreach(token));
+        reading.violations.push(seen);
     }
     let offered = definitions(&tree, source)
         .into_iter()

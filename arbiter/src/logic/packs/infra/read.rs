@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use crate::logic::core::prose;
-use crate::logic::packs::infra::reading::FloatingImage;
-use crate::logic::packs::infra::reading::Overreach;
+use crate::logic::core::violation::Kind;
+use crate::logic::core::violation::Violation;
 use crate::logic::packs::infra::reading::Reading;
 
 // One manifest read as text, when it is a surface: its comments, then, in a
@@ -34,14 +34,9 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<Reading> {
         body.push('\n');
     }
     let idents = HashSet::new();
-    for (token, line) in prose::overreaches(&comments, &idents, &body) {
-        reading.overreaches.push(Overreach { token, line });
-    }
     // Only a Kubernetes document names images; other YAML passes untouched.
-    if !source.contains("apiVersion:") {
-        return Some(reading);
-    }
-    for (at, line) in source.lines().enumerate() {
+    let kubernetes = source.contains("apiVersion:");
+    for (at, line) in source.lines().enumerate().filter(|_| kubernetes) {
         let trimmed = line.trim_start().trim_start_matches("- ").trim_start();
         let Some(value) = trimmed.strip_prefix("image:") else {
             continue;
@@ -56,10 +51,12 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<Reading> {
         if image.is_empty() || image.contains("@sha256:") || image.contains("@{{") {
             continue;
         }
-        reading.floating.push(FloatingImage {
-            image,
-            line: at + 1,
-        });
+        let seen = Violation::at(at + 1, Kind::FloatingImage(image));
+        reading.violations.push(seen);
+    }
+    for (token, line) in prose::overreaches(&comments, &idents, &body) {
+        let seen = Violation::at(line, Kind::CommentOverreach(token));
+        reading.violations.push(seen);
     }
     Some(reading)
 }

@@ -1,8 +1,8 @@
 use tree_sitter::Tree;
 
 use crate::logic::core::trees;
-use crate::logic::packs::typescript::reading::Alias;
-use crate::logic::packs::typescript::reading::Computed;
+use crate::logic::core::violation::Kind;
+use crate::logic::core::violation::Violation;
 
 const USES: &str = include_str!("../../../../../packs/typescript/uses.scm");
 
@@ -46,37 +46,21 @@ pub fn module(specifier: &str) -> &str {
         .map_or(specifier, |(module, _)| module)
 }
 
-// Each name an import binds under another name.
-pub fn aliases(tree: &Tree, source: &str) -> Vec<Alias> {
+// Each import hiding what it names: a name bound under another name, or a
+// module reached through a value only run time resolves.
+pub fn hidden(tree: &Tree, source: &str) -> Vec<Violation> {
     let mut found = Vec::new();
     for captures in trees::matches(USES, tree, source) {
         for capture in captures {
-            if capture.name == "aliased" {
-                let alias = capture
-                    .text
-                    .rsplit(" as ")
-                    .next()
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                found.push(Alias {
-                    alias,
-                    line: capture.line,
-                });
-            }
-        }
-    }
-    found
-}
-
-// Each import of a module through a value only run time resolves.
-pub fn computed(tree: &Tree, source: &str) -> Vec<Computed> {
-    let mut found = Vec::new();
-    for captures in trees::matches(USES, tree, source) {
-        for capture in captures {
-            if capture.name == "computed" {
-                found.push(Computed { line: capture.line });
-            }
+            let kind = match capture.name.as_str() {
+                "aliased" => {
+                    let alias = capture.text.rsplit(" as ").next().unwrap_or("");
+                    Kind::Alias(alias.trim().to_string())
+                }
+                "computed" => Kind::ComputedImport,
+                _ => continue,
+            };
+            found.push(Violation::at(capture.line, kind));
         }
     }
     found

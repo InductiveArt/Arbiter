@@ -12,6 +12,8 @@ use tree_sitter::Tree;
 use crate::logic::core::definition::Definition;
 use crate::logic::core::prose;
 use crate::logic::core::trees;
+use crate::logic::core::violation::Kind;
+use crate::logic::core::violation::Violation;
 use crate::logic::packs::python::language::grammar;
 use crate::logic::packs::python::read::doors::doors;
 use crate::logic::packs::python::read::imports::allowed_aliases;
@@ -21,15 +23,11 @@ use crate::logic::packs::python::read::imports::imports;
 use crate::logic::packs::python::read::imports::loaded;
 use crate::logic::packs::python::read::suppressions::suppressions;
 use crate::logic::packs::python::read::tautologies::tautologies;
-use crate::logic::packs::python::reading::Alias;
 use crate::logic::packs::python::reading::Chain;
-use crate::logic::packs::python::reading::Computed;
 use crate::logic::packs::python::reading::Import;
 use crate::logic::packs::python::reading::InitImport;
-use crate::logic::packs::python::reading::Overreach;
 use crate::logic::packs::python::reading::Plain;
 use crate::logic::packs::python::reading::Reading;
-use crate::logic::packs::python::reading::Tautology;
 
 const DEFINITIONS: &str = include_str!("../../../../packs/python/definitions.scm");
 const MENTIONS: &str = include_str!("../../../../packs/python/mentions.scm");
@@ -83,7 +81,10 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     for (module, line) in loaded(&tree, source) {
         match module {
             Some(module) => reading.plains.push(Plain { module, line }),
-            None if surface => reading.computed.push(Computed { line }),
+            None if surface => {
+                let seen = Violation::at(line, Kind::ComputedImport);
+                reading.violations.push(seen);
+            }
             None => {}
         }
     }
@@ -92,10 +93,10 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
         reading.chains.push(Chain { chain, line });
     }
     reading.suppressions = suppressions(file, &tree, source);
-    reading.tautologies = tautologies(tree.root_node(), source)
-        .into_iter()
-        .map(|(text, line)| Tautology { text, line })
-        .collect();
+    for (asserted, line) in tautologies(tree.root_node(), source) {
+        let seen = Violation::at(line, Kind::Tautology(asserted));
+        reading.violations.push(seen);
+    }
     doors(tree.root_node(), source, &mut reading.doors);
     if !surface {
         return Some((reading, Vec::new()));
@@ -104,14 +105,17 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     for (text, line) in captured(&tree, source, "alias") {
         let alias = text.rsplit(" as ").next().unwrap_or("").trim().to_string();
         if !allowed.contains(&alias) {
-            reading.aliases.push(Alias { alias, line });
+            reading
+                .violations
+                .push(Violation::at(line, Kind::Alias(alias)));
         }
     }
     let mentions = mentions(&tree, source);
     let idents: HashSet<String> = mentions.iter().map(|(name, _)| name.clone()).collect();
     let (comments, quoted) = trees::prose_parts(PROSE, &tree, source);
     for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
-        reading.overreaches.push(Overreach { token, line });
+        let seen = Violation::at(line, Kind::CommentOverreach(token));
+        reading.violations.push(seen);
     }
     let handed = handed(&tree, source, &reading);
     let mut carried = marks(&tree, source);

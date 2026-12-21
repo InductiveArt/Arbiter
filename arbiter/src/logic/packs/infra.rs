@@ -1,5 +1,4 @@
 mod language;
-mod laws;
 mod read;
 mod reading;
 
@@ -13,6 +12,7 @@ use crate::logic::core::language::Language;
 use crate::logic::core::reader::Reader;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::stance::Stances;
+use crate::logic::core::violation;
 use crate::logic::packs::infra::reading::Reading;
 
 // Deployment manifests as checked text: the pack defines no symbols and runs
@@ -51,7 +51,10 @@ impl Reader for Infra {
         Vec::new()
     }
 
-    fn laws(&self, readings: &[Reading], _root: &Path, _repo: &Repo) -> Vec<Finding> {
-        laws::instances(readings)
+    fn laws(&self, readings: &[Reading], _root: &Path, repo: &Repo) -> Vec<Finding> {
+        let seen = readings
+            .iter()
+            .map(|reading| (reading.file.as_path(), reading.violations.as_slice()));
+        violation::findings(seen, repo)
     }
 }

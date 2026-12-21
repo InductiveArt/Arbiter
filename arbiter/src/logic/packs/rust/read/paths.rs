@@ -1,7 +1,7 @@
 use tree_sitter::Node;
 
-use crate::logic::packs::rust::reading::Alias;
-use crate::logic::packs::rust::reading::CrowdedUse;
+use crate::logic::core::violation::Kind;
+use crate::logic::core::violation::Violation;
 use crate::logic::packs::rust::reading::Entry;
 use crate::logic::packs::rust::reading::Import;
 use crate::logic::packs::rust::reading::Use;
@@ -17,8 +17,9 @@ pub struct Paths {
     pub entries: Vec<Entry>,
     pub imports: Vec<Import>,
     pub globs: Vec<String>,
-    pub aliases: Vec<Alias>,
-    pub crowded: Vec<CrowdedUse>,
+    // Each use declaration binding more than one name, and each name one
+    // binds under another.
+    pub violations: Vec<Violation>,
 }
 
 pub fn paths(root: Node, source: &str) -> Paths {
@@ -63,10 +64,9 @@ fn collect(node: Node, source: &str, inline: usize, found: &mut Paths) {
 fn declared(node: Node, source: &str, inline: usize, found: &mut Paths) {
     let leaves = leaves(node, source);
     if leaves.len() > 1 {
-        found.crowded.push(CrowdedUse {
-            names: leaves.len(),
-            line: node.start_position().row + 1,
-        });
+        let seen = Kind::CrowdedImport(leaves.len());
+        let line = node.start_position().row + 1;
+        found.violations.push(Violation::at(line, seen));
     }
     for leaf in leaves {
         let path = from_file(&leaf.path, inline);
@@ -89,10 +89,8 @@ fn declared(node: Node, source: &str, inline: usize, found: &mut Paths) {
         }
         // Importing a trait as _ brings its methods without any name to hide.
         if let Some(alias) = leaf.alias.as_ref().filter(|alias| *alias != "_") {
-            found.aliases.push(Alias {
-                alias: alias.clone(),
-                line: leaf.line,
-            });
+            let seen = Kind::Alias(alias.clone());
+            found.violations.push(Violation::at(leaf.line, seen));
         }
         found.imports.push(Import {
             name: leaf.alias.unwrap_or_else(|| own.to_string()),

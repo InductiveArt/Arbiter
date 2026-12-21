@@ -13,6 +13,8 @@ use crate::logic::core::definition::Definition;
 use crate::logic::core::language::marked_generated;
 use crate::logic::core::prose;
 use crate::logic::core::trees;
+use crate::logic::core::violation::Kind;
+use crate::logic::core::violation::Violation;
 use crate::logic::packs::rust::language::grammar;
 use crate::logic::packs::rust::read::marks::marks;
 use crate::logic::packs::rust::read::modules::includes;
@@ -20,10 +22,8 @@ use crate::logic::packs::rust::read::modules::openings;
 use crate::logic::packs::rust::read::paths::paths;
 use crate::logic::packs::rust::read::suppressions::suppressions;
 use crate::logic::packs::rust::read::tautologies::tautologies;
-use crate::logic::packs::rust::reading::Overreach;
 use crate::logic::packs::rust::reading::Reading;
 use crate::logic::packs::rust::reading::Reexport;
-use crate::logic::packs::rust::reading::Tautology;
 use crate::logic::packs::rust::reading::Use;
 
 const DEFINITIONS: &str = include_str!("../../../../packs/rust/definitions.scm");
@@ -73,10 +73,10 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
         return Some((reading, Vec::new()));
     }
     reading.suppressions = suppressions(file, &tree, source);
-    reading.tautologies = tautologies(tree.root_node(), source)
-        .into_iter()
-        .map(|(text, line)| Tautology { text, line })
-        .collect();
+    for (asserted, line) in tautologies(tree.root_node(), source) {
+        let seen = Violation::at(line, Kind::Tautology(asserted));
+        reading.violations.push(seen);
+    }
     if !surface {
         return Some((reading, Vec::new()));
     }
@@ -88,13 +88,13 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
             });
         }
     }
-    reading.aliases = written.aliases;
-    reading.crowded = written.crowded;
+    reading.violations.extend(written.violations);
     let mentions = mentions(&tree, source);
     let idents: HashSet<String> = mentions.iter().map(|(name, _)| name.clone()).collect();
     let (comments, quoted) = trees::prose_parts(PROSE, &tree, source);
     for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
-        reading.overreaches.push(Overreach { token, line });
+        let seen = Violation::at(line, Kind::CommentOverreach(token));
+        reading.violations.push(seen);
     }
     let mut carried = marks(tree.root_node(), source);
     let offered = definitions(&tree, source)

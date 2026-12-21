@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::logic::core::suppression::Suppression;
+use crate::logic::core::violation::Violation;
 
 // What the Python pack read from one file: what it imports and how, what the
 // laws read in it, and the shapes protocols are satisfied through.
@@ -17,11 +18,8 @@ pub struct Reading {
     pub plains: Vec<Plain>,
     pub bindings: Vec<Binding>,
     pub chains: Vec<Chain>,
-    pub computed: Vec<Computed>,
     pub suppressions: Vec<Suppression>,
-    pub aliases: Vec<Alias>,
-    pub overreaches: Vec<Overreach>,
-    pub tautologies: Vec<Tautology>,
+    pub violations: Vec<Violation>,
     pub doors: Doors,
 }
 
@@ -60,33 +58,6 @@ pub struct Binding {
 #[derive(Serialize, Deserialize)]
 pub struct Chain {
     pub chain: String,
-    pub line: usize,
-}
-
-// A module imported through a value only run time resolves.
-#[derive(Serialize, Deserialize)]
-pub struct Computed {
-    pub line: usize,
-}
-
-// A name an import binds under another name.
-#[derive(Serialize, Deserialize)]
-pub struct Alias {
-    pub alias: String,
-    pub line: usize,
-}
-
-// A name a comment gives that the file neither defines, uses nor quotes.
-#[derive(Serialize, Deserialize)]
-pub struct Overreach {
-    pub token: String,
-    pub line: usize,
-}
-
-// An assertion that holds whatever the code does.
-#[derive(Serialize, Deserialize)]
-pub struct Tautology {
-    pub text: String,
     pub line: usize,
 }
 

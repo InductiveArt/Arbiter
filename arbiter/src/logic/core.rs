@@ -33,3 +33,4 @@ pub mod suppression;
 pub mod toolchains;
 pub mod trees;
 pub mod units;
+pub mod violation;
