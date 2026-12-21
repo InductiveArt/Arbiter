@@ -64,7 +64,7 @@ pub fn counted(found: &Graph) -> Vec<Suppression> {
     }
     for stated in conventions::recorded(&found.root).unwrap_or_default() {
         all.push(Suppression::written(
-            Path::new(conventions::RECORD),
+            Path::new(conventions::RECORD.file),
             stated.line,
             stated.identity(),
             false,

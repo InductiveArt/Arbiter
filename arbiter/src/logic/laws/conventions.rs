@@ -13,7 +13,7 @@ use crate::logic::core::rule::Rule;
 pub const RULES: &[Rule] = &[rule::record(
     "stale-convention",
     "records",
-    ".arbiter/conventions.toml",
+    conventions::RECORD.file,
     "a recorded convention roots a file or takes a definition this run, or is named: one that reaches nothing is stale",
 )];
 
@@ -29,21 +29,10 @@ pub fn conventions_law() -> Law {
 // convention reaching nothing, so that no entry outlives the code it was
 // written for.
 fn instances(found: &Graph) -> Vec<Finding> {
-    let place = Path::new(conventions::RECORD);
+    let place = Path::new(conventions::RECORD.file);
     let stated = match conventions::recorded(&found.root) {
         Ok(stated) => stated,
-        Err(broken) => {
-            return vec![Finding::by(
-                "conventions",
-                place,
-                0,
-                "unparsable-user-record",
-                format!(
-                    "{} does not parse; the record roots nothing: {broken}",
-                    conventions::RECORD
-                ),
-            )];
-        }
+        Err(broken) => return vec![conventions::RECORD.unparsable("conventions", &broken)],
     };
     let stale = |stated: &Recorded, reason: String| {
         Finding::by(

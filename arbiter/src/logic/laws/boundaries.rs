@@ -16,25 +16,25 @@ pub const RULES: &[Rule] = &[
     rule::record(
         "uninvited-unit-use",
         "units",
-        ".arbiter/units.toml",
+        DECLARATIONS.file,
         "a unit is used only by the units its declared visibility grants",
     ),
     rule::record(
         "stale-unit-grant",
         "units",
-        ".arbiter/units.toml",
+        DECLARATIONS.file,
         "a visibility grant names a unit that uses it; one never used is deleted",
     ),
     rule::record(
         "undeclared-unit-use",
         "units",
-        ".arbiter/units.toml",
+        DECLARATIONS.file,
         "a unit declaring deps names every unit it uses",
     ),
     rule::record(
         "stale-unit-declaration",
         "units",
-        ".arbiter/units.toml",
+        DECLARATIONS.file,
         "a declared unit exists and uses each dep it declares; a declaration of neither is deleted",
     ),
 ];
@@ -52,17 +52,7 @@ pub fn boundaries_law() -> Law {
 fn instances(found: &Graph) -> Vec<Finding> {
     let units = match declared(&found.root) {
         Ok(units) => units,
-        Err(broken) => {
-            return vec![Finding::integrity(
-                Path::new(DECLARATIONS),
-                broken.line,
-                "unparsable-user-record",
-                format!(
-                    "{DECLARATIONS} does not parse; the declared boundaries cannot be read: {}",
-                    broken.reason
-                ),
-            )];
-        }
+        Err(broken) => return vec![DECLARATIONS.unparsable("integrity", &broken)],
     };
     if units.is_empty() {
         return Vec::new();
@@ -112,7 +102,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
         // A declaration of no unit holds nothing: its grants and deps are not weighed.
         if !(0..found.repo.units.len()).any(|unit| shown(found, unit) == *name) {
             findings.push(Finding::integrity(
-                Path::new(DECLARATIONS),
+                Path::new(DECLARATIONS.file),
                 0,
                 "stale-unit-declaration",
                 format!("{name} is declared and no unit sits there"),
@@ -130,7 +120,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
                     .any(|(user, owned)| owned == name && user == pattern);
                 if !used {
                     findings.push(Finding::integrity(
-                        Path::new(DECLARATIONS),
+                        Path::new(DECLARATIONS.file),
                         0,
                         "stale-unit-grant",
                         format!("{name} grants {pattern}, which never uses it"),
@@ -143,7 +133,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
                 let used = between.contains(&(name.clone(), dependency.clone()));
                 if !used {
                     findings.push(Finding::integrity(
-                        Path::new(DECLARATIONS),
+                        Path::new(DECLARATIONS.file),
                         0,
                         "stale-unit-declaration",
                         format!("{name} declares {dependency} and never uses it"),

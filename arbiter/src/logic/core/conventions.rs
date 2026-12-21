@@ -1,16 +1,22 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::HashSet;
-use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
 use serde::Deserialize;
+use toml::Spanned;
 
 use crate::logic::core::language::Language;
 use crate::logic::core::repository::Repo;
+use crate::logic::core::user_record::Broken;
+use crate::logic::core::user_record::UserRecord;
+use crate::logic::core::user_record::Written;
 
-pub const RECORD: &str = ".arbiter/conventions.toml";
+// The conventions the repository states itself, each language's libraries
+// under its name, each kept with the place it is written at.
+pub const RECORD: UserRecord<BTreeMap<String, BTreeMap<String, Spanned<Convention>>>> =
+    UserRecord::at(".arbiter/conventions.toml", "the record roots nothing");
 
 // What one library uses by its own rule: the packages whose declaration
 // brings it into a unit, the files it then reads, by their place there, and
@@ -76,26 +82,17 @@ impl Recorded {
     }
 }
 
-// The record whole, or how it fails to parse; no record states nothing.
-pub fn recorded(root: &Path) -> Result<Vec<Recorded>, String> {
-    let Ok(text) = fs::read_to_string(root.join(RECORD)) else {
-        return Ok(Vec::new());
-    };
-    let languages: BTreeMap<String, Libraries> =
-        toml::from_str(&text).map_err(|error| error.message().to_string())?;
-    let line_of = |header: String| {
-        text.lines()
-            .position(|line| line.replace([' ', '"'], "") == header)
-            .map_or(0, |at| at + 1)
-    };
+// The record whole, or how it fails to read; no record states nothing.
+pub fn recorded(root: &Path) -> Result<Vec<Recorded>, Broken> {
+    let Written { form, lines } = RECORD.read(root)?;
     let mut stated = Vec::new();
-    for (language, libraries) in languages {
+    for (language, libraries) in form {
         for (library, convention) in libraries {
             stated.push(Recorded {
-                line: line_of(format!("[{language}.{library}]")),
+                line: lines.at(convention.span().start),
                 language: language.clone(),
                 library,
-                convention,
+                convention: convention.into_inner(),
             });
         }
     }

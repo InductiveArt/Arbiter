@@ -14,25 +14,25 @@ pub const RULES: &[Rule] = &[
     rule::record(
         "uninvited-folder-use",
         "folders",
-        ".arbiter/units.toml",
+        DECLARATIONS.file,
         "a declared folder is entered only by what its visibility grants",
     ),
     rule::record(
         "stale-folder-grant",
         "folders",
-        ".arbiter/units.toml",
+        DECLARATIONS.file,
         "a folder's grant names a user it has; one never used is deleted",
     ),
     rule::record(
         "undeclared-folder-use",
         "folders",
-        ".arbiter/units.toml",
+        DECLARATIONS.file,
         "a declared folder's deps name everything it uses, inside its unit or out",
     ),
     rule::record(
         "stale-folder-declaration",
         "folders",
-        ".arbiter/units.toml",
+        DECLARATIONS.file,
         "a declared folder dep is used; one never used is deleted",
     ),
 ];
@@ -170,7 +170,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
                     continue;
                 }
                 findings.push(Finding::integrity(
-                    Path::new(DECLARATIONS),
+                    Path::new(DECLARATIONS.file),
                     0,
                     "stale-folder-grant",
                     format!("{place} grants {pattern}, which never uses it"),
@@ -183,7 +183,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
                     continue;
                 }
                 findings.push(Finding::integrity(
-                    Path::new(DECLARATIONS),
+                    Path::new(DECLARATIONS.file),
                     0,
                     "stale-folder-declaration",
                     format!("{place} declares {pattern} and never uses it"),

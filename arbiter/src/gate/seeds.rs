@@ -1,6 +1,9 @@
 use std::fs;
 use std::path::Path;
 
+use crate::logic::core::conventions;
+use crate::logic::core::declarations::DECLARATIONS;
+
 const UNITS_SEED: &str = "\
 # The unit graph, declared. The gate holds the resolved imports to this file
 # one unit at a time: a unit absent here is unchecked, so adopt at your pace.
@@ -81,10 +84,10 @@ const CONVENTIONS_SEED: &str = "\
 
 // Each decision file beside the seed that teaches its form.
 const SEEDS: &[(&str, &str)] = &[
-    (".arbiter/units.toml", UNITS_SEED),
+    (DECLARATIONS.file, UNITS_SEED),
     (".arbiter/licenses.toml", LICENSES_SEED),
     (".arbiter/suppressions.toml", SUPPRESSIONS_SEED),
-    (".arbiter/conventions.toml", CONVENTIONS_SEED),
+    (conventions::RECORD.file, CONVENTIONS_SEED),
 ];
 
 // The decision files, seeded as comments the first time the gate runs: an

@@ -828,6 +828,7 @@ fn a_unit_declaration_of_the_wrong_form_is_named_where_it_is_written() {
         "a key the record does not know is one finding"
     );
     assert!(misspelled[0].1.contains("visiblity"), "{}", misspelled[0].1);
+    assert_eq!(misspelled[0].0, Some(2), "a key is named at its own line");
 
     let inner = told("[units.\".\".inner.\"src\"]\ndeps = \"src/domain\"\n");
     assert_eq!(
@@ -837,6 +838,41 @@ fn a_unit_declaration_of_the_wrong_form_is_named_where_it_is_written() {
     );
 
     let _ = fs::remove_dir_all(&root);
+}
+
+// Each finding a record of the given text earns for not reading, by its
+// line and its reason.
+fn unread(name: &str, file: &str, text: &str) -> Vec<(Option<u32>, String)> {
+    let root = std::env::temp_dir().join(format!("arbiter-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join(".arbiter")).expect("the folder is writable");
+    fs::write(root.join(file), text).expect("the folder is writable");
+    let found = graphed(&root.to_string_lossy()).expect("the folder exists");
+    let told = arbiter::logic::laws::findings(&found)
+        .into_iter()
+        .filter(|finding| finding.rule.as_deref() == Some("unparsable-user-record"))
+        .map(|finding| (finding.line, finding.reason))
+        .collect();
+    let _ = fs::remove_dir_all(&root);
+    told
+}
+
+#[test]
+fn a_convention_of_the_wrong_form_is_named_where_it_is_written() {
+    let told = unread(
+        "convention-form",
+        ".arbiter/conventions.toml",
+        "# what a library uses\n[python.alembic]\ndeclared = \"alembic\"\n",
+    );
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].0, Some(3), "named at the line it is written on");
+    assert!(
+        told[0]
+            .1
+            .starts_with(".arbiter/conventions.toml does not parse; the record roots nothing: "),
+        "{}",
+        told[0].1
+    );
 }
 
 #[test]
