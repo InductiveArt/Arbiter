@@ -1,0 +1,69 @@
+# A tag's release carries the binary built from it, so a machine that only
+# runs the gate downloads arbiter and never builds it.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  # A tag older than this file is published by hand, from the default branch.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to build and publish
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  open:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      # Run again, the workflow finds its release and only replaces the binaries.
+      - run: |
+          gh release view "$TAG" > /dev/null 2>&1 ||
+            git log -1 --format=%b |
+            gh release create "$TAG" --verify-tag --title "arbiter ${TAG#v}" --notes-file -
+
+  binary:
+    needs: open
+    strategy:
+      matrix:
+        include:
+          - machine: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - machine: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.machine }}
+    env:
+      TARGET: ${{ matrix.target }}
+      # Linked whole against musl, the binary runs on any Linux, whatever C
+      # library the machine holds; the grammars' C goes through musl's compiler.
+      TARGET_CC: musl-gcc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - run: sudo apt-get update && sudo apt-get install --yes musl-tools
+      - run: rustup toolchain install && rustup target add "$TARGET"
+      - run: cargo build --frozen --release --target "$TARGET"
+        working-directory: arbiter
+      # The binary a tag carries names that tag's version and reads the
+      # source it was built from clean.
+      - run: |
+          arbiter="target/$TARGET/release/arbiter"
+          test "$("$arbiter" | head -1 | cut -d ' ' -f 2)" = "${TAG#v}"
+          "$arbiter" find . > "$RUNNER_TEMP/findings"
+          cat "$RUNNER_TEMP/findings"
+          test ! -s "$RUNNER_TEMP/findings"
+      - run: |
+          tar -czf "arbiter-$TARGET.tar.gz" -C "target/$TARGET/release" arbiter
+          gh release upload "$TAG" "arbiter-$TARGET.tar.gz" --clobber
