@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use crate::domain::finding::Finding;
+use crate::logic::core::git::full_commit;
 use crate::logic::packs::typescript::language::MANIFEST;
 
 const DEPENDENCY_SECTIONS: [&str; 4] = [
@@ -10,12 +11,13 @@ const DEPENDENCY_SECTIONS: [&str; 4] = [
     "optionalDependencies",
 ];
 
-const OUTSIDE_CHANNELS: [&str; 7] = [
-    "git+", "git:", "github:", "http:", "https:", "file:", "link:",
-];
+const GIT_CHANNELS: [&str; 3] = ["git+", "git:", "github:"];
 
-// The registry and the workspace are the only channels: a git, URL or file
-// source slips past the lockfile's hashes and past the split-version rule.
+const OUTSIDE_CHANNELS: [&str; 4] = ["http:", "https:", "file:", "link:"];
+
+// The registry, the workspace and git at a full commit are the channels a
+// lock holds: a git reference that can move, a URL or a file names content
+// the lockfile cannot keep in place.
 pub fn instances(parsed: &serde_json::Value, home: &Path) -> Vec<Finding> {
     let mut findings = Vec::new();
     for section in DEPENDENCY_SECTIONS {
@@ -24,10 +26,23 @@ pub fn instances(parsed: &serde_json::Value, home: &Path) -> Vec<Finding> {
         };
         for (name, version) in table {
             let spec = version.as_str().unwrap_or("");
-            if OUTSIDE_CHANNELS
-                .iter()
-                .any(|channel| spec.starts_with(channel))
-            {
+            let from = |channels: &[&str]| channels.iter().any(|channel| spec.starts_with(channel));
+            if from(&GIT_CHANNELS) {
+                let pinned = spec
+                    .rsplit_once('#')
+                    .is_some_and(|(_, reference)| full_commit(reference));
+                if !pinned {
+                    findings.push(Finding::dial(
+                        home,
+                        MANIFEST,
+                        "off-channel-dependency",
+                        format!(
+                            "{section}.{name} is \"{spec}\"; \
+                             a git dependency is pinned by its full commit hash"
+                        ),
+                    ));
+                }
+            } else if from(&OUTSIDE_CHANNELS) {
                 findings.push(Finding::dial(
                     home,
                     MANIFEST,

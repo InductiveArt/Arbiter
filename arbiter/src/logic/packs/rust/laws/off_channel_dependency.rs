@@ -1,25 +1,33 @@
 use std::path::Path;
 
 use crate::domain::finding::Finding;
+use crate::logic::core::git::full_commit;
 use crate::logic::packs::rust::language::MANIFEST;
 use crate::logic::packs::rust::manifest::dependency_tables;
 
 pub fn instances(parsed: &toml::Value, home: &Path) -> Vec<Finding> {
     let mut findings = Vec::new();
-    // The registry and the repository are the only channels: a git source slips
-    // past the lockfile's hashes and past the split-version rule.
+    // The registry, the repository and git at a full commit are the channels
+    // a lock holds: a git reference that can move names content the lockfile
+    // cannot keep in place.
     for (base, table) in dependency_tables(parsed) {
         for (name, spec) in table {
             if spec.get("git").is_some() {
-                findings.push(Finding::dial(
-                    home,
-                    MANIFEST,
-                    "off-channel-dependency",
-                    format!(
-                        "{base}.{name} comes from git; \
-                         a dependency comes from the locked registry or this repository"
-                    ),
-                ));
+                let pinned = spec
+                    .get("rev")
+                    .and_then(toml::Value::as_str)
+                    .is_some_and(full_commit);
+                if !pinned {
+                    findings.push(Finding::dial(
+                        home,
+                        MANIFEST,
+                        "off-channel-dependency",
+                        format!(
+                            "{base}.{name} comes from git at a reference that can move; \
+                             a git dependency is pinned by its full commit hash"
+                        ),
+                    ));
+                }
             } else if spec
                 .get("path")
                 .and_then(toml::Value::as_str)

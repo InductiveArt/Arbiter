@@ -158,6 +158,36 @@ mod tests {
     }
 
     #[test]
+    fn a_git_dependency_is_a_locked_channel_only_at_a_full_commit() {
+        let commit = "a80ee0d831a8ee69f1fad5b4673491847975eb26";
+        let manifest = serde_json::json!({
+            "dependencies": {
+                "hosted": format!("github:demo/hosted#{commit}"),
+                "plain": format!("git+https://example.com/demo/plain.git#{commit}"),
+                "keyed": format!("git+ssh://git@example.com/demo/keyed.git#{commit}"),
+                "ranged": "github:demo/ranged#semver:^1.0.0",
+                "short": "github:demo/short#a80ee0d",
+                "tagged": "git+https://example.com/demo/tagged.git#v1.0.0"
+            }
+        });
+        let reasons: Vec<String> = off_channel_dependency::instances(&manifest, Path::new("u"))
+            .into_iter()
+            .map(|finding| finding.reason)
+            .collect();
+        let pin = "a git dependency is pinned by its full commit hash";
+        assert_eq!(
+            reasons,
+            [
+                format!("dependencies.ranged is \"github:demo/ranged#semver:^1.0.0\"; {pin}"),
+                format!("dependencies.short is \"github:demo/short#a80ee0d\"; {pin}"),
+                format!(
+                    "dependencies.tagged is \"git+https://example.com/demo/tagged.git#v1.0.0\"; {pin}"
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn the_bar_names_each_unset_option_and_leaves_a_met_one() {
         let options = serde_json::json!({ "strict": true });
         let findings = compiler_options::instances(&options, Path::new("u"));

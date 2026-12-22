@@ -93,9 +93,9 @@ mod tests {
                         patched = { path = \"/abs/patched\" }\nlocal = { path = \"../local\" }\n";
         let findings = manifest_dials(manifest, Path::new("u"));
         assert!(findings.iter().any(|finding| {
-            finding
-                .reason
-                .starts_with("project.dependencies pulls left past the registry;")
+            finding.reason.starts_with(
+                "project.dependencies pulls left from git at a reference that can move;",
+            )
         }));
         assert!(findings.iter().any(|finding| {
             finding
@@ -104,7 +104,7 @@ mod tests {
         }));
         assert!(findings.iter().any(|finding| finding
             .reason
-            .starts_with("tool.uv.sources.forked points past the registry;")));
+            .starts_with("tool.uv.sources.forked comes from git at a reference that can move;")));
         assert!(findings.iter().any(|finding| finding
             .reason
             .starts_with("tool.uv.sources.patched is an absolute path;")));
@@ -139,5 +139,59 @@ mod tests {
                         [tool.ruff]\nextend = \"shared.toml\"\n\
                         [tool.basedpyright]\nextends = \"shared.json\"\n";
         assert!(manifest_dials(manifest, Path::new("u")).is_empty());
+    }
+
+    const COMMIT: &str = "621e4974ca25ce531773def586ba3ed8e736b3fc";
+
+    fn off_channel(manifest: &str) -> Vec<String> {
+        manifest_dials(manifest, Path::new("u"))
+            .into_iter()
+            .filter(|finding| finding.rule.as_deref() == Some("off-channel-dependency"))
+            .map(|finding| finding.reason)
+            .collect()
+    }
+
+    #[test]
+    fn a_git_source_pinned_to_a_full_commit_is_a_locked_channel() {
+        let manifest = format!(
+            "[project]\n\
+             dependencies = [\"kit\", \"tool @ git+https://example.com/demo/tool@{COMMIT}\"]\n\n\
+             [tool.uv.sources]\n\
+             kit = {{ git = \"https://example.com/demo/kit\", rev = \"{COMMIT}\" }}\n"
+        );
+        assert_eq!(off_channel(&manifest), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_git_source_that_can_move_is_named_and_so_is_a_url() {
+        let manifest = "[project]\n\
+             dependencies = [\n\
+             \"tool @ git+https://example.com/demo/tool@main\",\n\
+             \"bare @ git+ssh://git@example.com/demo/bare.git\",\n\
+             \"raw @ https://example.com/raw.whl\",\n\
+             ]\n\n\
+             [tool.uv.sources]\n\
+             branch = { git = \"https://example.com/demo/branch\", branch = \"main\" }\n\
+             loose = { git = \"https://example.com/demo/loose\" }\n\
+             short = { git = \"https://example.com/demo/short\", rev = \"621e497\" }\n\
+             tagged = { git = \"https://example.com/demo/tagged\", tag = \"v1.0.0\" }\n\
+             wheel = { url = \"https://example.com/wheel.whl\" }\n";
+        let moving = "from git at a reference that can move; \
+                      a git source is pinned by its full commit hash";
+        let outside = "past the registry; \
+                       a dependency comes from the locked registry or this repository";
+        assert_eq!(
+            off_channel(manifest),
+            [
+                format!("project.dependencies pulls tool {moving}"),
+                format!("project.dependencies pulls bare {moving}"),
+                format!("project.dependencies pulls raw {outside}"),
+                format!("tool.uv.sources.branch comes {moving}"),
+                format!("tool.uv.sources.loose comes {moving}"),
+                format!("tool.uv.sources.short comes {moving}"),
+                format!("tool.uv.sources.tagged comes {moving}"),
+                format!("tool.uv.sources.wheel points {outside}"),
+            ]
+        );
     }
 }

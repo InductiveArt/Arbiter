@@ -1464,6 +1464,49 @@ fn a_path_from_the_root_namespace_reaches_the_crate_it_names() {
 }
 
 #[test]
+fn a_git_source_locked_at_two_commits_is_a_split_whatever_version_they_carry() {
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("arbiter-commits-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let manifest = |name: &str| format!("[project]\nname = \"{name}\"\nversion = \"0.1.0\"\n");
+    let first = "1".repeat(40);
+    let second = "2".repeat(40);
+    let lock = |kit: &str| {
+        format!(
+            "[[package]]\nname = \"kit\"\nversion = \"0.3.0\"\n\
+             source = {{ git = \"https://example.com/demo/kit?rev={kit}#{kit}\" }}\n\n\
+             [[package]]\nname = \"tool\"\nversion = \"1.2.0\"\n\
+             source = {{ git = \"https://example.com/demo/tool?rev={first}#{first}\" }}\n"
+        )
+    };
+    for (file, content) in [
+        ("one/pyproject.toml", manifest("one")),
+        ("one/uv.lock", lock(&first)),
+        ("two/pyproject.toml", manifest("two")),
+        ("two/uv.lock", lock(&second)),
+    ] {
+        let at = root.join(file);
+        fs::create_dir_all(at.parent().expect("a file sits in a folder")).expect("writable");
+        fs::write(at, content).expect("writable");
+    }
+
+    let found = graphed(&root.to_string_lossy()).expect("the folder exists");
+    let shown: Vec<String> = laws::findings(&found)
+        .iter()
+        .filter(|finding| finding.rule.as_deref() == Some("split-version"))
+        .map(|finding| finding.reason.clone())
+        .collect();
+    assert_eq!(
+        shown,
+        [format!(
+            "kit is locked at 0.3.0+{first} in one/uv.lock and 0.3.0+{second} in two/uv.lock"
+        )],
+        "one version number at two commits is two things; one commit in both is one"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_crate_split_within_one_major_is_named_and_two_majors_stand_side_by_side() {
     use std::fs;
     let root = std::env::temp_dir().join(format!("arbiter-majors-{}", std::process::id()));

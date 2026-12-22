@@ -159,7 +159,7 @@ Each finding has one expected fix. A suppression is never one of them.
 | `blanket-suppression` | Replace it with the one-rule named form - and that form is still a suppression: the user decides. |
 | `unset-dial` | Set the dial the bar names, in the unit's own config. Earn it: annotate exports, guard index access - never a non-null assertion, never a cast. |
 | `lowered-dial` | Raise the dial back to the pack's floor; wanting it lower is the user's ask, not an edit. |
-| `off-channel-dependency` | Point the dependency at the locked registry or a path inside the repository; git, url and absolute sources slip the lock. |
+| `off-channel-dependency` | Point the dependency at the locked registry or a path inside the repository, or pin a git source to its full commit hash (`rev` in python and rust, the `#` fragment in TypeScript); a branch, a tag, a url and an absolute path slip the lock. |
 | `untested-branch` | Test the behavior the branch carries. A branch no test can reach is dead, or needs a seam a test can drive. |
 | tool failures (lint, types, test) | Read the unit's section in the report - it holds the whole output - and fix the code. Complexity findings take named extractions, not reshuffling. |
 | `tautology` | Assert the system's output against an expectation, never a value against itself. |

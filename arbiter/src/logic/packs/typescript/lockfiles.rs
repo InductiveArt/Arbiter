@@ -1,3 +1,5 @@
+use crate::logic::core::git::locked_version;
+
 // The packages a lockfile resolves, each with its version, read in the
 // lockfile's own format.
 pub fn locked(name: &str, text: &str) -> Vec<(String, String)> {
@@ -9,7 +11,9 @@ pub fn locked(name: &str, text: &str) -> Vec<(String, String)> {
 }
 
 // pnpm writes YAML: under `packages:`, each key is name@version, quoted when
-// scoped, any peer qualifiers in parentheses; older locks prefix a slash.
+// scoped, any peer qualifiers in parentheses; older locks prefix a slash. A
+// package from git has its address and commit for a version, which may hold
+// an at sign of its own, so the name ends at the first one past a scope's.
 fn pnpm_locked(text: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
     let mut inside = false;
@@ -26,12 +30,10 @@ fn pnpm_locked(text: &str) -> Vec<(String, String)> {
         };
         let key = key.trim_matches(['\'', '"']).trim_start_matches('/');
         let key = key.split('(').next().unwrap_or(key);
-        let Some(at) = key.rfind('@') else {
+        let Some(at) = key.get(1..).and_then(|rest| rest.find('@')) else {
             continue;
         };
-        if at == 0 {
-            continue;
-        }
+        let at = at + 1;
         found.push((key[..at].to_string(), key[at + 1..].to_string()));
     }
     found
@@ -41,6 +43,7 @@ fn pnpm_locked(text: &str) -> Vec<(String, String)> {
 // node_modules/ segment names the package; a workspace link carries no version.
 // A copy nested inside another package's node_modules is that party's own and
 // unreachable from any unit, so only single-segment paths count as resolved.
+// A package from git is resolved to an address ending in its commit.
 fn npm_locked(text: &str) -> Vec<(String, String)> {
     let Ok(parsed) = serde_json::from_str::<serde_json::Value>(text) else {
         return Vec::new();
@@ -70,13 +73,15 @@ fn npm_locked(text: &str) -> Vec<(String, String)> {
             continue;
         };
         let name = &key[position + "node_modules/".len()..];
-        found.push((name.to_string(), version.to_string()));
+        let resolved = entry.get("resolved").and_then(serde_json::Value::as_str);
+        found.push((name.to_string(), locked_version(version, resolved)));
     }
     found
 }
 
 #[cfg(test)]
 mod tests {
+    use super::locked;
     #[test]
     fn a_pnpm_lock_yields_each_package_with_peers_stripped() {
         let lock = "lockfileVersion: '9.0'\n\nimporters:\n  .:\n    dependencies:\n      \
@@ -91,6 +96,46 @@ mod tests {
                 ("lodash".to_string(), "4.17.21".to_string()),
                 ("react-dom".to_string(), "18.2.0".to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn a_package_locked_from_git_is_told_by_its_commit() {
+        let commit = "a80ee0d831a8ee69f1fad5b4673491847975eb26";
+        let npm = format!(
+            r#"{{ "packages": {{
+            "node_modules/odd": {{
+                "version": "3.0.1",
+                "resolved": "git+ssh://git@example.com/demo/odd.git#{commit}"
+            }},
+            "node_modules/even": {{ "version": "1.0.0", "resolved": "https://example.com/even.tgz" }}
+        }} }}"#
+        );
+        assert_eq!(
+            locked("package-lock.json", &npm),
+            [
+                ("even".to_string(), "1.0.0".to_string()),
+                ("odd".to_string(), format!("3.0.1+{commit}")),
+            ]
+        );
+        let pnpm = format!(
+            "packages:\n\n  \
+             odd@git+https://example.com/demo/odd.git#{commit}:\n    version: 3.0.1\n\n  \
+             '@demo/keyed@git+ssh://git@example.com/demo/keyed.git#{commit}':\n    version: 1.0.0\n"
+        );
+        assert_eq!(
+            locked("pnpm-lock.yaml", &pnpm),
+            [
+                (
+                    "odd".to_string(),
+                    format!("git+https://example.com/demo/odd.git#{commit}")
+                ),
+                (
+                    "@demo/keyed".to_string(),
+                    format!("git+ssh://git@example.com/demo/keyed.git#{commit}")
+                ),
+            ],
+            "the name ends at the first at sign past a scope's own"
         );
     }
 

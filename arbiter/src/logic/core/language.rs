@@ -7,6 +7,7 @@ use crate::domain::file::File;
 use crate::domain::finding::Finding;
 use crate::logic::core::drift::Drift;
 use crate::logic::core::drift::DriftCheck;
+use crate::logic::core::git::locked_version;
 use crate::logic::core::reference::Reference;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::stance::Stances;
@@ -196,7 +197,10 @@ pub fn pinned(adapter: &str) -> HashSet<String> {
     provided
 }
 
-// The (name, version) pairs of a lockfile's TOML [[package]] entries.
+// The (name, version) pairs of a lockfile's TOML [[package]] entries. A
+// package locked from git carries its commit beside its version, one number
+// at two commits being two things; the source is a table where uv writes
+// it and a string where cargo does.
 pub fn toml_locked(text: &str) -> Vec<(String, String)> {
     let Ok(parsed) = text.parse::<toml::Value>() else {
         return Vec::new();
@@ -209,7 +213,49 @@ pub fn toml_locked(text: &str) -> Vec<(String, String)> {
         .filter_map(|entry| {
             let name = entry.get("name")?.as_str()?;
             let version = entry.get("version")?.as_str()?;
-            Some((name.to_string(), version.to_string()))
+            let source = entry
+                .get("source")
+                .and_then(|source| source.get("git").or(Some(source)))
+                .and_then(toml::Value::as_str);
+            Some((name.to_string(), locked_version(version, source)))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::toml_locked;
+
+    #[test]
+    fn a_package_locked_from_git_is_told_by_its_commit_beside_its_version() {
+        let commit = "621e4974ca25ce531773def586ba3ed8e736b3fc";
+        let lock = format!(
+            "[[package]]\n\
+             name = \"indexed\"\n\
+             version = \"0.6\"\n\
+             source = {{ registry = \"https://example.com/simple\" }}\n\n\
+             [[package]]\n\
+             name = \"tabled\"\n\
+             version = \"4.0.0\"\n\
+             source = {{ git = \"https://example.com/demo/tabled?rev=main#{commit}\" }}\n\n\
+             [[package]]\n\
+             name = \"worded\"\n\
+             version = \"1.0.19\"\n\
+             source = \"git+https://example.com/demo/worded?rev=main#{commit}\"\n\n\
+             [[package]]\n\
+             name = \"crated\"\n\
+             version = \"2.0.1\"\n\
+             source = \"registry+https://example.com/index\"\n"
+        );
+        assert_eq!(
+            toml_locked(&lock),
+            [
+                ("indexed".to_string(), "0.6".to_string()),
+                ("tabled".to_string(), format!("4.0.0+{commit}")),
+                ("worded".to_string(), format!("1.0.19+{commit}")),
+                ("crated".to_string(), "2.0.1".to_string()),
+            ],
+            "two commits of one version are two things, in the lock uv writes and in cargo's"
+        );
+    }
 }

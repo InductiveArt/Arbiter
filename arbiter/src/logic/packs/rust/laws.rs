@@ -57,7 +57,7 @@ mod tests {
         let findings = manifest_dials(manifest, Path::new("u"));
         assert!(findings.iter().any(|finding| finding
             .reason
-            .starts_with("dependencies.forked comes from git;")));
+            .starts_with("dependencies.forked comes from git at a reference that can move;")));
         assert!(findings.iter().any(|finding| finding
             .reason
             .starts_with("dependencies.patched is an absolute path;")));
@@ -70,9 +70,9 @@ mod tests {
                         forked = { git = \"https://github.com/x/forked\" }\n";
         let findings = manifest_dials(manifest, Path::new("u"));
         assert_eq!(findings.len(), 1);
-        assert!(findings[0]
-            .reason
-            .starts_with("target.cfg(unix).dependencies.forked comes from git;"));
+        assert!(findings[0].reason.starts_with(
+            "target.cfg(unix).dependencies.forked comes from git at a reference that can move;"
+        ));
     }
 
     #[test]
@@ -92,5 +92,33 @@ mod tests {
     fn a_lint_raised_to_deny_passes_the_dials() {
         let manifest = "[lints.clippy]\nunwrap_used = \"deny\"\n";
         assert!(manifest_dials(manifest, Path::new("u")).is_empty());
+    }
+
+    #[test]
+    fn a_git_dependency_is_a_locked_channel_only_at_a_full_commit() {
+        let commit = "9339ca99a43c550b5ee36e2afe524d1c90413461";
+        let manifest = format!(
+            "[dependencies]\n\
+             branch = {{ git = \"https://example.com/demo/branch\", branch = \"main\" }}\n\
+             loose = {{ git = \"https://example.com/demo/loose\" }}\n\
+             pinned = {{ git = \"https://example.com/demo/pinned\", rev = \"{commit}\" }}\n\
+             short = {{ git = \"https://example.com/demo/short\", rev = \"9339ca9\" }}\n\
+             tagged = {{ git = \"https://example.com/demo/tagged\", tag = \"v1.0.0\" }}\n"
+        );
+        let reasons: Vec<String> = manifest_dials(&manifest, Path::new("u"))
+            .into_iter()
+            .map(|finding| finding.reason)
+            .collect();
+        let moving = "comes from git at a reference that can move; \
+                      a git dependency is pinned by its full commit hash";
+        assert_eq!(
+            reasons,
+            [
+                format!("dependencies.branch {moving}"),
+                format!("dependencies.loose {moving}"),
+                format!("dependencies.short {moving}"),
+                format!("dependencies.tagged {moving}"),
+            ]
+        );
     }
 }
