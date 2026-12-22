@@ -25,6 +25,22 @@ The binary is self-contained; the machine still needs the toolchains the
 repository's languages demand, and the gate names a missing one. Updating is
 installing the next tag: arbiter is pinned like everything it pins.
 
+A Linux machine that only runs the gate, a CI above all, builds nothing: each
+tag's release carries the binary, for `x86_64` and `aarch64`, linked whole so
+it runs whatever C library the machine holds.
+
+```
+curl -sSfL https://github.com/InductiveArt/Arbiter/releases/download/v0.0.2/arbiter-x86_64-unknown-linux-musl.tar.gz -o arbiter.tar.gz
+echo "<the sha256 the release page shows>  arbiter.tar.gz" | sha256sum --check
+tar -xzf arbiter.tar.gz -C /usr/local/bin
+```
+
+A release is main's doing. Main takes a change by pull request alone; the
+request, then main once it is merged, is held to the gate by the arbiter it
+builds, and a merge whose version no release holds yet is built, checked and
+tagged by `.github/workflows/release.yml`: raising `version` in
+`arbiter/Cargo.toml`, and in its lock, is the whole act.
+
 ## The build
 
 ```
