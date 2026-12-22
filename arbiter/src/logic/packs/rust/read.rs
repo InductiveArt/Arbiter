@@ -12,6 +12,7 @@ use tree_sitter::Tree;
 use crate::logic::core::definition::Definition;
 use crate::logic::core::language::marked_generated;
 use crate::logic::core::prose;
+use crate::logic::core::reader::Read;
 use crate::logic::core::trees;
 use crate::logic::core::violation::Kind;
 use crate::logic::core::violation::Violation;
@@ -33,7 +34,7 @@ const REEXPORTS: &str = include_str!("../../../../packs/rust/reexports.scm");
 
 // One file read whole: its reading, and the definitions it offers when it is
 // a surface. A file the grammar cannot parse leaves nothing.
-pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<Definition>)> {
+pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
     let tree = trees::parse(&grammar(), source)?;
     let written = paths(tree.root_node(), source);
     let mut reading = Reading {
@@ -70,15 +71,20 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     // no finding lands in it, its suppressions never counted.
     if marked_generated(source) {
         reading.generated = true;
-        return Some((reading, Vec::new()));
+        return Some(Read::of(reading));
     }
-    reading.suppressions = suppressions(file, &tree, source);
+    let suppressions = suppressions(file, &tree, source);
+    let mut violations = Vec::new();
     for (asserted, line) in tautologies(tree.root_node(), source) {
         let seen = Violation::at(line, Kind::Tautology(asserted));
-        reading.violations.push(seen);
+        violations.push(seen);
     }
     if !surface {
-        return Some((reading, Vec::new()));
+        return Some(Read {
+            violations,
+            suppressions,
+            ..Read::of(reading)
+        });
     }
     for captures in trees::matches(REEXPORTS, &tree, source) {
         for capture in captures {
@@ -88,13 +94,13 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
             });
         }
     }
-    reading.violations.extend(written.violations);
+    violations.extend(written.violations);
     let mentions = mentions(&tree, source);
     let idents: HashSet<String> = mentions.iter().map(|(name, _)| name.clone()).collect();
     let (comments, quoted) = trees::prose_parts(PROSE, &tree, source);
     for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
         let seen = Violation::at(line, Kind::CommentOverreach(token));
-        reading.violations.push(seen);
+        violations.push(seen);
     }
     let mut carried = marks(tree.root_node(), source);
     let offered = definitions(&tree, source)
@@ -104,7 +110,12 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
             ..Definition::read(name, line, &mentions)
         })
         .collect();
-    Some((reading, offered))
+    Some(Read {
+        definitions: offered,
+        violations,
+        suppressions,
+        ..Read::of(reading)
+    })
 }
 
 fn definitions(tree: &Tree, source: &str) -> Vec<(String, usize)> {

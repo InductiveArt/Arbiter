@@ -11,6 +11,7 @@ use tree_sitter::Tree;
 
 use crate::logic::core::definition::Definition;
 use crate::logic::core::prose;
+use crate::logic::core::reader::Read;
 use crate::logic::core::trees;
 use crate::logic::core::violation::Kind;
 use crate::logic::core::violation::Violation;
@@ -35,12 +36,13 @@ const PROSE: &str = include_str!("../../../../packs/python/prose.scm");
 
 // One file read whole: its reading, and the definitions it offers when it is
 // a surface. A file the grammar cannot parse leaves nothing.
-pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<Definition>)> {
+pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
     let tree = trees::parse(&grammar(), source)?;
     let mut reading = Reading {
         file: file.to_path_buf(),
         ..Reading::default()
     };
+    let mut violations = Vec::new();
     let in_init = file.file_name().is_some_and(|name| name == "__init__.py");
     for (module, name, line) in imports(&tree, source) {
         if surface && in_init {
@@ -86,7 +88,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
             // files are held to one.
             None if surface => {
                 let seen = Violation::at(line, Kind::ComputedImport);
-                reading.violations.push(seen);
+                violations.push(seen);
             }
             None => {}
         }
@@ -95,22 +97,24 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     for (chain, line) in captured(&tree, source, "chain") {
         reading.chains.push(Chain { chain, line });
     }
-    reading.suppressions = suppressions(file, &tree, source);
+    let suppressions = suppressions(file, &tree, source);
     for (asserted, line) in tautologies(tree.root_node(), source) {
         let seen = Violation::at(line, Kind::Tautology(asserted));
-        reading.violations.push(seen);
+        violations.push(seen);
     }
     doors(tree.root_node(), source, &mut reading.doors);
     if !surface {
-        return Some((reading, Vec::new()));
+        return Some(Read {
+            violations,
+            suppressions,
+            ..Read::of(reading)
+        });
     }
     let allowed = allowed_aliases();
     for (text, line) in captured(&tree, source, "alias") {
         let alias = text.rsplit(" as ").next().unwrap_or("").trim().to_string();
         if !allowed.contains(&alias) {
-            reading
-                .violations
-                .push(Violation::at(line, Kind::Alias(alias)));
+            violations.push(Violation::at(line, Kind::Alias(alias)));
         }
     }
     let mentions = mentions(&tree, source);
@@ -118,7 +122,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     let (comments, quoted) = trees::prose_parts(PROSE, &tree, source);
     for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
         let seen = Violation::at(line, Kind::CommentOverreach(token));
-        reading.violations.push(seen);
+        violations.push(seen);
     }
     let handed = handed(&tree, source, &reading);
     let mut carried = marks(&tree, source);
@@ -136,7 +140,12 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
             }
         })
         .collect();
-    Some((reading, offered))
+    Some(Read {
+        definitions: offered,
+        violations,
+        suppressions,
+        ..Read::of(reading)
+    })
 }
 
 fn definitions(tree: &Tree, source: &str) -> Vec<(String, usize)> {

@@ -4,9 +4,6 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde::Serialize;
 
-use crate::logic::core::suppression::Suppression;
-use crate::logic::core::violation::Violation;
-
 // What the TypeScript pack read from one file: what it imports and
 // re-exports, what the laws read in it, and the shapes interfaces are
 // satisfied through.
@@ -20,8 +17,6 @@ pub struct Reading {
     pub forwards: Vec<Forward>,
     // The name the file offers as its default.
     pub default: Option<String>,
-    pub suppressions: Vec<Suppression>,
-    pub violations: Vec<Violation>,
     pub doors: Doors,
 }
 

@@ -9,7 +9,6 @@ use std::path::Path;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::repository::Repo;
-use crate::logic::core::violation;
 use crate::logic::packs::rust::language::MANIFEST;
 use crate::logic::packs::rust::manifest::declared_crates;
 use crate::logic::packs::rust::reading::Reading;
@@ -17,10 +16,6 @@ use crate::logic::packs::rust::reading::Reading;
 // Every law the Rust pack holds over its readings, in the order they are told.
 pub fn instances(readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding> {
     let mut findings = reexport::instances(readings);
-    let seen = readings
-        .iter()
-        .map(|reading| (reading.file.as_path(), reading.violations.as_slice()));
-    findings.extend(violation::findings(seen, repo));
     let declared = declared_crates(root, repo);
     findings.extend(undeclared_dependency::instances(readings, repo, &declared));
     findings.extend(unused_dependency::instances(

@@ -11,6 +11,7 @@ use tree_sitter::Tree;
 
 use crate::logic::core::definition::Definition;
 use crate::logic::core::prose;
+use crate::logic::core::reader::Read;
 use crate::logic::core::trees;
 use crate::logic::core::violation::Kind;
 use crate::logic::core::violation::Violation;
@@ -32,7 +33,7 @@ const PROSE: &str = include_str!("../../../../packs/typescript/prose.scm");
 
 // One file read whole: its reading, and the definitions it offers when it is
 // a surface. A file the grammar cannot parse leaves nothing.
-pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<Definition>)> {
+pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
     let tree = trees::parse(&grammar(file), source)?;
     let mut reading = Reading {
         file: file.to_path_buf(),
@@ -45,11 +46,16 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
         reading.imports.push(Import { from, name, line });
     }
     let script = scripted(&file.to_string_lossy());
+    let mut violations = Vec::new();
+    let suppressions = if script {
+        Vec::new()
+    } else {
+        suppressions(file, &tree, source)
+    };
     if !script {
-        reading.suppressions = suppressions(file, &tree, source);
         for (compared, line) in tautologies(tree.root_node(), source) {
             let seen = Kind::Tautology(format!("asserts {compared} equals itself"));
-            reading.violations.push(Violation::at(line, seen));
+            violations.push(Violation::at(line, seen));
         }
         doors(tree.root_node(), source, &mut reading.doors);
     }
@@ -63,7 +69,11 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
                 line: forward.line,
             });
         }
-        return Some((reading, Vec::new()));
+        return Some(Read {
+            violations,
+            suppressions,
+            ..Read::of(reading)
+        });
     }
     reading.reexports = reexports(&tree, source);
     reading.forwards = forwards(&tree, source);
@@ -71,14 +81,14 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
         .into_iter()
         .map(|(name, _)| name)
         .next();
-    reading.violations.extend(hidden(&tree, source));
+    violations.extend(hidden(&tree, source));
     for shape in import_shapes(&tree, source) {
         let names = usize::from(shape.default.is_some())
             + usize::from(shape.namespace.is_some())
             + shape.named.len();
         if names > 1 {
             let seen = Violation::at(shape.row, Kind::CrowdedImport(names));
-            reading.violations.push(seen);
+            violations.push(seen);
         }
     }
     let mentions = mentions(&tree, source);
@@ -86,13 +96,18 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     let (comments, quoted) = trees::prose_parts(PROSE, &tree, source);
     for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
         let seen = Violation::at(line, Kind::CommentOverreach(token));
-        reading.violations.push(seen);
+        violations.push(seen);
     }
     let offered = definitions(&tree, source)
         .into_iter()
         .map(|(name, line)| Definition::read(name, line, &mentions))
         .collect();
-    Some((reading, offered))
+    Some(Read {
+        definitions: offered,
+        violations,
+        suppressions,
+        ..Read::of(reading)
+    })
 }
 
 pub fn definitions(tree: &Tree, source: &str) -> Vec<(String, usize)> {
@@ -120,7 +135,9 @@ export const Skip = {
 
     #[test]
     fn a_file_that_may_hold_jsx_is_read_by_the_grammar_that_reads_jsx() {
-        let (_, offered) = read(Path::new("Forms.stories.tsx"), STORY, true).expect("it parses");
+        let offered = read(Path::new("Forms.stories.tsx"), STORY, true)
+            .expect("it parses")
+            .definitions;
         let read: Vec<(&str, bool)> = offered
             .iter()
             .map(|definition| (definition.name.as_str(), definition.self_used))
@@ -131,7 +148,9 @@ export const Skip = {
     #[test]
     fn a_file_that_never_holds_jsx_may_cast_with_angle_brackets() {
         let source = "export const width = <number>measured();\n";
-        let (_, offered) = read(Path::new("size.ts"), source, true).expect("it parses");
+        let offered = read(Path::new("size.ts"), source, true)
+            .expect("it parses")
+            .definitions;
         let names: Vec<&str> = offered
             .iter()
             .map(|definition| definition.name.as_str())
@@ -149,7 +168,9 @@ export abstract class Shape {}
 export const area = 1;
 type Kept = string;
 ";
-        let (_, offered) = read(Path::new("ontology.ts"), source, true).expect("it parses");
+        let offered = read(Path::new("ontology.ts"), source, true)
+            .expect("it parses")
+            .definitions;
         let names: Vec<&str> = offered
             .iter()
             .map(|definition| definition.name.as_str())

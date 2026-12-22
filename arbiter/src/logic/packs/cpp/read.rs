@@ -3,6 +3,7 @@ use std::path::Path;
 use tree_sitter::Tree;
 
 use crate::logic::core::definition::Definition;
+use crate::logic::core::reader::Read;
 use crate::logic::core::trees;
 use crate::logic::packs::cpp::language::grammar;
 use crate::logic::packs::cpp::language::is_header;
@@ -14,7 +15,7 @@ const USES: &str = include_str!("../../../../packs/cpp/uses.scm");
 
 // One file read whole: its reading, and the definitions a header offers when
 // it is a surface. A file the grammar cannot parse leaves nothing.
-pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<Definition>)> {
+pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
     let tree = trees::parse(&grammar(), source)?;
     let mut reading = Reading {
         file: file.to_path_buf(),
@@ -36,13 +37,16 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
         }
     }
     if !surface || !is_header(file) {
-        return Some((reading, Vec::new()));
+        return Some(Read::of(reading));
     }
     let offered = definitions(&tree, source)
         .into_iter()
         .map(|(name, line)| Definition::read(name, line, &[]))
         .collect();
-    Some((reading, offered))
+    Some(Read {
+        definitions: offered,
+        ..Read::of(reading)
+    })
 }
 
 fn definitions(tree: &Tree, source: &str) -> Vec<(String, usize)> {

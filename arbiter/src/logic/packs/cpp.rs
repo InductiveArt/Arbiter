@@ -6,9 +6,9 @@ mod resolve;
 use std::path::Path;
 
 use crate::logic::core::definition::Def;
-use crate::logic::core::definition::Definition;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::language::Language;
+use crate::logic::core::reader::Read;
 use crate::logic::core::reader::Reader;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::stance::Stances;
@@ -40,7 +40,7 @@ impl Language for Cpp {
 impl Reader for Cpp {
     type Reading = Reading;
 
-    fn read(&self, file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<Definition>)> {
+    fn read(&self, file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
         read::read(file, source, surface)
     }
 

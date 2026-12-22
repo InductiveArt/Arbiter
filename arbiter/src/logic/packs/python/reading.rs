@@ -3,9 +3,6 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde::Serialize;
 
-use crate::logic::core::suppression::Suppression;
-use crate::logic::core::violation::Violation;
-
 // What the Python pack read from one file: what it imports and how, what the
 // laws read in it, and the shapes protocols are satisfied through.
 #[derive(Default, Serialize, Deserialize)]
@@ -18,8 +15,6 @@ pub struct Reading {
     pub plains: Vec<Plain>,
     pub bindings: Vec<Binding>,
     pub chains: Vec<Chain>,
-    pub suppressions: Vec<Suppression>,
-    pub violations: Vec<Violation>,
     pub doors: Doors,
 }
 

@@ -1,19 +1,15 @@
 mod language;
 mod read;
-mod reading;
 
 use std::path::Path;
 
-use crate::domain::finding::Finding;
 use crate::logic::core::definition::Def;
-use crate::logic::core::definition::Definition;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::language::Language;
+use crate::logic::core::reader::Read;
 use crate::logic::core::reader::Reader;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::stance::Stances;
-use crate::logic::core::violation;
-use crate::logic::packs::infra::reading::Reading;
 
 // Deployment manifests as checked text: the pack defines no symbols and runs
 // no tools; it holds the written state to the laws text alone can prove.
@@ -34,27 +30,26 @@ impl Language for Infra {
 }
 
 impl Reader for Infra {
-    type Reading = Reading;
+    // A manifest is read for what it breaks alone: no law of the pack's
+    // own reads it again.
+    type Reading = ();
 
-    fn read(&self, file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<Definition>)> {
-        read::read(file, source, surface).map(|reading| (reading, Vec::new()))
+    fn read(&self, _file: &Path, source: &str, surface: bool) -> Option<Read<()>> {
+        let violations = read::read(source, surface)?;
+        Some(Read {
+            violations,
+            ..Read::of(())
+        })
     }
 
     fn resolve(
         &self,
-        _readings: &[Reading],
+        _readings: &[()],
         _mine: usize,
         _defs: &[Def],
         _root: &Path,
         _repo: &Repo,
     ) -> Vec<Edge> {
         Vec::new()
-    }
-
-    fn laws(&self, readings: &[Reading], _root: &Path, repo: &Repo) -> Vec<Finding> {
-        let seen = readings
-            .iter()
-            .map(|reading| (reading.file.as_path(), reading.violations.as_slice()));
-        violation::findings(seen, repo)
     }
 }

@@ -1,21 +1,17 @@
 use std::collections::HashSet;
-use std::path::Path;
 
 use crate::logic::core::prose;
 use crate::logic::core::violation::Kind;
 use crate::logic::core::violation::Violation;
-use crate::logic::packs::infra::reading::Reading;
 
-// One manifest read as text, when it is a surface: its comments, then, in a
-// Kubernetes document, each image it pulls by tag.
-pub fn read(file: &Path, source: &str, surface: bool) -> Option<Reading> {
+// One manifest read as text, when it is a surface: in a Kubernetes document,
+// each image it pulls by tag, then each name a comment gives that nothing in
+// it carries.
+pub fn read(source: &str, surface: bool) -> Option<Vec<Violation>> {
     if !surface {
         return None;
     }
-    let mut reading = Reading {
-        file: file.to_path_buf(),
-        ..Reading::default()
-    };
+    let mut violations = Vec::new();
     // A comment is read in any YAML; everything outside comments is the
     // body a named thing may stand in.
     let mut comments: Vec<(String, usize)> = Vec::new();
@@ -52,11 +48,11 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<Reading> {
             continue;
         }
         let seen = Violation::at(at + 1, Kind::FloatingImage(image));
-        reading.violations.push(seen);
+        violations.push(seen);
     }
     for (token, line) in prose::overreaches(&comments, &idents, &body) {
         let seen = Violation::at(line, Kind::CommentOverreach(token));
-        reading.violations.push(seen);
+        violations.push(seen);
     }
-    Some(reading)
+    Some(violations)
 }

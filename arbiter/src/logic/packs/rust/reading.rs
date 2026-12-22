@@ -3,9 +3,6 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde::Serialize;
 
-use crate::logic::core::suppression::Suppression;
-use crate::logic::core::violation::Violation;
-
 // What the Rust pack read from one file: the names its paths reach, what it
 // declares and takes in, and what the laws read in it.
 #[derive(Default, Serialize, Deserialize)]
@@ -23,9 +20,7 @@ pub struct Reading {
     pub openings: Vec<String>,
     // The files it takes in whole, by path from the repository.
     pub includes: Vec<PathBuf>,
-    pub suppressions: Vec<Suppression>,
     pub reexports: Vec<Reexport>,
-    pub violations: Vec<Violation>,
 }
 
 // A name reached through the module path written before it.

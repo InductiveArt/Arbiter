@@ -3,6 +3,7 @@ use std::path::Path;
 use tree_sitter::Tree;
 
 use crate::logic::core::definition::Definition;
+use crate::logic::core::reader::Read;
 use crate::logic::core::suppression::Suppression;
 use crate::logic::core::trees;
 use crate::logic::packs::proto::language::grammar;
@@ -16,7 +17,7 @@ const MENTIONS: &str = include_str!("../../../../packs/proto/mentions.scm");
 
 // One contract read whole: its reading, and the definitions it offers when it
 // is a surface. A contract the grammar cannot parse leaves nothing.
-pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<Definition>)> {
+pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
     let tree = trees::parse(&grammar(), source)?;
     let mut reading = Reading {
         file: file.to_path_buf(),
@@ -28,6 +29,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
     for (path, _) in trees::texts(USES, &tree, source, "import") {
         reading.imports.push(path.trim_matches('"').to_string());
     }
+    let mut suppressions = Vec::new();
     // A buf:lint:ignore comment quiets the rules it names, or all of them.
     for captures in trees::matches(SUPPRESSIONS, &tree, source) {
         for capture in captures {
@@ -36,20 +38,25 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<De
                 continue;
             };
             let blanket = rest.trim().is_empty();
-            reading
-                .suppressions
-                .push(Suppression::written(file, capture.line, told, blanket));
+            suppressions.push(Suppression::written(file, capture.line, told, blanket));
         }
     }
     if !surface {
-        return Some((reading, Vec::new()));
+        return Some(Read {
+            suppressions,
+            ..Read::of(reading)
+        });
     }
     let mentions = mentions(&tree, source);
     let offered = definitions(&tree, source)
         .into_iter()
         .map(|(name, line)| Definition::read(name, line, &mentions))
         .collect();
-    Some((reading, offered))
+    Some(Read {
+        definitions: offered,
+        suppressions,
+        ..Read::of(reading)
+    })
 }
 
 fn definitions(tree: &Tree, source: &str) -> Vec<(String, usize)> {

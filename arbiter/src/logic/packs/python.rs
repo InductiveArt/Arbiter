@@ -14,13 +14,12 @@ use std::path::PathBuf;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::definition::Def;
-use crate::logic::core::definition::Definition;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::language::Language;
+use crate::logic::core::reader::Read;
 use crate::logic::core::reader::Reader;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::stance::Stances;
-use crate::logic::core::suppression::Suppression;
 use crate::logic::core::trees;
 use crate::logic::packs::python::reading::Reading;
 
@@ -100,7 +99,7 @@ impl Language for Python {
 impl Reader for Python {
     type Reading = Reading;
 
-    fn read(&self, file: &Path, source: &str, surface: bool) -> Option<(Reading, Vec<Definition>)> {
+    fn read(&self, file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
         read::read(file, source, surface)
     }
 
@@ -117,12 +116,5 @@ impl Reader for Python {
 
     fn laws(&self, readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding> {
         laws::instances(readings, root, repo)
-    }
-
-    fn suppressions(&self, readings: &[Reading]) -> Vec<Suppression> {
-        readings
-            .iter()
-            .flat_map(|reading| reading.suppressions.iter().cloned())
-            .collect()
     }
 }

@@ -10,22 +10,42 @@ use crate::logic::core::edge::Edge;
 use crate::logic::core::language::Language;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::suppression::Suppression;
+use crate::logic::core::violation::Violation;
+
+// One file as its reader leaves it: the reading only its language
+// understands, and beside it what every language hands the core alike, which
+// no language carries or reports itself.
+pub struct Read<Reading> {
+    pub reading: Reading,
+    // What the file offers, when it is a surface.
+    pub definitions: Vec<Definition>,
+    pub violations: Vec<Violation>,
+    pub suppressions: Vec<Suppression>,
+}
+
+impl<Reading> Read<Reading> {
+    // A file that offers, breaks and quiets nothing: what a reader starts
+    // from, stating only what it found.
+    pub fn of(reading: Reading) -> Self {
+        Read {
+            reading,
+            definitions: Vec::new(),
+            violations: Vec::new(),
+            suppressions: Vec::new(),
+        }
+    }
+}
 
 // How a language reads one file into a reading of its own, and what it makes
-// of its readings: the edges their uses resolve to, the laws they break, and
-// the suppressions they hold.
+// of its readings: the edges their uses resolve to, and the laws of its own
+// they break.
 pub trait Reader: Language {
     // Written out whole, so readings can travel to another process.
     type Reading: Serialize + DeserializeOwned;
 
-    // One file read whole: its reading, and the definitions it offers when it
-    // is a surface. A file the language cannot read leaves nothing.
-    fn read(
-        &self,
-        file: &Path,
-        source: &str,
-        surface: bool,
-    ) -> Option<(Self::Reading, Vec<Definition>)>;
+    // One file read whole; its definitions come back only from a surface. A
+    // file the language cannot read leaves nothing.
+    fn read(&self, file: &Path, source: &str, surface: bool) -> Option<Read<Self::Reading>>;
 
     // Each use the readings hold, resolved to the definitions it reaches.
     fn resolve(
@@ -37,15 +57,9 @@ pub trait Reader: Language {
         repo: &Repo,
     ) -> Vec<Edge>;
 
-    // What the readings show that breaks a law of the language.
+    // What the readings show that breaks a law the language alone holds.
     fn laws(&self, readings: &[Self::Reading], root: &Path, repo: &Repo) -> Vec<Finding> {
         let _ = (readings, root, repo);
-        Vec::new()
-    }
-
-    // Every suppression the readings hold.
-    fn suppressions(&self, readings: &[Self::Reading]) -> Vec<Suppression> {
-        let _ = readings;
         Vec::new()
     }
 }
