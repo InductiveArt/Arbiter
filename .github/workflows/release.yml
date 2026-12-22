@@ -1,40 +1,71 @@
-# A tag's release carries the binary built from it, so a machine that only
-# runs the gate downloads arbiter and never builds it.
+# A pull request, then main once it is merged, is held to the gate by the
+# arbiter it builds. A push to main carrying a version no release holds is
+# then released: the binaries are built, checked and attached to a draft, and
+# the draft is published last, so a tag never stands without its binaries and
+# a machine that only runs the gate downloads arbiter instead of building it.
 name: release
 
 on:
+  pull_request:
   push:
-    tags: ["v*"]
-  # A tag older than this file is published by hand, from the default branch.
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: The tag to build and publish
-        required: true
+    branches: [main]
+
+concurrency: release-${{ github.ref }}
 
 permissions:
-  contents: write
+  contents: read
 
 env:
-  TAG: ${{ inputs.tag || github.ref_name }}
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
 
 jobs:
-  open:
+  gate:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.TAG }}
-      # Run again, the workflow finds its release and only replaces the binaries.
-      - run: |
-          gh release view "$TAG" > /dev/null 2>&1 ||
-            git log -1 --format=%b |
-            gh release create "$TAG" --verify-tag --title "arbiter ${TAG#v}" --notes-file -
+      - run: rustup toolchain install
+      - run: cargo build --frozen --release
+        working-directory: arbiter
+      - run: target/release/arbiter gate .
+      - if: failure()
+        run: cat .arbiter/last/report.md
+      - id: version
+        run: echo "version=$(target/release/arbiter | head -1 | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+
+  draft:
+    needs: gate
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.draft.outputs.tag }}
+    env:
+      TAG: v${{ needs.gate.outputs.version }}
+    steps:
+      - id: draft
+        run: |
+          state="$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null || true)"
+          # Released already: this push carries no new version, and no tag is named.
+          if [ "$state" = false ]; then exit 0; fi
+          # A draft is what a run that failed left behind.
+          if [ "$state" = true ]; then gh release delete "$TAG" --yes; fi
+          # A tag holding no release was made by other hands, and is never moved.
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            echo "::error::the tag $TAG exists and holds no release"
+            exit 1
+          fi
+          previous="$(gh release view --json tagName --jq .tagName)"
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "arbiter ${TAG#v}" \
+            --generate-notes --notes-start-tag "$previous"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
   binary:
-    needs: open
+    needs: draft
+    if: needs.draft.outputs.tag != ''
     strategy:
       matrix:
         include:
@@ -43,21 +74,22 @@ jobs:
           - machine: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
     runs-on: ${{ matrix.machine }}
+    permissions:
+      contents: write
     env:
+      TAG: ${{ needs.draft.outputs.tag }}
       TARGET: ${{ matrix.target }}
       # Linked whole against musl, the binary runs on any Linux, whatever C
       # library the machine holds; the grammars' C goes through musl's compiler.
       TARGET_CC: musl-gcc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.TAG }}
       - run: sudo apt-get update && sudo apt-get install --yes musl-tools
       - run: rustup toolchain install && rustup target add "$TARGET"
       - run: cargo build --frozen --release --target "$TARGET"
         working-directory: arbiter
-      # The binary a tag carries names that tag's version and reads the
-      # source it was built from clean.
+      # The binary a release carries names that release's version and reads
+      # the source it was built from clean.
       - run: |
           arbiter="target/$TARGET/release/arbiter"
           test "$("$arbiter" | head -1 | cut -d ' ' -f 2)" = "${TAG#v}"
@@ -67,3 +99,13 @@ jobs:
       - run: |
           tar -czf "arbiter-$TARGET.tar.gz" -C "target/$TARGET/release" arbiter
           gh release upload "$TAG" "arbiter-$TARGET.tar.gz" --clobber
+
+  publish:
+    needs: [draft, binary]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.draft.outputs.tag }}
+    steps:
+      - run: gh release edit "$TAG" --draft=false
