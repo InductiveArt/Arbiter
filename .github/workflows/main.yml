@@ -3,14 +3,14 @@
 # then released: the binaries are built, checked and attached to a draft, and
 # the draft is published last, so a tag never stands without its binaries and
 # a machine that only runs the gate downloads arbiter instead of building it.
-name: release
+name: main
 
 on:
   pull_request:
   push:
     branches: [main]
 
-concurrency: release-${{ github.ref }}
+concurrency: main-${{ github.ref }}
 
 permissions:
   contents: read
