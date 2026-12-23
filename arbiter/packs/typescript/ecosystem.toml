@@ -28,6 +28,7 @@ tool = "test_typescript"
 # and vitest resolves that package from its own install, not the unit's.
 run = ["npx", "--yes", "--package=happy-dom@20.11.2", "--package=vitest@4.0.17", "vitest", "run", "--allowOnly=false"]
 prepared = true
+runs_tests = true
 
 # A unit's environment, prepared from its lock or its workspace's before the
 # unit is judged. Node finds packages only in a node_modules beside the

@@ -33,6 +33,7 @@ prepared = true
 tool = "test_python"
 run = ["uv", "run", "--no-sync", "--with", "pytest==9.1.1", "pytest", "-q"]
 prepared = true
+runs_tests = true
 
 # A unit's environment, prepared from its lock or its workspace's before the
 # unit is judged: every package the lock names, the dev group included, in a

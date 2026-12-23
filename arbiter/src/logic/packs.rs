@@ -171,6 +171,31 @@ mod tests {
     }
 
     #[test]
+    fn every_record_marks_the_check_named_for_its_tests_as_the_run_of_them_and_no_other() {
+        let records = ecosystems(&languages()).expect("the records read");
+        for record in &records {
+            for tool in &record.tools {
+                assert_eq!(
+                    tool.runs_tests,
+                    tool.name.starts_with("test_"),
+                    "{} of {} is named and marked two ways",
+                    tool.name,
+                    record.name
+                );
+            }
+        }
+        let testing = records
+            .iter()
+            .filter(|record| record.tools.iter().any(|tool| tool.runs_tests));
+        assert_eq!(
+            testing
+                .map(|record| record.name.as_str())
+                .collect::<Vec<_>>(),
+            ["python", "rust", "typescript"]
+        );
+    }
+
+    #[test]
     fn every_stance_a_pack_states_is_on_a_rule_a_pack_answers_and_stated_once() {
         for language in languages() {
             let mut stated = HashSet::new();

@@ -1059,3 +1059,137 @@ fn lists_members(marker: &str, content: &str) -> bool {
     let _ = fs::remove_dir_all(&root);
     markers.iter().any(|marker| marker.members_only)
 }
+
+// A Python unit named checks whose one test reaches a service, said by the
+// record to hold tests that are not hermetic, with the files given beside.
+fn non_hermetic(name: &str, said: &str, beside: &[(&str, &str)]) -> std::path::PathBuf {
+    let root = std::env::temp_dir().join(format!("arbiter-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let written = [
+        ("checks/pyproject.toml", "[project]\nname = \"checks\"\n"),
+        (".arbiter/units.toml", said),
+    ];
+    for (path, content) in written.iter().chain(beside) {
+        let file = root.join(path);
+        fs::create_dir_all(file.parent().expect("a file sits in a folder"))
+            .expect("the folder is writable");
+        fs::write(file, content).expect("the folder is writable");
+    }
+    root
+}
+
+// Each finding of the rules the non-hermetic entry is held by, as its place
+// and what it says.
+fn held_to_its_word(root: &std::path::Path) -> Vec<(String, Option<u32>, String)> {
+    let graph = graphed(&root.to_string_lossy()).expect("the folder exists");
+    arbiter::logic::laws::findings(&graph)
+        .into_iter()
+        .filter(|finding| {
+            matches!(
+                finding.rule.as_deref(),
+                Some("untested-source" | "stale-unit-declaration")
+            )
+        })
+        .map(|finding| {
+            (
+                finding.file.to_string_lossy().to_string(),
+                finding.line,
+                finding.reason,
+            )
+        })
+        .collect()
+}
+
+const LIVE_TEST: (&str, &str) = (
+    "checks/tests/test_live.py",
+    "from urllib.request import urlopen\n\n\ndef test_answers():\n    assert urlopen(\"http://localhost:8080\").status == 200\n",
+);
+
+const SAID: &str = "[units.\"checks\"]\nnon_hermetic_tests = \"the service as it is deployed\"\n";
+
+#[test]
+fn a_unit_whose_tests_are_not_hermetic_holds_tests_alone() {
+    let alone = non_hermetic("tests-alone", SAID, &[LIVE_TEST]);
+    assert!(
+        held_to_its_word(&alone).is_empty(),
+        "tests, and nothing the gate would leave untested"
+    );
+    let _ = fs::remove_dir_all(&alone);
+
+    let beside = non_hermetic(
+        "source-beside",
+        SAID,
+        &[
+            LIVE_TEST,
+            (
+                "checks/client.py",
+                "def call():\n    return 1\n\n\ndef recall():\n    return call()\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        held_to_its_word(&beside),
+        [(
+            "checks/client.py".to_string(),
+            Some(1),
+            "checks/client.py defines call outside a test, and the gate runs no test of checks"
+                .to_string()
+        )],
+        "a file is named once, at the first thing it defines"
+    );
+    let _ = fs::remove_dir_all(&beside);
+}
+
+#[test]
+fn a_unit_said_to_hold_non_hermetic_tests_is_stale_when_it_holds_none_or_names_no_need() {
+    let none = non_hermetic("no-test", SAID, &[]);
+    assert_eq!(
+        held_to_its_word(&none),
+        [(
+            ".arbiter/units.toml".to_string(),
+            Some(2),
+            "checks says its tests are not hermetic and holds no test".to_string()
+        )]
+    );
+    let _ = fs::remove_dir_all(&none);
+
+    let unnamed = non_hermetic(
+        "no-need",
+        "[units.\"checks\"]\nnon_hermetic_tests = \" \"\n",
+        &[LIVE_TEST],
+    );
+    assert_eq!(
+        held_to_its_word(&unnamed),
+        [(
+            ".arbiter/units.toml".to_string(),
+            Some(2),
+            "checks says its tests are not hermetic and names nothing they need".to_string()
+        )]
+    );
+    let _ = fs::remove_dir_all(&unnamed);
+}
+
+#[test]
+fn what_the_gate_leaves_unrun_by_the_user_s_word_is_counted_in_the_ledger() {
+    let root = non_hermetic("counted", SAID, &[LIVE_TEST]);
+    let graph = graphed(&root.to_string_lossy()).expect("the folder exists");
+    let counted: Vec<(String, usize, String)> = arbiter::logic::ledger::counted(&graph)
+        .into_iter()
+        .map(|entry| {
+            (
+                entry.file.to_string_lossy().to_string(),
+                entry.line,
+                entry.text,
+            )
+        })
+        .collect();
+    assert_eq!(
+        counted,
+        [(
+            ".arbiter/units.toml".to_string(),
+            2,
+            "non_hermetic_tests checks the service as it is deployed".to_string()
+        )]
+    );
+    let _ = fs::remove_dir_all(&root);
+}

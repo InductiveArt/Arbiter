@@ -163,13 +163,14 @@ Each finding has one expected fix. A suppression is never one of them.
 | `untested-branch` | Test the behavior the branch carries. A branch no test can reach is dead, or needs a seam a test can drive. |
 | tool failures (lint, types, test) | Read the unit's section in the report - it holds the whole output - and fix the code. Complexity findings take named extractions, not reshuffling. |
 | `tautology` | Assert the system's output against an expectation, never a value against itself. |
-| A unit with no tests | Real behavior tests. An entry running `main()` at import time gets its pure seams extracted first - and that refactor is reported. |
+| A unit with no tests | Real behavior tests. An entry running `main()` at import time gets its pure seams extracted first - and that refactor is reported. Tests that need a system outside the tree are neither left unwritten nor faked: the user may declare the unit's `non_hermetic_tests` in `units.toml`, and the gate then holds their code to the bar and leaves them unrun. Ask, with what they need; never write the entry. |
+| `untested-source` | Move the source to a unit whose tests the gate runs, or under the unit's `tests/` when only its tests use it. The `non_hermetic_tests` entry is the user's: it is never deleted to clear the finding. |
 
 ## What only the user decides
 
 - Any suppression, in any language. Ask, with the why.
 - `arbiter ledger sign .` - recording suppressions and third parties.
-- Entries in `.arbiter/units.toml` (visibility, deps, and `published`: a unit whose unused surface serves users outside the repository, named in the entry), `suppressions.toml` (each quiets one rule for named packages in stated units), `conventions.toml` (each names what one declared library uses unnamed: files by place, definitions by mark) and `licenses.toml` - agents draft; the user signs by committing.
+- Entries in `.arbiter/units.toml` (visibility, deps, `published`: a unit whose unused surface serves users outside the repository, named in the entry, and `non_hermetic_tests`: a unit whose tests need a system outside the tree, named in the entry, which the gate then leaves unrun and counts in the ledger), `suppressions.toml` (each quiets one rule for named packages in stated units), `conventions.toml` (each names what one declared library uses unnamed: files by place, definitions by mark) and `licenses.toml` - agents draft; the user signs by committing.
 - Deleting a test, skipping a test, or mocking away a service a test needs. A skip form (`it.skip`, `it.only`, `test.todo`, `#[ignore]`, `@pytest.mark.skip`) is a counted suppression, and a focused test fails the run.
 
 ## When to stop and tell the user

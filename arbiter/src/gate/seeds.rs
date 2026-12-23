@@ -21,6 +21,10 @@ const UNITS_SEED: &str = "\
 # # Its surface serves users the repository cannot see, named here: no
 # # symbol of the unit is dead for want of a user inside.
 # published = \"the SDK our customers install\"
+# # Its tests are not hermetic: they need what is named here, outside the
+# # tree. The gate holds their code to the bar and runs none of the unit's
+# # tests, so the unit holds tests alone, and the ledger counts the entry.
+# non_hermetic_tests = \"the platform as its compose file brings it up\"
 #
 # [units.\"libs/example\".inner.\"src/api\"]
 # # Inside the unit the same two consents apply to a folder or a file, and a

@@ -9,6 +9,8 @@ use serde::Serialize;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::conventions;
+use crate::logic::core::declarations::non_hermetic;
+use crate::logic::core::declarations::DECLARATIONS;
 use crate::logic::core::graph::Graph;
 use crate::logic::core::pack::languages;
 use crate::logic::core::repository::is_test;
@@ -46,9 +48,10 @@ pub fn account(found: &Graph) -> LedgerAccount {
     }
 }
 
-// Named suppressions of the repository's own units, the record's subjects
-// and the conventions the repository states among them: each lets a finding
-// go unmade by the user's word. A fixture's belong to some test.
+// Named suppressions of the repository's own units, the record's subjects,
+// the units whose tests are said not to be hermetic and the conventions the
+// repository states among them: each lets a finding go unmade or a check
+// unrun by the user's word. A fixture's belong to some test.
 pub fn counted(found: &Graph) -> Vec<Suppression> {
     let mut all: Vec<Suppression> = kept(found)
         .into_iter()
@@ -59,6 +62,14 @@ pub fn counted(found: &Graph) -> Vec<Suppression> {
             Path::new(crate::logic::core::subjects::SUPPRESSIONS.file),
             subject.line,
             subject.identity(),
+            false,
+        ));
+    }
+    for said in non_hermetic(&found.root).unwrap_or_default() {
+        all.push(Suppression::written(
+            Path::new(DECLARATIONS.file),
+            said.line,
+            said.identity(),
             false,
         ));
     }
