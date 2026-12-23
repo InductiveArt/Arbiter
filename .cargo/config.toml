@@ -11,3 +11,10 @@ directory = "third_party/rust"
 
 [build]
 target-dir = "target"
+
+# A run tells its task executable by hashing it, and the executable a test
+# runs is built by this profile. Unoptimized, that hashing takes seconds on
+# Linux, where a binary carries its debug information inside it, and a test
+# that times a run then fails.
+[profile.dev]
+opt-level = 1
