@@ -17,6 +17,7 @@ use crate::domain::unit::Unit;
 use crate::domain::unit_check::CheckReading;
 use crate::domain::unit_check::UnitCheck;
 use crate::domain::unit_cone::UnitCone;
+use crate::logic::core::declarations::non_hermetic;
 use crate::logic::core::repository::is_test;
 
 // What planning reads: the listed folder, the units found in it, the
@@ -44,14 +45,15 @@ pub fn plan_unit_checks_task() -> Task {
         },
     )
     .line(
-        "each tool of each ecosystem once in every unit of that ecosystem, except a fixture and a \
-         unit whose marker only lists members, as the program running it there, handed the \
-         configs its words point at, the unit's input cone, and for a tool needing it the \
-         environment prepared for the unit, with the reader of what it prints and the program \
-         printing its root when it has them, then each program a language holds a unit to \
-         what it must not drift from by, and a note for each unit an ecosystem plans nothing \
-         in, a language cannot hold yet, or whose environment could not be prepared; it \
-         starts nothing",
+        "each tool of each ecosystem once in every unit of that ecosystem, except a fixture, a \
+         unit whose marker only lists members, and the run of its tests in a unit the units \
+         record says holds tests that are not hermetic, as the program running it there, \
+         handed the configs its words point at, the unit's input cone, and for a tool needing \
+         it the environment prepared for the unit, with the reader of what it prints and the \
+         program printing its root when it has them, then each program a language holds a \
+         unit to what it must not drift from by, and a note for each unit an ecosystem plans \
+         nothing in, a language cannot hold yet, whose environment could not be prepared, or \
+         whose tests are left unrun; it starts nothing",
     )
 }
 
@@ -60,7 +62,10 @@ pub fn plan_unit_checks_task() -> Task {
 // unit by unit. A unit on a test path is a fixture: data for some test, not
 // code to check. A tool needing an environment runs in the one prepared for
 // its unit, and waits when that preparation failed, which tells the cause
-// itself: run without it, the tool would only report what is missing.
+// itself: run without it, the tool would only report what is missing. The
+// run of a unit's tests is left out where the user's record says they are
+// not hermetic: started from the tree alone, it would only report what they
+// need and the tree does not hold.
 fn plan_unit_checks(
     context: &mut TaskContext,
     folder: &Folder,
@@ -73,8 +78,15 @@ fn plan_unit_checks(
         .iter()
         .map(|cone| (cone.unit.as_path(), cone.digest.as_str()))
         .collect();
+    // A record that does not read says nothing here: the laws name the break.
+    let non_hermetic: BTreeMap<String, String> = non_hermetic(&folder.path)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|said| (said.unit, said.needs))
+        .collect();
     let mut checks = Vec::new();
     let mut waiting = Vec::new();
+    let mut unrun = Vec::new();
     for ecosystem in ecosystems {
         let held: Vec<&Unit> = units
             .iter()
@@ -106,6 +118,17 @@ fn plan_unit_checks(
                 })?),
             };
             for unit in &held {
+                if let Some(needs) = non_hermetic
+                    .get(&shown(&unit.path))
+                    .filter(|_| tool.runs_tests)
+                {
+                    unrun.push(format!(
+                        "{} in {} is not run: its tests need {needs}",
+                        tool.name,
+                        shown(&unit.path)
+                    ));
+                    continue;
+                }
                 let Some(cone) = cones.get(unit.path.as_path()) else {
                     return Err(TaskFailure::from(format!(
                         "the unit {} has no input cone",
@@ -151,6 +174,7 @@ fn plan_unit_checks(
     }
     let mut notes = unplanned(units, ecosystems);
     notes.extend(waiting);
+    notes.extend(unrun);
     for drift in crate::logic::packs::drift_checks(&folder.path, units, &mut notes) {
         checks.push(UnitCheck {
             check: drift.check.check.to_string(),

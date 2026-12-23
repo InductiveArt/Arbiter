@@ -19,6 +19,7 @@ use arbiter::domain::folder::Folder;
 use arbiter::domain::found_units::FoundUnits;
 use arbiter::domain::law::LawFindings;
 use arbiter::domain::law::LawName;
+use arbiter::domain::planned_checks::PlannedChecks;
 use arbiter::domain::read_checks::ReadChecks;
 use arbiter::domain::repairs::Repairs;
 use arbiter::domain::subprocess::Subprocess;
@@ -214,6 +215,7 @@ fn each_law_held_in_a_process_of_its_own_finds_what_the_laws_find_in_one() {
             "cycles",
             "boundaries",
             "folders",
+            "hermeticity",
             "licenses",
             "versions",
             "suppressions",
@@ -437,14 +439,15 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          limits  no time limit, one attempt, computed every run\n\
          \n\
          plan_unit_checks\n  \
-         each tool of each ecosystem once in every unit of that ecosystem, except a fixture and \
-         a unit whose marker only lists members, as the program running it there, handed the \
-         configs its words point at, the unit's input cone, and for a tool needing it the \
-         environment prepared for the unit, with the reader of what it prints and the program \
-         printing its root when it has them, then each program a language holds a unit to \
-         what it must not drift from by, and a note for each unit an ecosystem plans nothing \
-         in, a language cannot hold yet, or whose environment could not be prepared; it \
-         starts nothing\n  \
+         each tool of each ecosystem once in every unit of that ecosystem, except a fixture, a \
+         unit whose marker only lists members, and the run of its tests in a unit the units \
+         record says holds tests that are not hermetic, as the program running it there, \
+         handed the configs its words point at, the unit's input cone, and for a tool needing \
+         it the environment prepared for the unit, with the reader of what it prints and the \
+         program printing its root when it has them, then each program a language holds a \
+         unit to what it must not drift from by, and a note for each unit an ecosystem plans \
+         nothing in, a language cannot hold yet, whose environment could not be prepared, or \
+         whose tests are left unrun; it starts nothing\n  \
          reads   Folder, FoundUnits, Vec<Ecosystem>, Vec<UnitCone>, Environments\n  \
          leaves  PlannedChecks\n  \
          limits  no time limit, one attempt, computed every run\n\
@@ -775,6 +778,74 @@ fn the_tools_an_ecosystem_declares_are_run_in_every_unit_each_program_as_an_item
             "tools/run_subprocess@test_rust in libs/a",
         ],
         "the record a finding points at goes by the name of its program"
+    );
+    let _ = fs::remove_dir_all(&repository);
+    let _ = fs::remove_dir_all(&runs);
+}
+
+#[test]
+fn a_unit_whose_tests_are_not_hermetic_has_every_tool_run_but_its_tests_and_the_plan_says_why() {
+    let repository = repository(
+        "non-hermetic",
+        &[
+            ("Cargo.toml", "[package]\n"),
+            ("src/lib.rs", "pub fn one() {}\n"),
+            ("checks/Cargo.toml", "[package]\nname = \"checks\"\n"),
+            ("checks/tests/live.rs", "#[test]\nfn answers() {}\n"),
+            (
+                ".arbiter/units.toml",
+                "[units.\"checks\"]\nnon_hermetic_tests = \"the service as it is deployed\"\n",
+            ),
+        ],
+    );
+    let mut ecosystems = load_ecosystems().expect("the records are read");
+    for tool in ecosystems
+        .iter_mut()
+        .flat_map(|ecosystem| ecosystem.tools.iter_mut())
+    {
+        tool.run = vec!["true".to_string()];
+        tool.findings = None;
+    }
+    let mut seeds = seeded(&repository);
+    seeds.put(&ecosystems).expect("the ecosystems encode");
+    let plan = fanned(
+        "non-hermetic",
+        &[
+            "find_units",
+            "read_graph",
+            "digest_unit_cones",
+            "plan_unit_checks",
+            "list_check_subprocesses",
+            "run_subprocess",
+            "read_checks",
+        ],
+    );
+    let runs = folder("runs");
+
+    let (report, store) = runner().run(&plan, seeds, &runs).expect("the plan is run");
+
+    assert_eq!(*report.outcome(), RunRecord::passed());
+    assert_eq!(
+        ran(&store)
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "format_rust in .",
+            "format_rust in checks",
+            "lint_rust in .",
+            "lint_rust in checks",
+            "test_rust in .",
+        ],
+        "its code is held to the bar, and only its tests are left unrun"
+    );
+    assert_eq!(
+        store
+            .get::<PlannedChecks>()
+            .expect("the checks are planned")
+            .notes,
+        ["test_rust in checks is not run: its tests need the service as it is deployed"],
+        "what the gate leaves unrun it says, with what the user wrote"
     );
     let _ = fs::remove_dir_all(&repository);
     let _ = fs::remove_dir_all(&runs);

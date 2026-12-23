@@ -35,7 +35,7 @@ pub const RULES: &[Rule] = &[
         "stale-unit-declaration",
         "units",
         DECLARATIONS.file,
-        "a declared unit exists and uses each dep it declares; a declaration of neither is deleted",
+        "a declared unit exists, uses each dep it declares, and holds the tests it says are not hermetic; a declaration nothing backs is deleted",
     ),
 ];
 

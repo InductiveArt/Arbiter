@@ -36,9 +36,9 @@ pub struct MembersOnly {
 
 // One program a unit is run through, as the words that start it, the words
 // that repair what it finds when it can, how what it prints is read into
-// findings when it is, and whether it runs in the unit's prepared
-// environment. A word holding `{pack}` is given the folder the config files
-// are written to.
+// findings when it is, whether it runs in the unit's prepared environment,
+// and whether it is the run of the unit's tests. A word holding `{pack}` is
+// given the folder the config files are written to.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Tool {
     #[serde(rename = "tool")]
@@ -48,6 +48,8 @@ pub struct Tool {
     pub findings: Option<FindingsReading>,
     #[serde(default)]
     pub prepared: bool,
+    #[serde(default)]
+    pub runs_tests: bool,
 }
 
 // How the environment a unit's tools run in is prepared from a lock: the lock
@@ -146,6 +148,7 @@ mod tests {
                     fix: Some(vec!["cargo".to_string(), "fmt".to_string()]),
                     findings: None,
                     prepared: false,
+                    runs_tests: false,
                 }],
                 environments: Vec::new(),
                 configs: Vec::new(),

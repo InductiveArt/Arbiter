@@ -31,3 +31,4 @@ findings = { reader = "cargo_json", root = ["cargo", "locate-project", "--worksp
 [[check]]
 tool = "test_rust"
 run = ["cargo", "test", "--quiet"]
+runs_tests = true
