@@ -38,7 +38,7 @@ tar -xzf arbiter.tar.gz -C /usr/local/bin
 A release is main's doing. Main takes a change by pull request alone; the
 request, then main once it is merged, is held to the gate by the arbiter it
 builds, and a merge whose version no release holds yet is built, checked and
-tagged by `.github/workflows/release.yml`: raising `version` in
+tagged by `.github/workflows/main.yml`: raising `version` in
 `arbiter/Cargo.toml`, and in its lock, is the whole act.
 
 ## The build
