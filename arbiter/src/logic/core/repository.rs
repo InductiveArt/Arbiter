@@ -35,6 +35,12 @@ impl Repo {
             .unwrap_or(0)
     }
 
+    // Whether what the file defines is called from outside the repository,
+    // by a test runner or by whoever starts a root: it lives without a user.
+    pub fn rooted(&self, file: &Path) -> bool {
+        is_test(file) || self.roots.contains(file)
+    }
+
     // The name a declaration uses for the unit: its path, or "." at the root.
     pub fn unit_name(&self, unit: usize) -> String {
         let path = &self.units[unit].path;

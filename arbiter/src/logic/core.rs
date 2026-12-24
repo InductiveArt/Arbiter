@@ -31,6 +31,7 @@ pub mod repository;
 pub mod rule;
 pub mod sha256;
 pub mod stance;
+pub mod standing;
 pub mod subjects;
 pub mod suppression;
 pub mod toolchains;

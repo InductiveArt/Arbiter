@@ -131,7 +131,7 @@ pub fn sibling_graphs(
         (usize, String),
         std::collections::BTreeMap<String, BTreeSet<String>>,
     > = Default::default();
-    for edge in &found.edges {
+    for edge in found.source_edges() {
         let unit = edge.unit;
         if unit != found.defs[edge.def].unit {
             continue;

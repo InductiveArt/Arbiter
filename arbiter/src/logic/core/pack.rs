@@ -12,6 +12,7 @@ use crate::logic::core::edge::Edge;
 use crate::logic::core::language::Language;
 use crate::logic::core::reader::Reader;
 use crate::logic::core::repository::Repo;
+use crate::logic::core::standing::Standing;
 use crate::logic::core::suppression::Suppression;
 use crate::logic::core::violation;
 use crate::logic::core::violation::Violation;
@@ -22,8 +23,8 @@ pub trait Pack {
     // What the language is and does, apart from anything it has read.
     fn language(&self) -> &'static dyn Language;
 
-    // Reads one file, keeping its reading; definitions come back only from a surface file.
-    fn scan(&mut self, file: &Path, source: &str, surface: bool) -> Vec<Definition>;
+    // Reads one file, keeping its reading; what it offers comes back.
+    fn scan(&mut self, file: &Path, source: &str, standing: Standing) -> Vec<Definition>;
 
     // Each use read so far, resolved to the definitions it reaches.
     fn resolve(&self, mine: usize, defs: &[Def], root: &Path, repo: &Repo) -> Vec<Edge>;
@@ -80,8 +81,8 @@ impl<R: Reader + 'static> Pack for Packed<R> {
         self.reader
     }
 
-    fn scan(&mut self, file: &Path, source: &str, surface: bool) -> Vec<Definition> {
-        let Some(read) = self.reader.read(file, source, surface) else {
+    fn scan(&mut self, file: &Path, source: &str, standing: Standing) -> Vec<Definition> {
+        let Some(read) = self.reader.read(file, source, standing) else {
             return Vec::new();
         };
         self.kept.readings.push(read.reading);
@@ -144,6 +145,7 @@ mod tests {
     use crate::logic::core::reader::Reader;
     use crate::logic::core::repository::Repo;
     use crate::logic::core::stance::Stances;
+    use crate::logic::core::standing::Standing;
     use crate::logic::core::suppression::Suppression;
     use crate::logic::core::violation::Kind;
     use crate::logic::core::violation::Violation;
@@ -168,7 +170,7 @@ mod tests {
     impl Reader for Plain {
         type Reading = ();
 
-        fn read(&self, file: &Path, source: &str, _surface: bool) -> Option<Read<()>> {
+        fn read(&self, file: &Path, source: &str, _standing: Standing) -> Option<Read<()>> {
             let mut read = Read::of(());
             for (at, line) in source.lines().enumerate() {
                 if line == "computed" {
@@ -223,8 +225,12 @@ mod tests {
     #[test]
     fn what_a_reader_saw_is_reported_and_counted_whatever_its_language_holds() {
         let mut pack = Packed::new(&Plain);
-        pack.scan(Path::new("first.txt"), "nothing\n", true);
-        pack.scan(Path::new("second.txt"), "plain\ncomputed\nquiet\n", true);
+        pack.scan(Path::new("first.txt"), "nothing\n", Standing::Source);
+        pack.scan(
+            Path::new("second.txt"),
+            "plain\ncomputed\nquiet\n",
+            Standing::Source,
+        );
 
         let (broken, quieted) = shown(&pack);
 
@@ -235,7 +241,7 @@ mod tests {
     #[test]
     fn what_a_pack_wrote_out_carries_everything_it_kept() {
         let mut first = Packed::new(&Plain);
-        first.scan(Path::new("only.txt"), "computed\nquiet\n", true);
+        first.scan(Path::new("only.txt"), "computed\nquiet\n", Standing::Source);
         let written = first.written().expect("what was kept writes out");
 
         let mut second = Packed::new(&Plain);

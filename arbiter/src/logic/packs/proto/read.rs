@@ -4,6 +4,7 @@ use tree_sitter::Tree;
 
 use crate::logic::core::definition::Definition;
 use crate::logic::core::reader::Read;
+use crate::logic::core::standing::Standing;
 use crate::logic::core::suppression::Suppression;
 use crate::logic::core::trees;
 use crate::logic::packs::proto::language::grammar;
@@ -17,7 +18,7 @@ const MENTIONS: &str = include_str!("../../../../packs/proto/mentions.scm");
 
 // One contract read whole: its reading, and the definitions it offers when it
 // is a surface. A contract the grammar cannot parse leaves nothing.
-pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
+pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Reading>> {
     let tree = trees::parse(&grammar(), source)?;
     let mut reading = Reading {
         file: file.to_path_buf(),
@@ -41,7 +42,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
             suppressions.push(Suppression::written(file, capture.line, told, blanket));
         }
     }
-    if !surface {
+    if !standing.offers() {
         return Some(Read {
             suppressions,
             ..Read::of(reading)

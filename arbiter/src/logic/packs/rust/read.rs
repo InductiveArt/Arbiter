@@ -13,6 +13,7 @@ use crate::logic::core::definition::Definition;
 use crate::logic::core::language::marked_generated;
 use crate::logic::core::prose;
 use crate::logic::core::reader::Read;
+use crate::logic::core::standing::Standing;
 use crate::logic::core::trees;
 use crate::logic::core::violation::Kind;
 use crate::logic::core::violation::Violation;
@@ -34,7 +35,7 @@ const REEXPORTS: &str = include_str!("../../../../packs/rust/reexports.scm");
 
 // One file read whole: its reading, and the definitions it offers when it is
 // a surface. A file the grammar cannot parse leaves nothing.
-pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
+pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Reading>> {
     let tree = trees::parse(&grammar(), source)?;
     let written = paths(tree.root_node(), source);
     let mut reading = Reading {
@@ -79,28 +80,30 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
         let seen = Violation::at(line, Kind::Tautology(asserted));
         violations.push(seen);
     }
-    if !surface {
+    if !standing.offers() {
         return Some(Read {
             violations,
             suppressions,
             ..Read::of(reading)
         });
     }
-    for captures in trees::matches(REEXPORTS, &tree, source) {
-        for capture in captures {
-            reading.reexports.push(Reexport {
-                argument: capture.text,
-                line: capture.line,
-            });
-        }
-    }
-    violations.extend(written.violations);
     let mentions = mentions(&tree, source);
-    let idents: HashSet<String> = mentions.iter().map(|(name, _)| name.clone()).collect();
-    let (comments, quoted) = trees::prose_parts(PROSE, &tree, source);
-    for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
-        let seen = Violation::at(line, Kind::CommentOverreach(token));
-        violations.push(seen);
+    if standing.judged() {
+        for captures in trees::matches(REEXPORTS, &tree, source) {
+            for capture in captures {
+                reading.reexports.push(Reexport {
+                    argument: capture.text,
+                    line: capture.line,
+                });
+            }
+        }
+        violations.extend(written.violations);
+        let idents: HashSet<String> = mentions.iter().map(|(name, _)| name.clone()).collect();
+        let (comments, quoted) = trees::prose_parts(PROSE, &tree, source);
+        for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
+            let seen = Violation::at(line, Kind::CommentOverreach(token));
+            violations.push(seen);
+        }
     }
     let mut carried = marks(tree.root_node(), source);
     let offered = definitions(&tree, source)

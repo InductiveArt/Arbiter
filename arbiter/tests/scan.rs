@@ -1432,3 +1432,91 @@ fn a_unit_published_to_no_one_named_is_stale() {
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+const SHUT: &str = "[units.\"tool\"]\nvisibility = [\"elsewhere\"]\n";
+
+#[test]
+fn an_import_landing_in_an_entry_point_or_a_test_is_a_use_of_its_unit() {
+    let entered = running(
+        "lands-entry",
+        SHUT,
+        &[(
+            "prober/prober.py",
+            "from tool.main import run\n\n\ndef probe():\n    return run()\n",
+        )],
+    );
+    assert_eq!(
+        under(&entered, &["uninvited-unit-use"]),
+        [(
+            "prober/prober.py".to_string(),
+            Some(1),
+            "prober uses tool, which only elsewhere may".to_string()
+        )],
+        "the file a manifest offers as a program is reached like any other"
+    );
+    let _ = fs::remove_dir_all(&entered);
+
+    let helped = running(
+        "lands-test",
+        SHUT,
+        &[
+            ("tool/tool/tests/helpers.py", "def made():\n    return 1\n"),
+            (
+                "prober/tests/test_probe.py",
+                "from tool.tests.helpers import made\n\n\ndef test_made():\n    assert made() == 1\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        under(&helped, &["uninvited-unit-use"]),
+        [(
+            "prober/tests/test_probe.py".to_string(),
+            Some(1),
+            "prober uses tool, which only elsewhere may".to_string()
+        )],
+        "a helper another unit's tests offer is reached like any other"
+    );
+    let named: Vec<String> = under(&helped, &["dead-symbol", "tests-only-symbol"])
+        .into_iter()
+        .map(|(_, _, reason)| reason)
+        .collect();
+    assert_eq!(
+        named,
+        ["probe has no user anywhere"],
+        "what an entry point or a test defines lives without a user"
+    );
+    let _ = fs::remove_dir_all(&helped);
+}
+
+#[test]
+fn what_a_test_offers_is_no_part_of_the_order_inside_its_unit() {
+    let root = std::env::temp_dir().join(format!("arbiter-test-order-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let written = [
+        ("pyproject.toml", "[project]\nname = \"kept\"\n"),
+        ("kept/__init__.py", ""),
+        ("kept/store/__init__.py", ""),
+        ("kept/store/shelf.py", "def shelved():\n    return 1\n"),
+        (
+            "kept/store/test_shelf.py",
+            "from kept.tests.helpers import filled\n\n\ndef test_filled():\n    assert filled() == 1\n",
+        ),
+        ("kept/tests/__init__.py", ""),
+        (
+            "kept/tests/helpers.py",
+            "from kept.store.shelf import shelved\n\n\ndef filled():\n    return shelved()\n",
+        ),
+    ];
+    for (path, content) in written {
+        let file = root.join(path);
+        fs::create_dir_all(file.parent().expect("a file sits in a folder"))
+            .expect("the folder is writable");
+        fs::write(file, content).expect("the folder is writable");
+    }
+    assert!(
+        under(&root, &["sibling-cycle"]).is_empty(),
+        "a test using a helper that uses the code under test closes no cycle: {:?}",
+        under(&root, &["sibling-cycle"])
+    );
+    let _ = fs::remove_dir_all(&root);
+}

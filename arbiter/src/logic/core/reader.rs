@@ -9,6 +9,7 @@ use crate::logic::core::definition::Definition;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::language::Language;
 use crate::logic::core::repository::Repo;
+use crate::logic::core::standing::Standing;
 use crate::logic::core::suppression::Suppression;
 use crate::logic::core::violation::Violation;
 
@@ -17,7 +18,7 @@ use crate::logic::core::violation::Violation;
 // no language carries or reports itself.
 pub struct Read<Reading> {
     pub reading: Reading,
-    // What the file offers, when it is a surface.
+    // What the file offers, when its standing lets it offer.
     pub definitions: Vec<Definition>,
     pub violations: Vec<Violation>,
     pub suppressions: Vec<Suppression>,
@@ -43,9 +44,9 @@ pub trait Reader: Language {
     // Written out whole, so readings can travel to another process.
     type Reading: Serialize + DeserializeOwned;
 
-    // One file read whole; its definitions come back only from a surface. A
-    // file the language cannot read leaves nothing.
-    fn read(&self, file: &Path, source: &str, surface: bool) -> Option<Read<Self::Reading>>;
+    // One file read whole, as its standing has it read. A file the language
+    // cannot read leaves nothing.
+    fn read(&self, file: &Path, source: &str, standing: Standing) -> Option<Read<Self::Reading>>;
 
     // Each use the readings hold, resolved to the definitions it reaches.
     fn resolve(

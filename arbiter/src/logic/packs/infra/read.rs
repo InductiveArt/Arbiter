@@ -1,14 +1,15 @@
 use std::collections::HashSet;
 
 use crate::logic::core::prose;
+use crate::logic::core::standing::Standing;
 use crate::logic::core::violation::Kind;
 use crate::logic::core::violation::Violation;
 
-// One manifest read as text, when it is a surface: in a Kubernetes document,
+// One manifest read as text, when it is judged as source: in a Kubernetes document,
 // each image it pulls by tag, then each name a comment gives that nothing in
 // it carries.
-pub fn read(source: &str, surface: bool) -> Option<Vec<Violation>> {
-    if !surface {
+pub fn read(source: &str, standing: Standing) -> Option<Vec<Violation>> {
+    if !standing.judged() {
         return None;
     }
     let mut violations = Vec::new();

@@ -23,6 +23,7 @@ use crate::logic::core::reader::Reader;
 use crate::logic::core::reference::Reference;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::stance::Stances;
+use crate::logic::core::standing::Standing;
 use crate::logic::packs::proto::reading::Reading;
 
 // The contract language as the pack contracts ask for it: what it is, how
@@ -80,8 +81,8 @@ impl Language for Proto {
 impl Reader for Proto {
     type Reading = Reading;
 
-    fn read(&self, file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
-        read::read(file, source, surface)
+    fn read(&self, file: &Path, source: &str, standing: Standing) -> Option<Read<Reading>> {
+        read::read(file, source, standing)
     }
 
     fn resolve(

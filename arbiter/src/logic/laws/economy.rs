@@ -40,7 +40,7 @@ pub fn winnow(found: &Graph) -> Vec<Finding> {
         .collect();
     let mut findings = Vec::new();
     for (index, def) in found.defs.iter().enumerate() {
-        if def.self_used {
+        if def.self_used || found.repo.rooted(&def.file) {
             continue;
         }
         // A published unit's surface serves users the repository cannot see.
