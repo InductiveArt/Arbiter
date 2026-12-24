@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -14,9 +15,11 @@ use task_runner::record::task_failure::TaskFailure;
 use crate::domain::file::File;
 use crate::domain::subprocess::Subprocess;
 use crate::domain::subprocess::SubprocessExit;
+use crate::domain::subprocess::HANDED;
 use crate::domain::subprocess::PACK;
 use crate::domain::subprocess::STAGED;
 use crate::logic::core::digest::Digest;
+use crate::logic::core::home::home;
 use crate::logic::core::toolchains::command;
 
 pub fn run_subprocess_task() -> Task {
@@ -63,16 +66,83 @@ pub fn run_subprocess_in(
         )));
     }
     let arguments = handed(context, subprocess, kept)?;
-    let mut command = command(&subprocess.program).map_err(TaskFailure::from)?;
-    command
-        .args(&arguments)
-        .current_dir(&subprocess.folder)
-        .envs(&subprocess.variables);
-    let finished = context.command(&mut command)?;
+    // One system stands on a machine at a time: two set up at once would
+    // meet on its ports. The lock is let go when the run ends.
+    let _alone = if subprocess.setup.is_empty() {
+        None
+    } else {
+        Some(alone()?)
+    };
+    let mut variables = subprocess.variables.clone();
+    let mut beside = Vec::new();
+    let mut failed = None;
+    if let Some((program, words)) = subprocess.setup.split_first() {
+        let file = kept.join("handed");
+        fs::write(&file, "").map_err(|error| unwritten(&file, &error))?;
+        variables.insert(HANDED.to_string(), file.to_string_lossy().to_string());
+        let ended = phase(context, subprocess, program, words, &variables)
+            .inspect_err(|_| torn_down_unheld(subprocess, &variables))?;
+        variables.remove(HANDED);
+        let written = fs::read_to_string(&file).map_err(|error| unread(&file, &error))?;
+        fs::remove_file(&file).map_err(|error| unwritten(&file, &error))?;
+        if !ended.exited_with_zero() {
+            beside.push(told("setup", program, &ended));
+            failed = Some((ended.code, ended.signal));
+        } else {
+            match handed_variables(&written) {
+                Ok(more) => variables.extend(more),
+                Err(line) => {
+                    beside.push(format!(
+                        "the setup handed the line `{line}`, which names no variable\n"
+                    ));
+                    failed = Some((Some(1), None));
+                }
+            }
+        }
+    }
+    let finished = match failed {
+        Some(_) => None,
+        None => {
+            let mut command = command(&subprocess.program).map_err(TaskFailure::from)?;
+            command
+                .args(&arguments)
+                .current_dir(&subprocess.folder)
+                .envs(&variables);
+            let finished = context
+                .command(&mut command)
+                .inspect_err(|_| torn_down_unheld(subprocess, &variables))?;
+            Some(finished)
+        }
+    };
+    if let Some((program, words)) = subprocess.teardown.split_first() {
+        let ended = phase(context, subprocess, program, words, &variables)?;
+        if !ended.exited_with_zero() {
+            beside.push(told("teardown", program, &ended));
+            failed = failed.or(Some((ended.code, ended.signal)));
+        }
+    }
+    let (status, stdout, mut stderr) = match finished {
+        None => (None, Vec::new(), Vec::new()),
+        Some(finished) => (
+            Some((finished.status.code(), finished.status.signal())),
+            finished.stdout,
+            finished.stderr,
+        ),
+    };
+    // The program's own exit is told first when it failed; else what failed
+    // beside it; else its exit with 0.
+    let (code, signal) = status
+        .filter(|ended| *ended != (Some(0), None))
+        .or(failed)
+        .or(status)
+        .unwrap_or((None, None));
+    for told in beside {
+        stderr.extend(told.into_bytes());
+    }
     let output = kept.join("output");
     fs::create_dir_all(&output).map_err(|error| unwritten(&output, &error))?;
-    keep(context, &output.join("stdout"), "stdout", &finished.stdout)?;
-    keep(context, &output.join("stderr"), "stderr", &finished.stderr)?;
+    keep(context, &output.join("stdout"), "stdout", &stdout)?;
+    keep(context, &output.join("stderr"), "stderr", &stderr)?;
     let staged = if subprocess.stages() {
         let folder = staging_folder(kept);
         staged_files(&folder, &folder).map_err(|error| unread(&folder, &error))?
@@ -80,14 +150,89 @@ pub fn run_subprocess_in(
         Vec::new()
     };
     let exit = SubprocessExit {
-        code: finished.status.code(),
-        signal: finished.status.signal(),
-        stdout: String::from_utf8_lossy(&finished.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&finished.stderr).into_owned(),
+        code,
+        signal,
+        stdout: String::from_utf8_lossy(&stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
         staged,
     };
     context.note(format!("ended: {}", exit.ended(&subprocess.program)));
     Ok(exit)
+}
+
+// The setup or the teardown started where the program is, with the
+// variables given, and how it ended with all it printed.
+fn phase(
+    context: &mut TaskContext,
+    subprocess: &Subprocess,
+    program: &str,
+    words: &[String],
+    variables: &BTreeMap<String, String>,
+) -> Result<SubprocessExit, TaskFailure> {
+    let mut command = command(program).map_err(TaskFailure::from)?;
+    command
+        .args(words)
+        .current_dir(&subprocess.folder)
+        .envs(variables);
+    let finished = context.command(&mut command)?;
+    Ok(SubprocessExit {
+        code: finished.status.code(),
+        signal: finished.status.signal(),
+        stdout: String::from_utf8_lossy(&finished.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&finished.stderr).into_owned(),
+        staged: Vec::new(),
+    })
+}
+
+// The teardown of a run that was stopped: started outside the attempt, which
+// would kill it at once, so what the setup may have brought up does not
+// outlive the run. How it ends is not told: the run has failed already.
+fn torn_down_unheld(subprocess: &Subprocess, variables: &BTreeMap<String, String>) {
+    if let Some((program, words)) = subprocess.teardown.split_first() {
+        if let Ok(mut command) = command(program) {
+            let _ = command
+                .args(words)
+                .current_dir(&subprocess.folder)
+                .envs(variables)
+                .output();
+        }
+    }
+}
+
+// A setup or a teardown that did not finish, told as its own beside what the
+// program printed: how it ended, then all it printed.
+fn told(phase: &str, program: &str, ended: &SubprocessExit) -> String {
+    format!(
+        "the {phase} did not finish: {}\n{}{}",
+        ended.ended(program),
+        ended.stdout,
+        ended.stderr
+    )
+}
+
+// The variables a setup handed, one `NAME=value` a line; else the first line
+// that names none.
+fn handed_variables(written: &str) -> Result<BTreeMap<String, String>, String> {
+    written
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| match line.split_once('=') {
+            Some((name, value)) if !name.trim().is_empty() => {
+                Ok((name.trim().to_string(), value.to_string()))
+            }
+            _ => Err(line.to_string()),
+        })
+        .collect()
+}
+
+// The machine's one place for a system set up, held until dropped.
+fn alone() -> Result<fs::File, TaskFailure> {
+    let home = home();
+    let lock = home.join("setup.lock");
+    fs::create_dir_all(&home).map_err(|error| unwritten(&home, &error))?;
+    let held = fs::File::create(&lock).map_err(|error| unwritten(&lock, &error))?;
+    held.lock().map_err(|error| unwritten(&lock, &error))?;
+    Ok(held)
 }
 
 // The words handed to the program: the configs written in the folder given
@@ -245,7 +390,125 @@ mod tests {
             configs: Vec::new(),
             cone: None,
             variables: BTreeMap::new(),
+            setup: Vec::new(),
+            teardown: Vec::new(),
         }
+    }
+
+    fn script(script: &str) -> Vec<String> {
+        vec!["sh".to_string(), "-c".to_string(), script.to_string()]
+    }
+
+    #[test]
+    fn a_program_runs_between_its_setup_and_its_teardown_with_what_it_was_given_and_what_the_setup_handed(
+    ) {
+        let root = ground("around", &[("a/x", "")]);
+        let mut context = context(&root, StopToken::new());
+        let mut told = subprocess(
+            &root,
+            "a",
+            &["sh", "-c", "echo $URL $TOKEN; echo ran >> log"],
+        );
+        told.variables = BTreeMap::from([("URL".to_string(), "http://local".to_string())]);
+        told.setup =
+            script("echo up $URL >> log; echo TOKEN=minted >> \"$ARBITER_ENVIRONMENT_VARIABLES\"");
+        told.teardown = script("echo down $TOKEN >> log");
+
+        let exit = run_subprocess(&mut context, &told).expect("the program ran");
+
+        assert_eq!(
+            (exit.code, exit.stdout.as_str()),
+            (Some(0), "http://local minted\n")
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("work/a/log")).expect("each wrote"),
+            "up http://local\nran\ndown minted\n"
+        );
+        let kept: Vec<String> = fs::read_dir(root.join("attempt"))
+            .expect("the attempt's folder is read")
+            .map(|entry| {
+                entry
+                    .expect("an entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(
+            kept,
+            ["output"],
+            "what the setup handed is not kept past the run"
+        );
+        let attempt = context.finished(RunRecord::passed());
+        assert_eq!(
+            attempt.resources().processes.len(),
+            3,
+            "each of the three has its account"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_setup_that_fails_starts_no_program_and_is_told_as_its_own_and_the_teardown_still_runs() {
+        let root = ground("no-setup", &[("a/x", "")]);
+        let mut context = context(&root, StopToken::new());
+        let mut told = subprocess(&root, "a", &["sh", "-c", "echo ran >> log"]);
+        told.setup = script("echo the port is taken >&2; exit 4");
+        told.teardown = script("echo down >> log");
+
+        let exit = run_subprocess(&mut context, &told).expect("the setup ran");
+
+        assert_eq!(exit.code, Some(4));
+        assert!(
+            exit.stderr
+                .starts_with("the setup did not finish: sh exited with 4\n")
+                && exit.stderr.contains("the port is taken"),
+            "the failure is the setup's, with what it printed: {}",
+            exit.stderr
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("work/a/log")).expect("the teardown wrote"),
+            "down\n"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_teardown_that_fails_fails_a_program_that_passed() {
+        let root = ground("no-teardown", &[("a/x", "")]);
+        let mut context = context(&root, StopToken::new());
+        let mut told = subprocess(&root, "a", &["true"]);
+        told.teardown = script("echo still up >&2; exit 5");
+
+        let exit = run_subprocess(&mut context, &told).expect("the program ran");
+
+        assert_eq!(exit.code, Some(5));
+        assert!(
+            exit.stderr
+                .contains("the teardown did not finish: sh exited with 5\nstill up"),
+            "{}",
+            exit.stderr
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_line_the_setup_hands_that_names_no_variable_fails_the_run() {
+        let root = ground("mishanded", &[("a/x", "")]);
+        let mut context = context(&root, StopToken::new());
+        let mut told = subprocess(&root, "a", &["true"]);
+        told.setup = script("echo minted >> \"$ARBITER_ENVIRONMENT_VARIABLES\"");
+
+        let exit = run_subprocess(&mut context, &told).expect("the setup ran");
+
+        assert_eq!(exit.code, Some(1));
+        assert!(
+            exit.stderr
+                .contains("handed the line `minted`, which names no variable"),
+            "{}",
+            exit.stderr
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -444,6 +707,24 @@ mod tests {
                 "no folder at {}",
                 root.join("work").join("missing").display()
             )
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_attempt_told_to_stop_still_tears_down_what_its_setup_may_have_brought_up() {
+        let root = ground("stopped-up", &[("a/x", "")]);
+        let token = StopToken::new();
+        token.stop();
+        let mut context = context(&root, token);
+        let mut told = subprocess(&root, "a", &["sleep", "5"]);
+        told.setup = script("sleep 5");
+        told.teardown = script("echo down >> log");
+        let failed = run_subprocess(&mut context, &told).expect_err("the attempt was stopped");
+        assert_eq!(failed.reason, "cancelled");
+        assert_eq!(
+            fs::read_to_string(root.join("work/a/log")).expect("the teardown wrote"),
+            "down\n"
         );
         let _ = fs::remove_dir_all(&root);
     }

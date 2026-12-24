@@ -5,6 +5,7 @@ use task_runner::context::task_context::TaskContext;
 use task_runner::declaration::pull::In;
 use task_runner::declaration::task::Task;
 use task_runner::record::task_failure::TaskFailure;
+use toml::Spanned;
 
 use crate::domain::ecosystem::Ecosystem;
 use crate::domain::environments::Environments;
@@ -18,7 +19,9 @@ use crate::domain::unit_check::CheckReading;
 use crate::domain::unit_check::UnitCheck;
 use crate::domain::unit_cone::UnitCone;
 use crate::domain::unrun_check::UnrunCheck;
+use crate::logic::core::declarations::declared;
 use crate::logic::core::declarations::said;
+use crate::logic::core::declarations::Tests;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::word::Word;
 
@@ -83,6 +86,13 @@ fn plan_unit_checks(
     let non_hermetic: BTreeMap<String, String> = said(&folder.path, Word::NonHermeticTests)
         .into_iter()
         .map(|said| (said.unit, said.what))
+        .collect();
+    // A record that does not read sets nothing up: the unit graph's law
+    // names the break.
+    let set_up: BTreeMap<String, Tests> = declared(&folder.path)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(unit, declaration)| Some((unit, declaration.tests?)))
         .collect();
     let mut checks = Vec::new();
     let mut waiting = Vec::new();
@@ -157,11 +167,25 @@ fn plan_unit_checks(
                     .map(|reading| CheckReading::Findings {
                         reader: reading.reader,
                         root: root.as_ref().map(|root| {
-                            root.subprocess(format!("root of {name}"), &at, Some(cone))
+                            Box::new(root.subprocess(format!("root of {name}"), &at, Some(cone)))
                         }),
                     });
                 let mut subprocess = words.subprocess(name, &at, Some(cone));
                 subprocess.variables = variables;
+                if let Some(tests) = set_up.get(&shown(&unit.path)).filter(|_| tool.runs_tests) {
+                    let words = |words: &Option<Spanned<Vec<String>>>| {
+                        words.as_ref().map(Spanned::get_ref).cloned()
+                    };
+                    subprocess.setup = words(&tests.setup).unwrap_or_default();
+                    subprocess.teardown = words(&tests.teardown).unwrap_or_default();
+                    // A variable the unit's environment sets stays arbiter's.
+                    for (name, value) in &tests.environment_variables {
+                        subprocess
+                            .variables
+                            .entry(name.clone())
+                            .or_insert_with(|| value.get_ref().clone());
+                    }
+                }
                 checks.push(UnitCheck {
                     check: tool.name.clone(),
                     language: ecosystem.name.clone(),

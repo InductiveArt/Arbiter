@@ -120,13 +120,15 @@ fn item<'record>(fanned: &'record TaskInvocation, key: &str) -> Option<&'record 
         .and_then(|instance| instance.attempts.last())
 }
 
-// The time the program itself took; a replayed attempt ran none.
+// The time the program took, with its setup and teardown where it has
+// them; a replayed attempt ran none.
 fn program_seconds(attempt: &TaskAttempt) -> f64 {
     attempt
         .resources()
         .processes
-        .first()
-        .map_or(0.0, |process| process.wall_nanos as f64 / 1e9)
+        .iter()
+        .map(|process| process.wall_nanos as f64 / 1e9)
+        .sum()
 }
 
 // One task of the run as the court draws it: its name, or its item's key for

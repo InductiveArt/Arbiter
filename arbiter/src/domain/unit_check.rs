@@ -27,7 +27,7 @@ pub enum CheckReading {
     // check runs in.
     Findings {
         reader: Reader,
-        root: Option<Subprocess>,
+        root: Option<Box<Subprocess>>,
     },
     // The files it staged are the code the unit's contracts generate now: the
     // unit's language holds the unit's own generated code to them, and the

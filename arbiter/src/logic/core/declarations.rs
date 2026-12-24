@@ -15,7 +15,7 @@ use crate::logic::core::word::Word;
 
 // The declared unit graph, the user's: which units may use which, which
 // serve users outside the repository, which hold tests the gate cannot run,
-// and which run another as a program.
+// which run another as a program, and which set a system up for their tests.
 pub const DECLARATIONS: UserRecord<Units> = UserRecord::at(
     ".arbiter/units.toml",
     "the declared boundaries cannot be read",
@@ -35,9 +35,24 @@ pub struct Declaration {
     // The units this one runs as programs, which no import shows.
     #[serde(default)]
     pub invokes: Vec<Spanned<String>>,
+    // How the unit's tests are run, where they need a system brought up.
+    pub tests: Option<Tests>,
     // The same two consents for a folder or a file of the unit, by its path.
     #[serde(default)]
     pub inner: BTreeMap<String, Inner>,
+}
+
+// What a unit's entry says of the run of its tests: the words setting up the
+// system they need, started before them, the words tearing it down, started
+// after them whatever happened, and the variables all three are started
+// with.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tests {
+    pub setup: Option<Spanned<Vec<String>>>,
+    pub teardown: Option<Spanned<Vec<String>>>,
+    #[serde(default)]
+    pub environment_variables: BTreeMap<String, Spanned<String>>,
 }
 
 #[derive(Deserialize)]
@@ -62,8 +77,9 @@ pub fn declared(root: &Path) -> Result<BTreeMap<String, Declaration>, Broken> {
 }
 
 // One thing a unit's entry says that the gate takes on the user's word, at
-// the line saying it: who the unit serves, what its tests need, or a unit
-// it runs.
+// the line saying it: who the unit serves, what its tests need, a unit it
+// runs, the words setting its tests up or tearing them down, joined, or a
+// variable they are given, as `NAME=value`.
 pub struct Said {
     pub unit: String,
     pub word: Word,
@@ -86,6 +102,7 @@ fn words(root: &Path) -> Result<Vec<Said>, Broken> {
             published,
             non_hermetic_tests,
             invokes,
+            tests,
         } = declaration;
         let single = [
             (Word::Published, published),
@@ -101,6 +118,34 @@ fn words(root: &Path) -> Result<Vec<Said>, Broken> {
                 word,
                 line: lines.at(what.span().start),
                 what: what.into_inner(),
+            });
+        }
+        let Some(Tests {
+            setup,
+            teardown,
+            environment_variables,
+        }) = tests
+        else {
+            continue;
+        };
+        let around = [(Word::Setup, setup), (Word::Teardown, teardown)];
+        for (word, words) in around {
+            let Some(words) = words else {
+                continue;
+            };
+            said.push(Said {
+                unit: unit.clone(),
+                word,
+                line: lines.at(words.span().start),
+                what: words.into_inner().join(" "),
+            });
+        }
+        for (name, value) in environment_variables {
+            said.push(Said {
+                unit: unit.clone(),
+                word: Word::EnvironmentVariables,
+                line: lines.at(value.span().start),
+                what: format!("{name}={}", value.into_inner()),
             });
         }
     }

@@ -139,6 +139,8 @@ mod tests {
             configs: Vec::new(),
             cone: None,
             variables: BTreeMap::new(),
+            setup: Vec::new(),
+            teardown: Vec::new(),
         }
     }
 

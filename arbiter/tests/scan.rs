@@ -1188,6 +1188,96 @@ fn what_the_gate_leaves_unrun_by_the_user_s_word_is_counted_in_the_ledger() {
     let _ = fs::remove_dir_all(&root);
 }
 
+const SET_UP: &str = "[units.\"checks\".tests]\n\
+    setup = [\"docker\", \"compose\", \"up\", \"--wait\"]\n\
+    teardown = [\"docker\", \"compose\", \"down\"]\n\
+    environment_variables = { PLATFORM_URL = \"http://localhost:8080\" }\n";
+
+#[test]
+fn how_a_unit_s_tests_are_set_up_is_counted_in_the_ledger_as_stated() {
+    let root = non_hermetic("set-up-counted", SET_UP, &[LIVE_TEST]);
+    let file = ".arbiter/units.toml".to_string();
+    assert_eq!(
+        counted(&root),
+        [
+            (
+                file.clone(),
+                2,
+                "setup checks docker compose up --wait".to_string(),
+                "stated"
+            ),
+            (
+                file.clone(),
+                3,
+                "teardown checks docker compose down".to_string(),
+                "stated"
+            ),
+            (
+                file,
+                4,
+                "environment_variables checks PLATFORM_URL=http://localhost:8080".to_string(),
+                "stated"
+            ),
+        ]
+    );
+    assert!(held_to_its_word(&root).is_empty(), "an entry backed whole");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_unit_said_to_set_up_its_tests_is_stale_when_nothing_backs_what_its_entry_says() {
+    let stale = |name: &str, said: &str, beside: &[(&str, &str)]| {
+        let root = non_hermetic(name, said, beside);
+        let found = held_to_its_word(&root);
+        let _ = fs::remove_dir_all(&root);
+        found
+            .into_iter()
+            .map(|(_, line, reason)| (line, reason))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        stale("set-up-no-test", SET_UP, &[]),
+        [(
+            Some(2),
+            "checks says how its tests are set up and holds no test".to_string()
+        )]
+    );
+    assert_eq!(
+        stale(
+            "set-up-torn-only",
+            "[units.\"checks\".tests]\nteardown = [\"true\"]\n",
+            &[LIVE_TEST]
+        ),
+        [(
+            Some(2),
+            "checks says how its tests are set up and names a teardown with no setup".to_string()
+        )]
+    );
+    assert_eq!(
+        stale(
+            "set-up-no-program",
+            "[units.\"checks\".tests]\nsetup = []\n",
+            &[LIVE_TEST]
+        ),
+        [(
+            Some(2),
+            "checks says how its tests are set up and its setup names no program".to_string()
+        )]
+    );
+    assert_eq!(
+        stale(
+            "set-up-unrun",
+            "[units.\"checks\"]\nnon_hermetic_tests = \"the service as it is deployed\"\n\
+             [units.\"checks\".tests]\nsetup = [\"true\"]\n",
+            &[LIVE_TEST]
+        ),
+        [(
+            Some(4),
+            "checks says how its tests are set up and that the gate runs none of them".to_string()
+        )]
+    );
+}
+
 // What the ledger counts in a repository: each entry's place, what it says,
 // and whether it states a fact or waives a part of the bar.
 fn counted(root: &std::path::Path) -> Vec<(String, usize, String, &'static str)> {
