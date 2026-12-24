@@ -1,8 +1,10 @@
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::declarations::said;
+use crate::logic::core::declarations::Said;
 use crate::logic::core::declarations::DECLARATIONS;
 use crate::logic::core::definition::Def;
 use crate::logic::core::graph::Graph;
@@ -32,7 +34,8 @@ pub fn hermeticity_law() -> Law {
 // unit defines sits outside one, where no run of the gate would reach it.
 fn instances(found: &Graph) -> Vec<Finding> {
     let mut findings = Vec::new();
-    for said in &said(&found.root, Word::NonHermeticTests) {
+    let unrun = said(&found.root, Word::NonHermeticTests);
+    for said in &unrun {
         // A declaration of no unit is stale whole, and the unit graph's law names it.
         let Some(unit) =
             (0..found.repo.units.len()).find(|unit| found.repo.unit_name(*unit) == said.unit)
@@ -79,6 +82,47 @@ fn instances(found: &Graph) -> Vec<Finding> {
                     ),
                 ));
             }
+        }
+    }
+    let around = [Word::Setup, Word::Teardown, Word::EnvironmentVariables];
+    let mut set_up: BTreeMap<String, Vec<Said>> = BTreeMap::new();
+    for said in around.into_iter().flat_map(|word| said(&found.root, word)) {
+        set_up.entry(said.unit.clone()).or_default().push(said);
+    }
+    for (name, words) in &set_up {
+        let Some(unit) =
+            (0..found.repo.units.len()).find(|unit| found.repo.unit_name(*unit) == *name)
+        else {
+            continue;
+        };
+        let line = words.iter().map(|said| said.line).min().unwrap_or(0);
+        let mut stale = |lack: &str| {
+            findings.push(Finding::integrity(
+                Path::new(DECLARATIONS.file),
+                line,
+                "stale-unit-declaration",
+                format!("{name} says how its tests are set up and {lack}"),
+            ));
+        };
+        let named = |word: Word| words.iter().find(|said| said.word == word);
+        if !found
+            .repo
+            .files
+            .iter()
+            .any(|file| found.repo.unit_of(file) == unit && is_test(file))
+        {
+            stale("holds no test");
+        }
+        if named(Word::Teardown).is_some() && named(Word::Setup).is_none() {
+            stale("names a teardown with no setup");
+        }
+        for (word, part) in [(Word::Setup, "setup"), (Word::Teardown, "teardown")] {
+            if named(word).is_some_and(|said| said.what.trim().is_empty()) {
+                stale(&format!("its {part} names no program"));
+            }
+        }
+        if unrun.iter().any(|said| said.unit == *name) {
+            stale("that the gate runs none of them");
         }
     }
     findings

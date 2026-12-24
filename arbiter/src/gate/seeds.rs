@@ -31,6 +31,19 @@ const UNITS_SEED: &str = "\
 # # change reaches all hold the use, and the ledger counts the entry.
 # invokes = [\"apps/tool\"]
 #
+# [units.\"libs/example\".tests]
+# # Its tests need a system the tree brings up. The setup is started before
+# # them and the teardown after, whatever happened, each in the unit's
+# # folder; the three are given the variables named here, and those the
+# # setup writes as NAME=value lines to the file its
+# # ARBITER_ENVIRONMENT_VARIABLES names; of the shell's own, only what
+# # every program inherits reaches them. The tests stay warm over an
+# # unchanged cone, so what the system is built from belongs in a unit this
+# # one imports or invokes, and the ledger counts each entry.
+# setup = [\"docker\", \"compose\", \"up\", \"--build\", \"--wait\"]
+# teardown = [\"docker\", \"compose\", \"down\", \"--volumes\"]
+# environment_variables = { PLATFORM_URL = \"http://localhost:8080\" }
+#
 # [units.\"libs/example\".inner.\"src/api\"]
 # # Inside the unit the same two consents apply to a folder or a file, and a
 # # child only tightens what the unit allows. A path reads from the unit's

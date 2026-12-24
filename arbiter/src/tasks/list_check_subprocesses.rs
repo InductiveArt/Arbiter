@@ -48,6 +48,8 @@ mod tests {
             configs: Vec::new(),
             cone: None,
             variables: BTreeMap::new(),
+            setup: Vec::new(),
+            teardown: Vec::new(),
         }
     }
 
@@ -65,7 +67,7 @@ mod tests {
     fn each_check_s_program_is_listed_in_order_with_the_one_printing_its_root_after_it() {
         let rooted = CheckReading::Findings {
             reader: Reader::CargoJson,
-            root: Some(program("root of lint")),
+            root: Some(Box::new(program("root of lint"))),
         };
         let unrooted = CheckReading::Findings {
             reader: Reader::CargoJson,

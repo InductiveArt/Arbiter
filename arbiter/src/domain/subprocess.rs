@@ -10,6 +10,9 @@ use crate::domain::file::File;
 // The word a program is handed the folder of its config files by.
 pub const PACK: &str = "{pack}";
 
+// The variable a setup is handed the file it writes variables to by.
+pub const HANDED: &str = "ARBITER_ENVIRONMENT_VARIABLES";
+
 // The word a program is handed its staging folder by.
 pub const STAGED: &str = "{staged}";
 
@@ -21,7 +24,12 @@ pub const STAGED: &str = "{staged}";
 // unit's input cone for a tool run in it; and the variables it is started
 // with, such as the environment it runs in. A word holding `{staged}` is
 // given an empty folder of the run's own, and every file the program leaves
-// there is told with how it ended.
+// there is told with how it ended. Where the program needs a system brought
+// up first, the words setting it up and the words tearing it down: the
+// setup is started before the program and the teardown after it, whatever
+// happened, each in the same folder with the same variables, and the setup
+// hands the two that follow more variables by writing `NAME=value` lines to
+// the file `ARBITER_ENVIRONMENT_VARIABLES` names.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Subprocess {
     pub name: String,
@@ -32,6 +40,10 @@ pub struct Subprocess {
     pub cone: Option<String>,
     #[serde(default)]
     pub variables: BTreeMap<String, String>,
+    #[serde(default)]
+    pub setup: Vec<String>,
+    #[serde(default)]
+    pub teardown: Vec<String>,
 }
 
 impl Subprocess {

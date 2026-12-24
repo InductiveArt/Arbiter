@@ -11,9 +11,10 @@
   stops matching it is silencing it too. A suppression in any language
   (`biome-ignore`, `@ts-expect-error`, `noqa`, `pyright: ignore`, `#[allow]`,
   a skipped test) is the user's decision: ask before adding one, and say why.
-  `arbiter ledger sign` and a unit's `published`, `non_hermetic_tests` and
-  `invokes` entries are the user's signature: never run or write them
-  yourself. An entry of `suppressions.toml` or `conventions.toml` is theirs
+  `arbiter ledger sign` and a unit's `published`, `non_hermetic_tests`,
+  `invokes` and `tests` entries (`setup`, `teardown`,
+  `environment_variables`) are the user's signature: never run or write
+  them yourself. An entry of `suppressions.toml` or `conventions.toml` is theirs
   too: draft it, and they sign by committing.
 - A whole-word search for a name finds every definition and every use: each
   symbol keeps its own name, an import line names one symbol and the module

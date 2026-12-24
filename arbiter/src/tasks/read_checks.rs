@@ -109,7 +109,8 @@ fn read_check(
             reader: Reader::CargoJson,
             root,
         }) => {
-            let found = cargo_findings(folder, check, root.as_ref(), exit, rest.first().copied())?;
+            let found =
+                cargo_findings(folder, check, root.as_deref(), exit, rest.first().copied())?;
             let printed = format!("{}{}", rendered(&exit.stdout), exit.stderr);
             Ok((exited(exit, printed), found))
         }
@@ -295,6 +296,8 @@ mod tests {
             configs: Vec::new(),
             cone: None,
             variables: BTreeMap::new(),
+            setup: Vec::new(),
+            teardown: Vec::new(),
         }
     }
 
@@ -310,7 +313,7 @@ mod tests {
             subprocess: program(&name, &at),
             reading: Some(CheckReading::Findings {
                 reader: Reader::CargoJson,
-                root: Some(program(&format!("root of {name}"), &at)),
+                root: Some(Box::new(program(&format!("root of {name}"), &at))),
             }),
         }
     }

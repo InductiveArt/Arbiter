@@ -18,6 +18,12 @@ pub enum Word {
     NonHermeticTests,
     // A unit another one runs as a program.
     Invokes,
+    // The words bringing up the system a unit's tests need.
+    Setup,
+    // The words taking that system down.
+    Teardown,
+    // A variable a unit's tests are started with.
+    EnvironmentVariables,
 }
 
 // What a word does to the gate.
@@ -33,18 +39,26 @@ pub enum WordKind {
 impl Word {
     // Every form, for what must speak of each: a form left out here is
     // counted and never taught.
-    pub const ALL: [Word; 6] = [
+    pub const ALL: [Word; 9] = [
         Word::Directive,
         Word::SuppressionEntry,
         Word::ConventionEntry,
         Word::Published,
         Word::NonHermeticTests,
         Word::Invokes,
+        Word::Setup,
+        Word::Teardown,
+        Word::EnvironmentVariables,
     ];
 
     pub fn kind(self) -> WordKind {
         match self {
-            Word::ConventionEntry | Word::Published | Word::Invokes => WordKind::Stated,
+            Word::ConventionEntry
+            | Word::Published
+            | Word::Invokes
+            | Word::Setup
+            | Word::Teardown
+            | Word::EnvironmentVariables => WordKind::Stated,
             Word::Directive | Word::SuppressionEntry | Word::NonHermeticTests => WordKind::Waived,
         }
     }
@@ -58,6 +72,9 @@ impl Word {
             Word::Published => "published",
             Word::NonHermeticTests => "non_hermetic_tests",
             Word::Invokes => "invokes",
+            Word::Setup => "setup",
+            Word::Teardown => "teardown",
+            Word::EnvironmentVariables => "environment_variables",
         }
     }
 }

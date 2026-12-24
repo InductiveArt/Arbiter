@@ -854,6 +854,100 @@ fn a_unit_whose_tests_are_not_hermetic_has_every_tool_run_but_its_tests_and_the_
     let _ = fs::remove_dir_all(&runs);
 }
 
+#[test]
+fn a_unit_s_tests_run_between_the_setup_and_the_teardown_its_entry_declares_and_again_when_the_entry_moves(
+) {
+    // Written outside the repository, so the unit's cone stays as it was.
+    let told = folder("told").join("log");
+    let entry = |up: &str| {
+        format!(
+            "[units.\"checks\".tests]\n\
+             setup = ['sh', '-c', 'echo {up} >> {log}; echo TOKEN=minted >> \"$ARBITER_ENVIRONMENT_VARIABLES\"']\n\
+             teardown = ['sh', '-c', 'echo down >> {log}']\n\
+             environment_variables = {{ URL = \"http://local\" }}\n",
+            log = told.display()
+        )
+    };
+    let repository = repository(
+        "set-up",
+        &[
+            ("Cargo.toml", "[package]\n"),
+            ("src/main.rs", "fn main() {}\n"),
+            ("checks/Cargo.toml", "[package]\nname = \"checks\"\n"),
+            ("checks/tests/live.rs", "#[test]\nfn answers() {}\n"),
+            (".arbiter/units.toml", &entry("up")),
+        ],
+    );
+    let mut ecosystems = load_ecosystems().expect("the records are read");
+    for tool in ecosystems
+        .iter_mut()
+        .flat_map(|ecosystem| ecosystem.tools.iter_mut())
+    {
+        tool.run = ["sh", "-c", "echo ${URL-none} ${TOKEN-none}"]
+            .map(String::from)
+            .to_vec();
+        tool.findings = None;
+    }
+    let plan = fanned(
+        "set-up",
+        &[
+            "find_units",
+            "read_graph",
+            "digest_unit_cones",
+            "plan_unit_checks",
+            "list_check_subprocesses",
+            "run_subprocess",
+        ],
+    );
+    let runs = folder("runs");
+    let run = || {
+        let mut seeds = seeded(&repository);
+        seeds.put(&ecosystems).expect("the ecosystems encode");
+        runner().run(&plan, seeds, &runs).expect("the plan is run")
+    };
+    let log = || fs::read_to_string(&told).expect("the setup wrote");
+
+    let (_, store) = run();
+    let printed: BTreeMap<String, String> = ran(&store)
+        .into_iter()
+        .map(|(name, exit)| (name, exit.stdout))
+        .collect();
+    assert_eq!(
+        printed["test_rust in checks"], "http://local minted\n",
+        "its tests are given what the entry declares and what the setup handed"
+    );
+    assert_eq!(
+        (
+            printed["lint_rust in checks"].as_str(),
+            printed["test_rust in ."].as_str()
+        ),
+        ("none none\n", "none none\n"),
+        "no other tool of the unit is, and no other unit's tests"
+    );
+    assert_eq!(log(), "up\ndown\n", "set up once, and torn down");
+
+    let (report, _) = run();
+    assert!(
+        replayed(&report, "set-up").contains(&"test_rust in checks".to_string()),
+        "tests that passed over an unchanged cone are taken from the cache"
+    );
+    assert_eq!(log(), "up\ndown\n", "and nothing is set up for them");
+
+    fs::write(repository.join(".arbiter/units.toml"), entry("again"))
+        .expect("the record is rewritten");
+    let (report, _) = run();
+    let warm = replayed(&report, "set-up");
+    assert!(
+        !warm.contains(&"test_rust in checks".to_string())
+            && warm.contains(&"lint_rust in checks".to_string()),
+        "an entry that moved runs the tests again, and only them: {warm:?}"
+    );
+    assert_eq!(log(), "up\ndown\nagain\ndown\n");
+    let _ = fs::remove_dir_all(&repository);
+    let _ = fs::remove_dir_all(&runs);
+    let _ = fs::remove_dir_all(told.parent().expect("the log sits in a folder"));
+}
+
 // The programs of the run taken from the cache, by name.
 fn replayed(report: &RunReport, plan: &str) -> Vec<String> {
     let prefix = format!("{plan}/run_subprocess@");
