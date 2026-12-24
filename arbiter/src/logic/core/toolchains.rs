@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::env;
+use std::ffi::OsStr;
 use std::fs;
 use std::iter;
 use std::path::Path;
@@ -13,16 +14,20 @@ use crate::logic::core::sha256;
 
 const RECORD: &str = include_str!("../../../packs/toolchains.toml");
 
+// The variable a machine names more inherited variables in, apart by spaces.
+const MORE: &str = "ARBITER_INHERITS";
+
 #[derive(Deserialize)]
 struct Record {
+    inherited: Vec<String>,
     toolchain: Vec<Toolchain>,
 }
 
 // One toolchain arbiter provides: its name and pinned version, the programs
 // it carries, where its archive is published and the folder inside the
 // archive holding those programs, the words leading every start of a program
-// it names, the variables every program of it is run with and those it never
-// inherits, and for each machine the archive's name and its published digest.
+// it names, the variables every program of it is run with, and for each
+// machine the archive's name and its published digest.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Toolchain {
     pub name: String,
@@ -35,8 +40,6 @@ pub struct Toolchain {
     arguments: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     variables: BTreeMap<String, String>,
-    #[serde(default)]
-    unset: Vec<String>,
     targets: BTreeMap<String, Target>,
 }
 
@@ -46,13 +49,48 @@ struct Target {
     sha256: String,
 }
 
+fn record() -> Result<Record, String> {
+    toml::from_str::<Record>(RECORD).map_err(|error| {
+        format!("the built-in record packs/toolchains.toml does not read: {error}")
+    })
+}
+
 // Every toolchain the built-in record declares.
 pub fn toolchains() -> Result<Vec<Toolchain>, String> {
-    toml::from_str::<Record>(RECORD)
-        .map(|record| record.toolchain)
-        .map_err(|error| {
-            format!("the built-in record packs/toolchains.toml does not read: {error}")
-        })
+    record().map(|record| record.toolchain)
+}
+
+// The names this machine adds to those the record lets through.
+pub fn machine_inherits() -> Vec<String> {
+    env::var(MORE)
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(str::to_string)
+        .collect()
+}
+
+// Whether a variable is among the names, whole or by the start a star ends.
+fn let_through(names: &[String], variable: &str) -> bool {
+    names.iter().any(|name| match name.strip_suffix('*') {
+        Some(start) => variable.starts_with(start),
+        None => name == variable,
+    })
+}
+
+// The program to start with nothing of the machine's environment but what
+// the record and the machine let through.
+fn apart(program: impl AsRef<OsStr>) -> Result<Command, String> {
+    let mut names = record()?.inherited;
+    names.extend(machine_inherits());
+    let mut command = Command::new(program);
+    command
+        .env_clear()
+        .envs(env::vars_os().filter(|(variable, _)| {
+            variable
+                .to_str()
+                .is_some_and(|variable| let_through(&names, variable))
+        }));
+    Ok(command)
 }
 
 // The toolchain carrying the program, when arbiter provides it.
@@ -67,15 +105,16 @@ pub fn provider(program: &str) -> Result<Option<Toolchain>, String> {
 pub fn command(program: &str) -> Result<Command, String> {
     match provider(program)? {
         Some(toolchain) => toolchain.started(&home(), program),
-        None => Ok(Command::new(program)),
+        None => apart(program),
     }
 }
 
 impl Toolchain {
     // One of its programs ready to start: the toolchain unpacked into the
     // home first when it is not yet, the program led by the words the
-    // toolchain gives it, an empty folder of the home made for a word naming it, its folder ahead of the machine's on the PATH its
-    // children see, its variables set and those it never inherits removed.
+    // toolchain gives it, an empty folder of the home made for a word naming
+    // it, its folder ahead of the machine's on the PATH its children see,
+    // and its variables set.
     pub fn started(&self, home: &Path, program: &str) -> Result<Command, String> {
         let empty = home.join("empty");
         let at_home = |word: &String| {
@@ -85,7 +124,7 @@ impl Toolchain {
         let bin = self.provided(home)?;
         fs::create_dir_all(&empty)
             .map_err(|error| format!("{} could not be made: {error}", empty.display()))?;
-        let mut command = Command::new(bin.join(program));
+        let mut command = apart(bin.join(program))?;
         if let Some(leading) = self.arguments.get(program) {
             command.args(leading.iter().map(at_home));
         }
@@ -93,9 +132,6 @@ impl Toolchain {
         let path = env::join_paths(iter::once(bin).chain(env::split_paths(&inherited)))
             .map_err(|error| format!("the PATH for {program} could not be joined: {error}"))?;
         command.env("PATH", path);
-        for name in &self.unset {
-            command.env_remove(name);
-        }
         for (name, value) in &self.variables {
             command.env(name, at_home(value));
         }
@@ -204,6 +240,8 @@ mod tests {
     use std::fs;
     use std::process::Command;
 
+    use super::command;
+    use super::let_through;
     use super::provider;
     use super::toolchains;
     use super::Target;
@@ -254,6 +292,33 @@ mod tests {
         assert!(provider("cargo").expect("the record reads").is_none());
     }
 
+    // The test binary itself is started by cargo with CARGO_PKG_NAME set, a
+    // name the record never lets through, and with the machine's HOME.
+    #[test]
+    fn a_program_is_started_with_what_the_record_lets_through_of_the_machine_and_nothing_else() {
+        let printed = command("sh")
+            .expect("the record reads")
+            .args(["-c", "echo \"${CARGO_PKG_NAME-gone} ${HOME-gone}\""])
+            .output()
+            .expect("sh starts");
+        assert_eq!(
+            String::from_utf8_lossy(&printed.stdout),
+            format!(
+                "gone {}\n",
+                env::var("HOME").expect("the machine has a home")
+            )
+        );
+    }
+
+    #[test]
+    fn a_name_is_let_through_whole_or_by_the_start_a_star_ends() {
+        let names = ["HOME".to_string(), "CARGO_NET_*".to_string()];
+        assert!(let_through(&names, "HOME"));
+        assert!(let_through(&names, "CARGO_NET_OFFLINE"));
+        assert!(!let_through(&names, "HOMEBREW_PREFIX"));
+        assert!(!let_through(&names, "CARGO_HOME"));
+    }
+
     // A toolchain published as a local archive: provided once, held to its
     // digest, and a wrong digest leaves nothing behind.
     #[test]
@@ -284,7 +349,6 @@ mod tests {
             root: "hello-{target}".to_string(),
             bin: "bin".to_string(),
             variables: BTreeMap::new(),
-            unset: Vec::new(),
             targets: BTreeMap::from([(
                 machine.clone(),
                 Target {
@@ -333,7 +397,6 @@ mod tests {
         )]);
         dressed.variables =
             BTreeMap::from([("HELLO_CACHE".to_string(), "{home}/cache".to_string())]);
-        dressed.unset = vec!["HELLO_ACTIVE".to_string()];
         let started = dressed
             .started(&home, "hello")
             .expect("the toolchain is present");
@@ -359,7 +422,6 @@ mod tests {
             envs["HELLO_CACHE"],
             Some(format!("{}/cache", home.display()))
         );
-        assert_eq!(envs["HELLO_ACTIVE"], None, "an unset variable is removed");
         assert!(envs["PATH"]
             .as_deref()
             .is_some_and(|path| path.starts_with(&bin.to_string_lossy().to_string())));

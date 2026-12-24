@@ -5,6 +5,7 @@ use task_runner::execution::runner::Runner;
 
 use crate::gate;
 use crate::gate::seeds;
+use crate::logic::core::toolchains::machine_inherits;
 use crate::report::dashboard;
 use crate::report::files;
 
@@ -29,6 +30,13 @@ pub fn run(arguments: &[String]) -> ExitCode {
             println!(
                 "{command}: {asked} sits in {}; the verdict is the whole of it",
                 root.display()
+            );
+        }
+        let more = machine_inherits();
+        if !more.is_empty() {
+            println!(
+                "{command}: this machine lets {} through to every program, beside what arbiter does",
+                more.join(", ")
             );
         }
         let gaps = crate::gate::preflight::preflight(&root);
