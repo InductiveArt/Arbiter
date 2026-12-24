@@ -60,8 +60,9 @@ pub fn report(outcomes: &[CheckOutcome], findings: &[Finding]) -> String {
     report
 }
 
-// Each finding as a JSON line, then each check's outcome; a failed outcome
-// carries all it printed and whether a stored run answered for it.
+// Each finding as a JSON line, then each check's outcome; one standing on a
+// declared setup says so, and a failed outcome carries all it printed and
+// whether a stored run answered for it.
 pub fn lines(outcomes: &[CheckOutcome], findings: &[Finding]) -> String {
     let mut lines = String::new();
     for finding in findings {
@@ -79,6 +80,9 @@ pub fn lines(outcomes: &[CheckOutcome], findings: &[Finding]) -> String {
             "passed": outcome.passed,
             "seconds": outcome.seconds,
         });
+        if outcome.set_up {
+            entry["set_up"] = serde_json::Value::Bool(true);
+        }
         if !outcome.passed {
             entry["output"] = serde_json::Value::String(outcome.output.clone());
             entry["warm"] = serde_json::Value::Bool(outcome.warm);
@@ -107,6 +111,7 @@ mod tests {
             seconds: 1.5,
             output: output.to_string(),
             warm: false,
+            set_up: false,
         }
     }
 

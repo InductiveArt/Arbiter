@@ -279,6 +279,7 @@ fn outcome(language: &str, folder: &Path, passed: bool, output: &str) -> CheckOu
             output.to_string()
         },
         warm: false,
+        set_up: false,
     }
 }
 

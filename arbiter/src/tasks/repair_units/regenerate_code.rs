@@ -76,6 +76,7 @@ pub fn regenerate_code(
                 seconds,
                 output,
                 warm: false,
+                set_up: false,
             });
         }
     }
