@@ -292,6 +292,28 @@ mod tests {
         assert!(provider("cargo").expect("the record reads").is_none());
     }
 
+    // curl fetched each toolchain trusting the machine's certificate store,
+    // so the store is good wherever a toolchain stands, and a machine whose
+    // network answers under its organization's own root needs no setting.
+    #[test]
+    fn each_toolchain_trusts_the_certificates_the_machine_trusts() {
+        let toolchains = toolchains().expect("the record reads");
+        let set = |name: &str, variable: &str| {
+            toolchains
+                .iter()
+                .find(|toolchain| toolchain.name == name)
+                .and_then(|toolchain| toolchain.variables.get(variable))
+                .map(String::as_str)
+        };
+        assert_eq!(set("uv", "UV_SYSTEM_CERTS"), Some("true"));
+        assert_eq!(
+            set("uv", "UV_NATIVE_TLS"),
+            Some("true"),
+            "the older name, which a machine has seen work where the newer did not"
+        );
+        assert_eq!(set("node", "NODE_USE_SYSTEM_CA"), Some("1"));
+    }
+
     // The test binary itself is started by cargo with CARGO_PKG_NAME set, a
     // name the record never lets through, and with the machine's HOME.
     #[test]

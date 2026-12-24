@@ -22,7 +22,7 @@ inherited = [
     "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
     "http_proxy", "https_proxy", "all_proxy", "no_proxy",
     "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
-    "NODE_EXTRA_CA_CERTS", "UV_NATIVE_TLS",
+    "NODE_EXTRA_CA_CERTS",
     # Where packages are fetched from, and as whom.
     "UV_DEFAULT_INDEX", "UV_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_INDEX_*",
     "UV_KEYRING_PROVIDER",
@@ -54,6 +54,12 @@ UV_PYTHON_BIN_DIR = "{home}/uv/python-bin"
 UV_TOOL_DIR = "{home}/uv/tools"
 UV_TOOL_BIN_DIR = "{home}/uv/tool-bin"
 UV_PYTHON_PREFERENCE = "only-managed"
+# uv trusts the certificates the machine trusts, as the curl that fetched it
+# did, so a network answering under an organization's own root needs no
+# setting. Both names are set: the older is the one a machine has seen work
+# where the newer did not.
+UV_SYSTEM_CERTS = "true"
+UV_NATIVE_TLS = "true"
 
 [toolchain.targets]
 macos-aarch64 = { target = "aarch64-apple-darwin", sha256 = "470993e87503874c7c48861daa308b48a7c367e117235bbecf19368b9fdd35b2" }
@@ -84,6 +90,9 @@ npm_config_cache = "{home}/node/npm-cache"
 npm_config_update_notifier = "false"
 npm_config_fund = "false"
 npm_config_audit = "false"
+# Node trusts the certificates the machine trusts beside its own, as the
+# curl that fetched it did.
+NODE_USE_SYSTEM_CA = "1"
 
 [toolchain.targets]
 macos-aarch64 = { target = "darwin-arm64", sha256 = "ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd" }
