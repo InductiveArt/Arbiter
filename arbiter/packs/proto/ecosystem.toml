@@ -5,13 +5,21 @@ marker = "buf.yaml"
 # modules hold no buf.yaml of their own, and buf run where it stands reads
 # every one of them.
 
+# The program every check starts is pinned, so every unit is held to one bar,
+# not to a machine's, and pinned once, here: a check's word `{buf}` is the
+# words starting it. The gate fetches it once on a machine, before any unit
+# is judged, so a registry out of reach is told as the machine's gap and
+# never as a check failing in every unit.
+[[pin]]
+name = "buf"
+start = ["npx", "--yes", "@bufbuild/buf@1.74.0"]
+
 # The adapter: what holds a proto unit to the bar, in the order run.
-# Each tool is pinned, so every unit is held to one bar, not to a machine's.
 [[check]]
 tool = "format_proto"
-run = ["npx", "--yes", "@bufbuild/buf@1.74.0", "format", "--diff", "--exit-code"]
-fix = ["npx", "--yes", "@bufbuild/buf@1.74.0", "format", "--write"]
+run = ["{buf}", "format", "--diff", "--exit-code"]
+fix = ["{buf}", "format", "--write"]
 
 [[check]]
 tool = "lint_proto"
-run = ["npx", "--yes", "@bufbuild/buf@1.74.0", "lint"]
+run = ["{buf}", "lint"]

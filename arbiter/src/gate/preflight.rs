@@ -1,3 +1,6 @@
+use crate::domain::ecosystem::Ecosystem;
+use crate::domain::ecosystem::Pin;
+use crate::gate::pins::fetch;
 use crate::logic::core::home::home;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::toolchains::provider;
@@ -5,9 +8,11 @@ use std::path::Path;
 use std::process::Command;
 
 // The machine's own gaps: every axiom a present pack stands on that arbiter
-// could not provide or the machine does not answer. A toolchain arbiter
-// provides is unpacked into its home now, once, so no run waits on it. A gap
-// is a broken machine, so the caller stops before running anything.
+// could not provide or the machine does not answer, then every program a
+// present pack pins that could not be fetched. A toolchain arbiter provides
+// is unpacked into its home now, once, and a pin fetched now, once, so no
+// run waits on either. A gap is a broken machine, so the caller stops before
+// running anything.
 pub fn preflight(root: &Path) -> Vec<String> {
     let languages = crate::logic::packs::languages();
     // A folder that cannot be read leaves no gap to name: the run says why.
@@ -19,6 +24,7 @@ pub fn preflight(root: &Path) -> Vec<String> {
         return Vec::new();
     };
     let mut needed: std::collections::BTreeMap<&str, Vec<&str>> = Default::default();
+    let mut pinned: Vec<(&str, Pin)> = Vec::new();
     for language in &languages {
         let Some(manifest) = language.manifest() else {
             continue;
@@ -37,6 +43,10 @@ pub fn preflight(root: &Path) -> Vec<String> {
         }
         for binary in language.axioms() {
             needed.entry(binary).or_default().push(language.label());
+        }
+        // A record that does not read leaves no pin to fetch: the run says why.
+        if let Some(Ok(record)) = language.adapter().map(Ecosystem::read) {
+            pinned.extend(record.pins.into_iter().map(|pin| (language.label(), pin)));
         }
     }
     let home = home();
@@ -66,6 +76,18 @@ pub fn preflight(root: &Path) -> Vec<String> {
         }
     }
     missing.dedup();
+    // A pin is fetched by a toolchain: with one missing, its gap is the gap.
+    if missing.is_empty() {
+        let pins: Vec<Pin> = pinned.iter().map(|(_, pin)| pin.clone()).collect();
+        for ((label, pin), fetched) in pinned.iter().zip(fetch(&home, &pins)) {
+            if let Err(reason) = fetched {
+                missing.push(format!(
+                    "{} could not be fetched, and {label} units stand on it: {reason}",
+                    pin.name
+                ));
+            }
+        }
+    }
     missing
 }
 

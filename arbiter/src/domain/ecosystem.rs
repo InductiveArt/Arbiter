@@ -6,14 +6,17 @@ use serde_json::Value;
 
 // A language with the tools around it, as its record declares it: the name it
 // goes by, the file whose presence in a folder makes that folder one of its
-// units, how to tell such a file that only lists members, the tools its
-// units are run through, in the order written, and how a lock prepares the
-// environment a tool may need.
+// units, how to tell such a file that only lists members, the programs it
+// pins, the tools its units are run through, in the order written, and how a
+// lock prepares the environment a tool may need.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Ecosystem {
     pub name: String,
     pub marker: String,
     pub members_only: Option<MembersOnly>,
+    // A record writes each as one `pin` entry.
+    #[serde(default, alias = "pin")]
+    pub pins: Vec<Pin>,
     // A record writes each tool as one `check` entry.
     #[serde(default, alias = "check")]
     pub tools: Vec<Tool>,
@@ -32,6 +35,14 @@ pub struct Ecosystem {
 pub struct MembersOnly {
     pub has: Vec<String>,
     pub lacks: Vec<String>,
+}
+
+// A program started at one version, written once in its record: the name a
+// check calls it by, as the word `{name}`, and the words starting it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pin {
+    pub name: String,
+    pub start: Vec<String>,
 }
 
 // One program a unit is run through, as the words that start it, the words
@@ -94,6 +105,35 @@ pub struct Config {
     pub content: String,
 }
 
+impl Ecosystem {
+    // The ecosystem a record declares, each word of a check that names a pin
+    // read as the words starting it, so nothing after the record knows a pin
+    // from a program written out.
+    pub fn read(record: &str) -> Result<Ecosystem, toml::de::Error> {
+        let mut ecosystem: Ecosystem = toml::from_str(record)?;
+        let pins = ecosystem.pins.clone();
+        let started = |words: &mut Vec<String>| {
+            *words = words
+                .iter()
+                .flat_map(|word| {
+                    pins.iter()
+                        .find(|pin| *word == format!("{{{}}}", pin.name))
+                        .map_or_else(|| vec![word.clone()], |pin| pin.start.clone())
+                })
+                .collect();
+        };
+        for tool in &mut ecosystem.tools {
+            started(&mut tool.run);
+            tool.fix.iter_mut().for_each(&started);
+            tool.findings
+                .iter_mut()
+                .filter_map(|reading| reading.root.as_mut())
+                .for_each(&started);
+        }
+        Ok(ecosystem)
+    }
+}
+
 impl MembersOnly {
     pub fn fits(&self, marker: &Value) -> bool {
         self.has.iter().all(|key| holds(marker, key))
@@ -115,6 +155,7 @@ mod tests {
     use super::Ecosystem;
     use super::FindingsReading;
     use super::MembersOnly;
+    use super::Pin;
     use super::Reader;
     use super::Tool;
 
@@ -150,9 +191,41 @@ mod tests {
                     prepared: false,
                     runs_tests: false,
                 }],
+                pins: Vec::new(),
                 environments: Vec::new(),
                 configs: Vec::new(),
             }
+        );
+    }
+
+    #[test]
+    fn a_word_naming_a_pin_is_read_as_the_words_starting_it_wherever_a_check_writes_it() {
+        let record = "name = \"x\"\nmarker = \"x.toml\"\n\
+                      [[pin]]\nname = \"lint\"\nstart = [\"fetch\", \"lint@1.2\"]\n\
+                      [[check]]\ntool = \"lint_x\"\n\
+                      run = [\"{lint}\", \"check\", \"{pack}\"]\n\
+                      fix = [\"{lint}\", \"--fix\"]\n\
+                      findings = { reader = \"cargo_json\", root = [\"{lint}\", \"root\"] }\n";
+        let read = Ecosystem::read(record).expect("the record is read");
+        assert_eq!(
+            read.pins,
+            [Pin {
+                name: "lint".to_string(),
+                start: vec!["fetch".to_string(), "lint@1.2".to_string()],
+            }]
+        );
+        let tool = &read.tools[0];
+        assert_eq!(tool.run, ["fetch", "lint@1.2", "check", "{pack}"]);
+        assert_eq!(
+            tool.fix.as_deref(),
+            Some(&["fetch", "lint@1.2", "--fix"].map(String::from)[..])
+        );
+        assert_eq!(
+            tool.findings
+                .as_ref()
+                .and_then(|reading| reading.root.as_deref()),
+            Some(&["fetch", "lint@1.2", "root"].map(String::from)[..]),
+            "a word in braces naming no pin is left as written"
         );
     }
 
