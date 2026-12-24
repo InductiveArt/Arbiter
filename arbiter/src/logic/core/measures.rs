@@ -122,7 +122,9 @@ pub fn shown(found: &Graph, unit: usize) -> String {
 
 // Every folder's sibling graph: the edges between its immediate children,
 // found by landing each same-unit edge at the deepest folder holding both
-// ends. An edge wholly inside one child is that child's interior.
+// ends. An edge wholly inside one child is that child's interior. The order
+// is the source's: a test builds nothing, so the folder it sits in stands
+// on nothing through it.
 pub fn sibling_graphs(
     found: &Graph,
 ) -> std::collections::BTreeMap<(usize, String), std::collections::BTreeMap<String, BTreeSet<String>>>
@@ -137,7 +139,7 @@ pub fn sibling_graphs(
             continue;
         }
         let home = found.repo.units[unit].path.clone();
-        if is_test(&home) {
+        if is_test(&home) || is_test(&edge.file) {
             continue;
         }
         let s = edge.file.strip_prefix(&home).unwrap_or(&edge.file);
