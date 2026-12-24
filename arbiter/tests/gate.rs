@@ -19,14 +19,15 @@ use arbiter::domain::folder::Folder;
 use arbiter::domain::found_units::FoundUnits;
 use arbiter::domain::law::LawFindings;
 use arbiter::domain::law::LawName;
-use arbiter::domain::planned_checks::PlannedChecks;
 use arbiter::domain::read_checks::ReadChecks;
 use arbiter::domain::repairs::Repairs;
 use arbiter::domain::subprocess::Subprocess;
 use arbiter::domain::subprocess::SubprocessExit;
 use arbiter::domain::unit::Unit;
+use arbiter::domain::unrun_check::UnrunCheck;
 use arbiter::logic::laws;
 use arbiter::logic::packs::graphed;
+use arbiter::report::dashboard;
 use arbiter::report::files;
 use arbiter::report::of_plan;
 use arbiter::tasks::listed;
@@ -784,12 +785,13 @@ fn the_tools_an_ecosystem_declares_are_run_in_every_unit_each_program_as_an_item
 }
 
 #[test]
-fn a_unit_whose_tests_are_not_hermetic_has_every_tool_run_but_its_tests_and_the_plan_says_why() {
+fn a_unit_whose_tests_are_not_hermetic_has_every_tool_run_but_its_tests_and_the_verdict_names_them()
+{
     let repository = repository(
         "non-hermetic",
         &[
             ("Cargo.toml", "[package]\n"),
-            ("src/lib.rs", "pub fn one() {}\n"),
+            ("src/main.rs", "fn main() {}\n"),
             ("checks/Cargo.toml", "[package]\nname = \"checks\"\n"),
             ("checks/tests/live.rs", "#[test]\nfn answers() {}\n"),
             (
@@ -808,23 +810,13 @@ fn a_unit_whose_tests_are_not_hermetic_has_every_tool_run_but_its_tests_and_the_
     }
     let mut seeds = seeded(&repository);
     seeds.put(&ecosystems).expect("the ecosystems encode");
-    let plan = fanned(
-        "non-hermetic",
-        &[
-            "find_units",
-            "read_graph",
-            "digest_unit_cones",
-            "plan_unit_checks",
-            "list_check_subprocesses",
-            "run_subprocess",
-            "read_checks",
-        ],
-    );
     let runs = folder("runs");
 
-    let (report, store) = runner().run(&plan, seeds, &runs).expect("the plan is run");
+    let (record, store) = runner()
+        .run(&gate_plan(), seeds, &runs)
+        .expect("the plan is run");
 
-    assert_eq!(*report.outcome(), RunRecord::passed());
+    assert_eq!(*record.outcome(), RunRecord::passed());
     assert_eq!(
         ran(&store)
             .iter()
@@ -839,13 +831,24 @@ fn a_unit_whose_tests_are_not_hermetic_has_every_tool_run_but_its_tests_and_the_
         ],
         "its code is held to the bar, and only its tests are left unrun"
     );
+    let run = of_plan::gate_run(&store, &record).expect("every value is left");
     assert_eq!(
-        store
-            .get::<PlannedChecks>()
-            .expect("the checks are planned")
-            .notes,
-        ["test_rust in checks is not run: its tests need the service as it is deployed"],
+        run.unrun,
+        [UnrunCheck {
+            check: "test_rust".to_string(),
+            unit: PathBuf::from("checks"),
+            needs: "the service as it is deployed".to_string(),
+        }]
+    );
+    assert_eq!(
+        dashboard::told("gate", &run).last().map(String::as_str),
+        Some("gate: test_rust in checks is not run: its tests need the service as it is deployed"),
         "what the gate leaves unrun it says, with what the user wrote"
+    );
+    assert_eq!(
+        dashboard::verdict("gate", &run, None),
+        "gate: clean — 5 checks, no findings; not run: test_rust in checks",
+        "a verdict never reads as a proof of what was not run"
     );
     let _ = fs::remove_dir_all(&repository);
     let _ = fs::remove_dir_all(&runs);

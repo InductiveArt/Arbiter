@@ -2,11 +2,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::domain::check_outcome::CheckOutcome;
+use crate::domain::unrun_check::UnrunCheck;
 use crate::report::gate_run::GateRun;
 
 // What the gate tells before its verdict: the units and files read and the
 // folders left to their own gate, each check's tally, each check's findings,
-// the ledger's two counts, and every note.
+// the ledger's two counts, every note, and each check left unrun with what
+// the user wrote its tests need.
 pub fn told(command: &str, run: &GateRun) -> Vec<String> {
     let mut told = Vec::new();
     let foreign = &run.graph.repo.foreign;
@@ -72,15 +74,29 @@ pub fn told(command: &str, run: &GateRun) -> Vec<String> {
         ),
     });
     told.extend(run.notes.iter().map(|note| format!("{command}: {note}")));
+    told.extend(run.unrun.iter().map(|unrun| {
+        format!(
+            "{command}: {} is not run: its tests need {}",
+            unrun.named(),
+            unrun.needs
+        )
+    }));
     told
 }
 
 // The last line: clean, or how many checks failed and how many findings were
-// found, and where the report holding them is.
+// found, and where the report holding them is. Either way it names each check
+// left unrun, so it never reads as a proof of what was not run.
 pub fn verdict(command: &str, run: &GateRun, place: Option<&Path>) -> String {
+    let unrun = if run.unrun.is_empty() {
+        String::new()
+    } else {
+        let named: Vec<String> = run.unrun.iter().map(UnrunCheck::named).collect();
+        format!("; not run: {}", named.join(", "))
+    };
     if run.clean() {
         return format!(
-            "{command}: clean — {} checks, no findings",
+            "{command}: clean — {} checks, no findings{unrun}",
             run.outcomes.len()
         );
     }
@@ -89,7 +105,7 @@ pub fn verdict(command: &str, run: &GateRun, place: Option<&Path>) -> String {
         .map(|path| path.to_string_lossy().to_string())
         .unwrap_or_else(|| "the report could not be written".to_string());
     format!(
-        "{command}: {} checks failed, {} findings — {shown}",
+        "{command}: {} checks failed, {} findings{unrun} — {shown}",
         run.failed(),
         run.findings.len()
     )
