@@ -1520,3 +1520,51 @@ fn what_a_test_offers_is_no_part_of_the_order_inside_its_unit() {
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_test_s_use_is_no_part_of_the_order_inside_its_unit() {
+    let root = std::env::temp_dir().join(format!("arbiter-test-user-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let written = [
+        ("pyproject.toml", "[project]\nname = \"kept\"\n"),
+        ("kept/__init__.py", ""),
+        ("kept/store/__init__.py", ""),
+        ("kept/store/shelf.py", "def shelved():\n    return 1\n"),
+        ("kept/stock/__init__.py", ""),
+        (
+            "kept/stock/count.py",
+            "from kept.store.shelf import shelved\n\n\ndef counted():\n    return shelved()\n",
+        ),
+        (
+            "kept/store/test_shelf.py",
+            "from kept.stock.count import counted\n\n\ndef test_counted():\n    assert counted() == 1\n",
+        ),
+    ];
+    for (path, content) in written {
+        let file = root.join(path);
+        fs::create_dir_all(file.parent().expect("a file sits in a folder"))
+            .expect("the folder is writable");
+        fs::write(file, content).expect("the folder is writable");
+    }
+    assert!(
+        under(&root, &["sibling-cycle"]).is_empty(),
+        "the source has an order, and a test builds nothing: {:?}",
+        under(&root, &["sibling-cycle"])
+    );
+
+    fs::write(
+        root.join("kept/store/shelf.py"),
+        "from kept.stock.count import counted\n\n\ndef shelved():\n    return counted()\n",
+    )
+    .expect("the folder is writable");
+    assert_eq!(
+        under(&root, &["sibling-cycle"]),
+        [(
+            "kept".to_string(),
+            None,
+            "the children of kept form a cycle: kept/stock <-> kept/store".to_string()
+        )],
+        "source reaching back closes the cycle"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
