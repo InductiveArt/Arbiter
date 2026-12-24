@@ -1,15 +1,21 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::path::PathBuf;
 
 use serde::Deserialize;
 use toml::Spanned;
 
+use crate::logic::core::ledger_entry::LedgerEntry;
+use crate::logic::core::repository::Repo;
+use crate::logic::core::unit_use::UnitUse;
 use crate::logic::core::user_record::Broken;
 use crate::logic::core::user_record::UserRecord;
+use crate::logic::core::user_record::Written;
+use crate::logic::core::word::Word;
 
 // The declared unit graph, the user's: which units may use which, which
-// serve users outside the repository, and which hold tests the gate cannot
-// run.
+// serve users outside the repository, which hold tests the gate cannot run,
+// and which run another as a program.
 pub const DECLARATIONS: UserRecord<Units> = UserRecord::at(
     ".arbiter/units.toml",
     "the declared boundaries cannot be read",
@@ -22,10 +28,13 @@ pub struct Declaration {
     pub visibility: Option<Vec<String>>,
     pub deps: Option<Vec<String>>,
     // Who the unit's surface serves outside the repository, where anyone.
-    pub published: Option<String>,
+    pub published: Option<Spanned<String>>,
     // What the unit's tests need outside the tree, where they are not
     // hermetic: the gate holds their code to the bar and runs none of them.
     pub non_hermetic_tests: Option<Spanned<String>>,
+    // The units this one runs as programs, which no import shows.
+    #[serde(default)]
+    pub invokes: Vec<Spanned<String>>,
     // The same two consents for a folder or a file of the unit, by its path.
     #[serde(default)]
     pub inner: BTreeMap<String, Inner>,
@@ -52,35 +61,86 @@ pub fn declared(root: &Path) -> Result<BTreeMap<String, Declaration>, Broken> {
     Ok(DECLARATIONS.read(root)?.form.units)
 }
 
-// A unit whose tests the gate does not run, by the user's word: what they
-// need outside the tree, and the line the record says so on.
-pub struct NonHermetic {
+// One thing a unit's entry says that the gate takes on the user's word, at
+// the line saying it: who the unit serves, what its tests need, or a unit
+// it runs.
+pub struct Said {
     pub unit: String,
-    pub needs: String,
+    pub word: Word,
+    pub what: String,
     pub line: usize,
 }
 
-impl NonHermetic {
-    // The identity the reference absorbs: the written decision, never a line
-    // number alone, which moves with every edit above it.
-    pub fn identity(&self) -> String {
-        format!("non_hermetic_tests {} {}", self.unit, self.needs)
+// Every word the record carries, in the order written, none where no record
+// is written. An entry is taken apart whole, so a key added to its form is
+// weighed here before the record builds: counted as a word, or left as a
+// bound the graph proves by itself.
+fn words(root: &Path) -> Result<Vec<Said>, Broken> {
+    let Written { form, lines } = DECLARATIONS.read(root)?;
+    let mut said = Vec::new();
+    for (unit, declaration) in form.units {
+        let Declaration {
+            visibility: _,
+            deps: _,
+            inner: _,
+            published,
+            non_hermetic_tests,
+            invokes,
+        } = declaration;
+        let single = [
+            (Word::Published, published),
+            (Word::NonHermeticTests, non_hermetic_tests),
+        ];
+        let single = single
+            .into_iter()
+            .filter_map(|(word, what)| Some((word, what?)));
+        let several = invokes.into_iter().map(|what| (Word::Invokes, what));
+        for (word, what) in single.chain(several) {
+            said.push(Said {
+                unit: unit.clone(),
+                word,
+                line: lines.at(what.span().start),
+                what: what.into_inner(),
+            });
+        }
     }
+    said.sort_by_key(|said| said.line);
+    Ok(said)
 }
 
-// Every unit the record says holds tests that are not hermetic, none where
-// no record is written.
-pub fn non_hermetic(root: &Path) -> Result<Vec<NonHermetic>, Broken> {
-    let written = DECLARATIONS.read(root)?;
-    let said = written.form.units.iter().filter_map(|(unit, declaration)| {
-        let needs = declaration.non_hermetic_tests.as_ref()?;
-        Some(NonHermetic {
-            unit: unit.clone(),
-            needs: needs.get_ref().clone(),
-            line: written.lines.at(needs.span().start),
-        })
+// What the record says in one form, nothing where it does not read: the
+// law of the unit graph names the break.
+pub fn said(root: &Path, word: Word) -> Vec<Said> {
+    let mut all = words(root).unwrap_or_default();
+    all.retain(|said| said.word == word);
+    all
+}
+
+// Each word of the record as the ledger counts it.
+pub fn unit_words(root: &Path) -> Result<Vec<LedgerEntry>, Broken> {
+    let said = words(root)?.into_iter().map(|said| {
+        let text = format!("{} {} {}", said.word.taught(), said.unit, said.what);
+        LedgerEntry::written(said.word, Path::new(DECLARATIONS.file), said.line, text)
     });
     Ok(said.collect())
+}
+
+// Each use of one unit by another the record states: a unit saying it runs
+// another unit that stands in the repository.
+pub fn stated_uses(root: &Path, repo: &Repo) -> Vec<UnitUse> {
+    let named = |name: &str| (0..repo.units.len()).find(|unit| repo.unit_name(*unit) == name);
+    said(root, Word::Invokes)
+        .iter()
+        .filter_map(|said| {
+            let (user, owner) = (named(&said.unit)?, named(&said.what)?);
+            (user != owner).then(|| UnitUse {
+                user,
+                owner,
+                file: PathBuf::from(DECLARATIONS.file),
+                line: said.line,
+            })
+        })
+        .collect()
 }
 
 // An exact unit path, or a folder and star covering every unit below it.

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde::Serialize;
 
-// A directive in the code that quiets a rule, as the ledger counts it.
+// A directive in the code that quiets a rule, as a language reads it.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Suppression {
     pub file: PathBuf,

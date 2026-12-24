@@ -7,6 +7,7 @@ use crate::domain::unit_cone::UnitCone;
 use crate::logic::core::definition::Def;
 use crate::logic::core::digest::Digest;
 use crate::logic::core::edge::Edge;
+use crate::logic::core::graph::unit_uses;
 use crate::logic::core::repository::Repo;
 
 // Each unit's input cone, in the order the units stand: its own files, the
@@ -33,7 +34,7 @@ pub fn cones(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitCone> {
     }
     let locks = locks.hex();
     let own: Vec<String> = repo.units.iter().map(own).collect();
-    let reach = stands_on(repo.units.len(), defs, edges);
+    let reach = stands_on(repo, defs, edges);
     repo.units
         .iter()
         .enumerate()
@@ -64,15 +65,13 @@ fn own(unit: &Unit) -> String {
     digest.hex()
 }
 
-// The units each unit stands on, however far, read from the edges: a use in
-// one unit of a definition in another.
-fn stands_on(count: usize, defs: &[Def], edges: &[Edge]) -> Vec<BTreeSet<usize>> {
+// The units each unit stands on, however far: each one it uses, and each
+// one those use.
+fn stands_on(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<BTreeSet<usize>> {
+    let count = repo.units.len();
     let mut direct = vec![BTreeSet::new(); count];
-    for edge in edges {
-        let owner = defs[edge.def].unit;
-        if owner != edge.unit {
-            direct[edge.unit].insert(owner);
-        }
+    for used in unit_uses(repo, defs, edges) {
+        direct[used.user].insert(used.owner);
     }
     (0..count)
         .map(|start| {
@@ -99,6 +98,7 @@ mod tests {
     use crate::logic::core::definition::Definition;
     use crate::logic::core::edge::Edge;
     use crate::logic::core::repository::Repo;
+    use crate::logic::core::unit_use::UnitUse;
 
     // Three units: the top one uses a definition of `a`, which uses one of
     // `a/deep`; `b` stands alone. Each file is written as its path and digest.
@@ -202,6 +202,42 @@ mod tests {
             "a file reaches no unit its own unit stands on"
         );
         assert_eq!(changed("b/b.rs"), [false, false, false, true]);
+    }
+
+    #[test]
+    fn a_unit_stands_on_the_one_it_is_said_to_run() {
+        let digests = |files: &[(&str, &str)], stated: Vec<UnitUse>| -> Vec<String> {
+            let repo = Repo {
+                stated,
+                ..repo(files)
+            };
+            let found = cones(&repo, &[], &[]);
+            found.into_iter().map(|cone| cone.digest).collect()
+        };
+        let runs = || {
+            vec![UnitUse {
+                user: 3,
+                owner: 1,
+                file: PathBuf::from(".arbiter/units.toml"),
+                line: 2,
+            }]
+        };
+        let mut changed = FILES;
+        changed[2].1 = "changed";
+
+        let unsaid = digests(&FILES, Vec::new());
+        assert_eq!(
+            unsaid[3],
+            digests(&changed, Vec::new())[3],
+            "no file of `b` reaches `a`"
+        );
+        let said = digests(&FILES, runs());
+        assert_ne!(said[3], unsaid[3]);
+        assert_ne!(
+            said[3],
+            digests(&changed, runs())[3],
+            "a change in the unit run reaches the unit running it"
+        );
     }
 
     #[test]

@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
+use crate::logic::core::ledger_entry::LedgerEntry;
 use crate::logic::core::pack::languages;
 use crate::logic::core::reference::Reference;
 use crate::logic::core::suppression::Suppression;
@@ -106,8 +107,8 @@ fn ledgered(found: &crate::logic::core::graph::Graph) -> ExitCode {
     match &reference {
         None => {
             println!("{:14} {} counted", "suppressions", counted.len());
-            for suppression in &counted {
-                println!("  {}", shown(suppression));
+            for entry in &counted {
+                println!("  {}", taken(entry));
             }
         }
         Some(reference) => {
@@ -118,8 +119,8 @@ fn ledgered(found: &crate::logic::core::graph::Graph) -> ExitCode {
                 counted.len(),
                 extra.len()
             );
-            for suppression in &extra {
-                println!("  {}", shown(suppression));
+            for entry in &extra {
+                println!("  {}", taken(entry));
             }
         }
     }
@@ -157,6 +158,18 @@ fn ledgered(found: &crate::logic::core::graph::Graph) -> ExitCode {
         println!("no reference recorded; arbiter ledger sign records today's");
     }
     ExitCode::SUCCESS
+}
+
+// A counted word as the account lists it: whether it states a fact or
+// waives a part of the bar, then where it is written and what it says.
+fn taken(entry: &LedgerEntry) -> String {
+    format!(
+        "{} {}:{} {}",
+        entry.word.kind().label(),
+        entry.file.to_string_lossy(),
+        entry.line,
+        entry.text
+    )
 }
 
 fn shown(suppression: &Suppression) -> String {

@@ -3,6 +3,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::logic::core::declarations::declared;
+use crate::logic::core::graph::unit_uses;
 use crate::logic::core::measures::drawn;
 use crate::logic::core::pack::languages;
 use crate::logic::packs::graphed;
@@ -49,16 +50,12 @@ fn deps(name: &str, found: &crate::logic::core::graph::Graph) -> ExitCode {
     };
     let mut uses = std::collections::BTreeSet::new();
     let mut users = std::collections::BTreeSet::new();
-    for edge in &found.edges {
-        let owner = found.defs[edge.def].unit;
-        if owner == edge.unit {
-            continue;
+    for used in unit_uses(&found.repo, &found.defs, &found.edges) {
+        if used.user == unit {
+            uses.insert(shown_unit(used.owner));
         }
-        if edge.unit == unit {
-            uses.insert(shown_unit(owner));
-        }
-        if owner == unit {
-            users.insert(shown_unit(edge.unit));
+        if used.owner == unit {
+            users.insert(shown_unit(used.user));
         }
     }
     println!("deps: {name}");

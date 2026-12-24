@@ -1078,17 +1078,16 @@ fn non_hermetic(name: &str, said: &str, beside: &[(&str, &str)]) -> std::path::P
     root
 }
 
-// Each finding of the rules the non-hermetic entry is held by, as its place
-// and what it says.
-fn held_to_its_word(root: &std::path::Path) -> Vec<(String, Option<u32>, String)> {
+// Each finding of the rules given, as its place and what it says.
+fn under(root: &std::path::Path, rules: &[&str]) -> Vec<(String, Option<u32>, String)> {
     let graph = graphed(&root.to_string_lossy()).expect("the folder exists");
     arbiter::logic::laws::findings(&graph)
         .into_iter()
         .filter(|finding| {
-            matches!(
-                finding.rule.as_deref(),
-                Some("untested-source" | "stale-unit-declaration")
-            )
+            finding
+                .rule
+                .as_deref()
+                .is_some_and(|rule| rules.contains(&rule))
         })
         .map(|finding| {
             (
@@ -1098,6 +1097,11 @@ fn held_to_its_word(root: &std::path::Path) -> Vec<(String, Option<u32>, String)
             )
         })
         .collect()
+}
+
+// Each finding of the rules the non-hermetic entry is held by.
+fn held_to_its_word(root: &std::path::Path) -> Vec<(String, Option<u32>, String)> {
+    under(root, &["untested-source", "stale-unit-declaration"])
 }
 
 const LIVE_TEST: (&str, &str) = (
@@ -1172,23 +1176,258 @@ fn a_unit_said_to_hold_non_hermetic_tests_is_stale_when_it_holds_none_or_names_n
 #[test]
 fn what_the_gate_leaves_unrun_by_the_user_s_word_is_counted_in_the_ledger() {
     let root = non_hermetic("counted", SAID, &[LIVE_TEST]);
+    assert_eq!(
+        counted(&root),
+        [(
+            ".arbiter/units.toml".to_string(),
+            2,
+            "non_hermetic_tests checks the service as it is deployed".to_string(),
+            "waived"
+        )]
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+// What the ledger counts in a repository: each entry's place, what it says,
+// and whether it states a fact or waives a part of the bar.
+fn counted(root: &std::path::Path) -> Vec<(String, usize, String, &'static str)> {
     let graph = graphed(&root.to_string_lossy()).expect("the folder exists");
-    let counted: Vec<(String, usize, String)> = arbiter::logic::ledger::counted(&graph)
+    arbiter::logic::ledger::counted(&graph)
         .into_iter()
         .map(|entry| {
             (
                 entry.file.to_string_lossy().to_string(),
                 entry.line,
                 entry.text,
+                entry.word.kind().label(),
             )
         })
-        .collect();
+        .collect()
+}
+
+// Two Python units and what the units record says of them: tool, which its
+// manifest offers as a program, and prober, whose manifest declares tool and
+// whose code only starts it.
+fn running(name: &str, said: &str, beside: &[(&str, &str)]) -> std::path::PathBuf {
+    let root = std::env::temp_dir().join(format!("arbiter-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let written = [
+        (
+            "tool/pyproject.toml",
+            "[project]\nname = \"tool\"\n\n[project.scripts]\ntool = \"tool.main:run\"\n",
+        ),
+        ("tool/tool/__init__.py", ""),
+        ("tool/tool/main.py", "def run():\n    return 0\n"),
+        (
+            "prober/pyproject.toml",
+            "[project]\nname = \"prober\"\ndependencies = [\"tool\"]\n",
+        ),
+        (
+            "prober/prober.py",
+            "import subprocess\n\n\ndef probe():\n    return subprocess.run([\"tool\"], check=False).returncode\n",
+        ),
+        (".arbiter/units.toml", said),
+    ];
+    for (path, content) in written.iter().chain(beside) {
+        let file = root.join(path);
+        fs::create_dir_all(file.parent().expect("a file sits in a folder"))
+            .expect("the folder is writable");
+        fs::write(file, content).expect("the folder is writable");
+    }
+    root
+}
+
+const USES: [&str; 5] = [
+    "unused-dependency",
+    "stale-unit-declaration",
+    "stale-suppression",
+    "uninvited-unit-use",
+    "undeclared-unit-use",
+];
+
+const RUNS: &str = "[units.\"prober\"]\ninvokes = [\"tool\"]\n";
+
+#[test]
+fn a_unit_another_only_runs_is_used_by_the_one_whose_entry_says_so() {
+    let unsaid = running("runs-unsaid", "", &[]);
     assert_eq!(
-        counted,
+        under(&unsaid, &USES),
+        [(
+            "prober/pyproject.toml".to_string(),
+            None,
+            "tool is declared, and nothing in the unit reaches it".to_string()
+        )],
+        "no import reaches a unit that is only run"
+    );
+    let _ = fs::remove_dir_all(&unsaid);
+
+    let said = running("runs-said", RUNS, &[]);
+    assert!(under(&said, &USES).is_empty(), "{:?}", under(&said, &USES));
+    let _ = fs::remove_dir_all(&said);
+
+    let listed = running(
+        "runs-listed",
+        "[units.\"prober\"]\ndeps = [\"tool\"]\n",
+        &[],
+    );
+    assert!(
+        under(&listed, &USES).contains(&(
+            ".arbiter/units.toml".to_string(),
+            None,
+            "prober declares tool and never uses it".to_string()
+        )),
+        "a dep no import reaches is stale until the entry says the unit is run"
+    );
+    let _ = fs::remove_dir_all(&listed);
+
+    let both = running(
+        "runs-both",
+        "[units.\"prober\"]\ndeps = [\"tool\"]\ninvokes = [\"tool\"]\n",
+        &[],
+    );
+    assert!(under(&both, &USES).is_empty(), "{:?}", under(&both, &USES));
+    let _ = fs::remove_dir_all(&both);
+}
+
+#[test]
+fn running_a_unit_is_using_it_and_the_declared_graph_holds_it() {
+    let uninvited = running(
+        "runs-uninvited",
+        "[units.\"prober\"]\ndeps = []\ninvokes = [\"tool\"]\n\n\
+         [units.\"tool\"]\nvisibility = [\"elsewhere\"]\n",
+        &[],
+    );
+    assert_eq!(
+        under(&uninvited, &["uninvited-unit-use", "undeclared-unit-use"]),
+        [
+            (
+                ".arbiter/units.toml".to_string(),
+                Some(3),
+                "prober uses tool, which only elsewhere may".to_string()
+            ),
+            (
+                ".arbiter/units.toml".to_string(),
+                Some(3),
+                "prober uses tool and does not declare it".to_string()
+            )
+        ],
+        "the use is named where the record states it"
+    );
+    let _ = fs::remove_dir_all(&uninvited);
+}
+
+#[test]
+fn saying_a_unit_runs_another_is_stale_when_none_sits_there_or_an_import_reaches_it() {
+    let gone = running(
+        "runs-gone",
+        "[units.\"prober\"]\ninvokes = [\"tool\", \"gone\"]\n",
+        &[],
+    );
+    assert_eq!(
+        under(&gone, &["stale-unit-declaration"]),
         [(
             ".arbiter/units.toml".to_string(),
-            2,
-            "non_hermetic_tests checks the service as it is deployed".to_string()
+            Some(2),
+            "prober says it invokes gone and no unit sits there".to_string()
+        )]
+    );
+    let _ = fs::remove_dir_all(&gone);
+
+    let imported = running(
+        "runs-imported",
+        RUNS,
+        &[
+            ("tool/tool/told.py", "def told():\n    return 1\n"),
+            (
+                "prober/direct.py",
+                "from tool.told import told\n\n\ndef direct():\n    return told()\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        under(&imported, &["stale-unit-declaration"]),
+        [(
+            ".arbiter/units.toml".to_string(),
+            Some(2),
+            "prober says it invokes tool, which its imports already reach".to_string()
+        )]
+    );
+    let _ = fs::remove_dir_all(&imported);
+}
+
+#[test]
+fn a_suppression_quiets_nothing_beside_the_entry_saying_the_unit_is_run() {
+    let quieted = "[[suppression]]\nrule = \"unused-dependency\"\nlanguage = \"python\"\n\
+                   packages = [\"tool\"]\nunits = [\"prober\"]\n";
+    let alone = running(
+        "runs-quieted",
+        "",
+        &[(".arbiter/suppressions.toml", quieted)],
+    );
+    assert!(
+        under(&alone, &USES).is_empty(),
+        "{:?}",
+        under(&alone, &USES)
+    );
+    let _ = fs::remove_dir_all(&alone);
+
+    let beside = running(
+        "runs-twice",
+        RUNS,
+        &[(".arbiter/suppressions.toml", quieted)],
+    );
+    assert_eq!(
+        under(&beside, &USES)
+            .into_iter()
+            .map(|(file, line, _)| (file, line))
+            .collect::<Vec<_>>(),
+        [(".arbiter/suppressions.toml".to_string(), Some(4))],
+        "one use is said one way"
+    );
+    let _ = fs::remove_dir_all(&beside);
+}
+
+#[test]
+fn what_the_user_states_of_a_unit_is_counted_in_the_ledger() {
+    let root = running(
+        "runs-counted",
+        "[units.\"prober\"]\ninvokes = [\"tool\"]\n\n\
+         [units.\"tool\"]\npublished = \"the people who install it\"\n",
+        &[],
+    );
+    assert_eq!(
+        counted(&root),
+        [
+            (
+                ".arbiter/units.toml".to_string(),
+                2,
+                "invokes prober tool".to_string(),
+                "stated"
+            ),
+            (
+                ".arbiter/units.toml".to_string(),
+                5,
+                "published tool the people who install it".to_string(),
+                "stated"
+            )
+        ]
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_unit_published_to_no_one_named_is_stale() {
+    let root = running(
+        "published-unnamed",
+        "[units.\"tool\"]\npublished = \" \"\n",
+        &[],
+    );
+    assert_eq!(
+        under(&root, &["stale-unit-declaration"]),
+        [(
+            ".arbiter/units.toml".to_string(),
+            Some(2),
+            "tool is published and names no one it serves".to_string()
         )]
     );
     let _ = fs::remove_dir_all(&root);

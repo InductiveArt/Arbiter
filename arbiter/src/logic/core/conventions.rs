@@ -8,10 +8,12 @@ use serde::Deserialize;
 use toml::Spanned;
 
 use crate::logic::core::language::Language;
+use crate::logic::core::ledger_entry::LedgerEntry;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::user_record::Broken;
 use crate::logic::core::user_record::UserRecord;
 use crate::logic::core::user_record::Written;
+use crate::logic::core::word::Word;
 
 // The conventions the repository states itself, each language's libraries
 // under its name, each kept with the place it is written at.
@@ -97,6 +99,17 @@ pub fn recorded(root: &Path) -> Result<Vec<Recorded>, Broken> {
         }
     }
     Ok(stated)
+}
+
+// Each convention the repository states as the ledger counts it, none where
+// the record does not read.
+pub fn convention_words(root: &Path) -> Vec<LedgerEntry> {
+    let place = Path::new(RECORD.file);
+    let stated = recorded(root).unwrap_or_default();
+    let counted = stated.iter().map(|stated| {
+        LedgerEntry::written(Word::ConventionEntry, place, stated.line, stated.identity())
+    });
+    counted.collect()
 }
 
 // A convention at work in the repository: the pack whose language it speaks

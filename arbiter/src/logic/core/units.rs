@@ -70,6 +70,7 @@ pub fn repo(found: FoundUnits, languages: &[&dyn Language]) -> Repo {
             .collect(),
         manifests: manifests.into_iter().collect(),
         foreign: found.foreign,
+        stated: Vec::new(),
         files,
     }
 }

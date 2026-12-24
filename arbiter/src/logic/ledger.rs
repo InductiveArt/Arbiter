@@ -8,13 +8,15 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::domain::finding::Finding;
-use crate::logic::core::conventions;
-use crate::logic::core::declarations::non_hermetic;
-use crate::logic::core::declarations::DECLARATIONS;
+use crate::logic::core::conventions::convention_words;
+use crate::logic::core::declarations::unit_words;
 use crate::logic::core::graph::Graph;
+use crate::logic::core::ledger_entry::LedgerEntry;
 use crate::logic::core::pack::languages;
 use crate::logic::core::repository::is_test;
+use crate::logic::core::subjects::subject_words;
 use crate::logic::core::suppression::Suppression;
+use crate::logic::core::word::Word;
 
 const REFERENCE: &str = ".arbiter/reference.json";
 
@@ -24,7 +26,7 @@ const REFERENCE: &str = ".arbiter/reference.json";
 // is none when no reference is recorded.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct LedgerAccount {
-    pub counted: Vec<Suppression>,
+    pub counted: Vec<LedgerEntry>,
     pub added: Option<usize>,
     pub third: usize,
     pub third_added: Option<usize>,
@@ -48,39 +50,28 @@ pub fn account(found: &Graph) -> LedgerAccount {
     }
 }
 
-// Named suppressions of the repository's own units, the record's subjects,
-// the units whose tests are said not to be hermetic and the conventions the
-// repository states among them: each lets a finding go unmade or a check
-// unrun by the user's word. A fixture's belong to some test.
-pub fn counted(found: &Graph) -> Vec<Suppression> {
-    let mut all: Vec<Suppression> = kept(found)
+// Every word the user wrote that the gate takes: each directive naming one
+// rule in the repository's own units, then what the three records say. Each
+// states a fact no file shows, or leaves a finding unmade or a check unrun.
+// A fixture's belong to some test.
+pub fn counted(found: &Graph) -> Vec<LedgerEntry> {
+    let directives = kept(found)
         .into_iter()
         .filter(|suppression| !suppression.blanket)
+        .map(|suppression| {
+            LedgerEntry::written(
+                Word::Directive,
+                &suppression.file,
+                suppression.line,
+                suppression.text,
+            )
+        });
+    let mut all: Vec<LedgerEntry> = directives
+        .chain(subject_words(&found.root))
+        // A record that does not read is named by the law of the unit graph.
+        .chain(unit_words(&found.root).unwrap_or_default())
+        .chain(convention_words(&found.root))
         .collect();
-    for subject in crate::logic::core::subjects::read(&found.root).0 {
-        all.push(Suppression::written(
-            Path::new(crate::logic::core::subjects::SUPPRESSIONS.file),
-            subject.line,
-            subject.identity(),
-            false,
-        ));
-    }
-    for said in non_hermetic(&found.root).unwrap_or_default() {
-        all.push(Suppression::written(
-            Path::new(DECLARATIONS.file),
-            said.line,
-            said.identity(),
-            false,
-        ));
-    }
-    for stated in conventions::recorded(&found.root).unwrap_or_default() {
-        all.push(Suppression::written(
-            Path::new(conventions::RECORD.file),
-            stated.line,
-            stated.identity(),
-            false,
-        ));
-    }
     all.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
     all
 }
@@ -201,13 +192,13 @@ pub fn reference(root: &Path) -> Option<Vec<(String, String)>> {
     )
 }
 
-pub fn record(root: &Path, current: &[Suppression], packages: &[String]) -> io::Result<PathBuf> {
+pub fn record(root: &Path, current: &[LedgerEntry], packages: &[String]) -> io::Result<PathBuf> {
     let entries: Vec<serde_json::Value> = current
         .iter()
-        .map(|suppression| {
+        .map(|entry| {
             serde_json::json!({
-                "file": suppression.file.to_string_lossy(),
-                "text": suppression.text,
+                "file": entry.file.to_string_lossy(),
+                "text": entry.text,
             })
         })
         .collect();
@@ -226,26 +217,23 @@ pub fn record(root: &Path, current: &[Suppression], packages: &[String]) -> io::
 
 // The entries beyond what the reference holds; each known pair absorbs one occurrence.
 pub fn added<'found>(
-    current: &'found [Suppression],
+    current: &'found [LedgerEntry],
     reference: &[(String, String)],
-) -> Vec<&'found Suppression> {
+) -> Vec<&'found LedgerEntry> {
     let mut remaining: HashMap<(String, String), usize> = HashMap::new();
     for (file, text) in reference {
         *remaining.entry((file.clone(), text.clone())).or_default() += 1;
     }
     let mut extra = Vec::new();
-    for suppression in current {
-        let key = (
-            suppression.file.to_string_lossy().to_string(),
-            suppression.text.clone(),
-        );
+    for entry in current {
+        let key = (entry.file.to_string_lossy().to_string(), entry.text.clone());
         if let Some(count) = remaining.get_mut(&key) {
             if *count > 0 {
                 *count -= 1;
                 continue;
             }
         }
-        extra.push(suppression);
+        extra.push(entry);
     }
     extra
 }
@@ -255,14 +243,15 @@ mod tests {
     use std::path::Path;
 
     use super::added;
-    use crate::logic::core::suppression::Suppression;
+    use crate::logic::core::ledger_entry::LedgerEntry;
+    use crate::logic::core::word::Word;
 
-    fn one(line: usize) -> Suppression {
-        Suppression::written(
+    fn one(line: usize) -> LedgerEntry {
+        LedgerEntry::written(
+            Word::Directive,
             Path::new("a.rs"),
             line,
             "#[allow(clippy::x)]".to_string(),
-            false,
         )
     }
 

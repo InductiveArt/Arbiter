@@ -5,6 +5,7 @@ use crate::logic::core::declarations::declared;
 use crate::logic::core::declarations::fits;
 use crate::logic::core::declarations::Declaration;
 use crate::logic::core::graph::strongly_connected;
+use crate::logic::core::graph::unit_uses;
 use crate::logic::core::graph::Graph;
 use crate::logic::core::repository::is_test;
 
@@ -90,24 +91,20 @@ pub fn sibling_cycles(found: &Graph) -> Vec<(String, Vec<String>)> {
     groups
 }
 
-// Every resolved cross-unit edge of the code units, with whether it breaks
-// the declarations: the drawable truth, declared against real.
+// Every use of one code unit by another, with whether it breaks the
+// declarations: the drawable truth, declared against real.
 pub fn drawn(found: &Graph) -> Vec<(String, String, bool)> {
     let units = declared(&found.root).unwrap_or_default();
     let mut pairs: BTreeSet<(String, String)> = BTreeSet::new();
-    for edge in &found.edges {
-        let owner = found.defs[edge.def].unit;
-        if owner == edge.unit {
-            continue;
-        }
+    for used in unit_uses(&found.repo, &found.defs, &found.edges) {
         let test = |unit: usize| {
             let home = found.repo.units[unit].path.clone();
             is_test(&home)
         };
-        if test(owner) || test(edge.unit) {
+        if test(used.owner) || test(used.user) {
             continue;
         }
-        pairs.insert((shown(found, edge.unit), shown(found, owner)));
+        pairs.insert((shown(found, used.user), shown(found, used.owner)));
     }
     pairs
         .into_iter()

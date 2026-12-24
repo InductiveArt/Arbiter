@@ -8,9 +8,11 @@ use toml::Spanned;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::declarations::fits;
+use crate::logic::core::ledger_entry::LedgerEntry;
 use crate::logic::core::user_record::Broken;
 use crate::logic::core::user_record::UserRecord;
 use crate::logic::core::user_record::Written;
+use crate::logic::core::word::Word;
 
 // The suppressions the user signs in a record of their own, apart from the
 // code they quiet.
@@ -129,6 +131,21 @@ pub fn read(root: &Path) -> (Vec<Subject>, Vec<Finding>) {
         }
     }
     (subjects, findings)
+}
+
+// Each subject of the record as the ledger counts it.
+pub fn subject_words(root: &Path) -> Vec<LedgerEntry> {
+    let place = Path::new(SUPPRESSIONS.file);
+    let (subjects, _) = read(root);
+    let counted = subjects.iter().map(|subject| {
+        LedgerEntry::written(
+            Word::SuppressionEntry,
+            place,
+            subject.line,
+            subject.identity(),
+        )
+    });
+    counted.collect()
 }
 
 // The subject quieting this package in this unit, so the pack skips the
