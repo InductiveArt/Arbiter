@@ -22,6 +22,7 @@ use crate::logic::core::reader::Read;
 use crate::logic::core::reader::Reader;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::stance::Stances;
+use crate::logic::core::standing::Standing;
 use crate::logic::core::trees;
 use crate::logic::packs::rust::reading::Reading;
 
@@ -97,8 +98,8 @@ impl Language for Rust {
 impl Reader for Rust {
     type Reading = Reading;
 
-    fn read(&self, file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
-        read::read(file, source, surface)
+    fn read(&self, file: &Path, source: &str, standing: Standing) -> Option<Read<Reading>> {
+        read::read(file, source, standing)
     }
 
     fn resolve(

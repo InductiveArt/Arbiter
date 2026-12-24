@@ -39,7 +39,7 @@ pub fn drafted(found: &Graph, scope: &Path) -> Vec<String> {
     };
     let mut uses: BTreeMap<PathBuf, BTreeSet<String>> = BTreeMap::new();
     let mut users: BTreeMap<PathBuf, BTreeSet<String>> = BTreeMap::new();
-    for edge in &found.edges {
+    for edge in found.source_edges() {
         let def = &found.defs[edge.def];
         if edge.unit == unit {
             if let Some(near) = child(&edge.file).filter(|near| !def.file.starts_with(near)) {

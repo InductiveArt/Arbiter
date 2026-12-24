@@ -60,7 +60,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
         let mut outside: Vec<&Def> = found
             .defs
             .iter()
-            .filter(|def| def.unit == unit && !is_test(&def.file))
+            .filter(|def| def.unit == unit && !found.repo.rooted(&def.file))
             .collect();
         outside.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
         // A file is named once, at the first thing it defines.

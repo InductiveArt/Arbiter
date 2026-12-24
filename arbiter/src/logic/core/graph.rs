@@ -8,8 +8,8 @@ use crate::logic::core::definition::Def;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::pack::languages;
 use crate::logic::core::pack::Pack;
-use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
+use crate::logic::core::standing::Standing;
 use crate::logic::core::unit_use::UnitUse;
 use crate::logic::core::units;
 
@@ -21,6 +21,16 @@ pub struct Graph {
     pub packs: Vec<Box<dyn Pack>>,
     pub scan_seconds: f64,
     pub resolve_seconds: f64,
+}
+
+impl Graph {
+    // The uses the order and the doors inside a unit are read from: each use
+    // of what source offers. What a test or a root offers is called from
+    // outside the repository, and nothing inside its unit is built on it.
+    pub fn source_edges(&self) -> impl Iterator<Item = &Edge> {
+        let built_on = |edge: &&Edge| !self.repo.rooted(&self.defs[edge.def].file);
+        self.edges.iter().filter(built_on)
+    }
 }
 
 // The engine receives the packs: which packs exist is composition knowledge,
@@ -69,10 +79,14 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
             continue;
         };
         let unit = repo.unit_of(file);
-        // Tests, roots and unjudged files are leaves: they use, and offer nothing they define.
-        let surface =
-            !is_test(file) && !repo.roots.contains(file) && !languages[index].unjudged(&name);
-        for mut read in packs[index].scan(file, &source, surface) {
+        let standing = if languages[index].unjudged(&name) {
+            Standing::Unjudged
+        } else if repo.rooted(file) {
+            Standing::Rooted
+        } else {
+            Standing::Source
+        };
+        for mut read in packs[index].scan(file, &source, standing) {
             read.self_used |= conventions::taken(&held, index, unit, &read.marks);
             defs.push(Def::placed(read, file.clone(), unit, index));
         }

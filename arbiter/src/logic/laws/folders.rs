@@ -90,7 +90,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
     let mut seen: BTreeSet<(PathBuf, usize, String)> = BTreeSet::new();
     let mut live_grants: BTreeSet<(usize, usize)> = BTreeSet::new();
     let mut live_deps: BTreeSet<(usize, usize)> = BTreeSet::new();
-    for edge in &found.edges {
+    for edge in found.source_edges() {
         let src = edge.unit;
         let dst = found.defs[edge.def].unit;
         let same = src == dst;

@@ -12,6 +12,7 @@ use tree_sitter::Tree;
 use crate::logic::core::definition::Definition;
 use crate::logic::core::prose;
 use crate::logic::core::reader::Read;
+use crate::logic::core::standing::Standing;
 use crate::logic::core::trees;
 use crate::logic::core::violation::Kind;
 use crate::logic::core::violation::Violation;
@@ -34,9 +35,11 @@ const DEFINITIONS: &str = include_str!("../../../../packs/python/definitions.scm
 const MENTIONS: &str = include_str!("../../../../packs/python/mentions.scm");
 const PROSE: &str = include_str!("../../../../packs/python/prose.scm");
 
-// One file read whole: its reading, and the definitions it offers when it is
-// a surface. A file the grammar cannot parse leaves nothing.
-pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
+// One file read whole: its reading, the definitions it offers where its
+// standing lets it offer, and what it breaks of the laws its standing holds
+// it to. A file the grammar cannot parse leaves nothing.
+pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Reading>> {
+    let judged = standing.judged();
     let tree = trees::parse(&grammar(), source)?;
     let mut reading = Reading {
         file: file.to_path_buf(),
@@ -45,7 +48,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
     let mut violations = Vec::new();
     let in_init = file.file_name().is_some_and(|name| name == "__init__.py");
     for (module, name, line) in imports(&tree, source) {
-        if surface && in_init {
+        if judged && in_init {
             reading.init_imports.push(InitImport {
                 name: name.clone(),
                 line,
@@ -86,7 +89,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
             // A module named by data from outside has no literal to become,
             // and an entry point is where that name arrives: only the other
             // files are held to one.
-            None if surface => {
+            None if judged => {
                 let seen = Violation::at(line, Kind::ComputedImport);
                 violations.push(seen);
             }
@@ -103,26 +106,28 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
         violations.push(seen);
     }
     doors(tree.root_node(), source, &mut reading.doors);
-    if !surface {
+    if !standing.offers() {
         return Some(Read {
             violations,
             suppressions,
             ..Read::of(reading)
         });
     }
-    let allowed = allowed_aliases();
-    for (text, line) in captured(&tree, source, "alias") {
-        let alias = text.rsplit(" as ").next().unwrap_or("").trim().to_string();
-        if !allowed.contains(&alias) {
-            violations.push(Violation::at(line, Kind::Alias(alias)));
-        }
-    }
     let mentions = mentions(&tree, source);
-    let idents: HashSet<String> = mentions.iter().map(|(name, _)| name.clone()).collect();
-    let (comments, quoted) = trees::prose_parts(PROSE, &tree, source);
-    for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
-        let seen = Violation::at(line, Kind::CommentOverreach(token));
-        violations.push(seen);
+    if judged {
+        let allowed = allowed_aliases();
+        for (text, line) in captured(&tree, source, "alias") {
+            let alias = text.rsplit(" as ").next().unwrap_or("").trim().to_string();
+            if !allowed.contains(&alias) {
+                violations.push(Violation::at(line, Kind::Alias(alias)));
+            }
+        }
+        let idents: HashSet<String> = mentions.iter().map(|(name, _)| name.clone()).collect();
+        let (comments, quoted) = trees::prose_parts(PROSE, &tree, source);
+        for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
+            let seen = Violation::at(line, Kind::CommentOverreach(token));
+            violations.push(seen);
+        }
     }
     let handed = handed(&tree, source, &reading);
     let mut carried = marks(&tree, source);

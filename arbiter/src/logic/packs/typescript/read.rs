@@ -12,6 +12,7 @@ use tree_sitter::Tree;
 use crate::logic::core::definition::Definition;
 use crate::logic::core::prose;
 use crate::logic::core::reader::Read;
+use crate::logic::core::standing::Standing;
 use crate::logic::core::trees;
 use crate::logic::core::violation::Kind;
 use crate::logic::core::violation::Violation;
@@ -33,7 +34,7 @@ const PROSE: &str = include_str!("../../../../packs/typescript/prose.scm");
 
 // One file read whole: its reading, and the definitions it offers when it is
 // a surface. A file the grammar cannot parse leaves nothing.
-pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
+pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Reading>> {
     let tree = trees::parse(&grammar(file), source)?;
     let mut reading = Reading {
         file: file.to_path_buf(),
@@ -59,9 +60,9 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
         }
         doors(tree.root_node(), source, &mut reading.doors);
     }
-    // A leaf offers nothing, so a name it passes on is a name it uses; a
-    // script is read as one, and for its uses alone.
-    if script || !surface {
+    // Only source passes a name on as its own offer: in any other file a
+    // name passed on is a name used. A script is read for its uses alone.
+    if script || !standing.judged() {
         for forward in forwards(&tree, source) {
             reading.imports.push(Import {
                 from: forward.from,
@@ -69,7 +70,16 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
                 line: forward.line,
             });
         }
+        let offered = match script || !standing.offers() {
+            true => Vec::new(),
+            false => {
+                let mentions = mentions(&tree, source);
+                let read = |(name, line)| Definition::read(name, line, &mentions);
+                definitions(&tree, source).into_iter().map(read).collect()
+            }
+        };
         return Some(Read {
+            definitions: offered,
             violations,
             suppressions,
             ..Read::of(reading)
@@ -123,6 +133,7 @@ mod tests {
     use std::path::Path;
 
     use super::read;
+    use crate::logic::core::standing::Standing;
 
     // A story as Storybook reads one: each named export renders JSX, and
     // the words inside an element are text, never a use of a name.
@@ -135,7 +146,7 @@ export const Skip = {
 
     #[test]
     fn a_file_that_may_hold_jsx_is_read_by_the_grammar_that_reads_jsx() {
-        let offered = read(Path::new("Forms.stories.tsx"), STORY, true)
+        let offered = read(Path::new("Forms.stories.tsx"), STORY, Standing::Source)
             .expect("it parses")
             .definitions;
         let read: Vec<(&str, bool)> = offered
@@ -148,7 +159,7 @@ export const Skip = {
     #[test]
     fn a_file_that_never_holds_jsx_may_cast_with_angle_brackets() {
         let source = "export const width = <number>measured();\n";
-        let offered = read(Path::new("size.ts"), source, true)
+        let offered = read(Path::new("size.ts"), source, Standing::Source)
             .expect("it parses")
             .definitions;
         let names: Vec<&str> = offered
@@ -168,7 +179,7 @@ export abstract class Shape {}
 export const area = 1;
 type Kept = string;
 ";
-        let offered = read(Path::new("ontology.ts"), source, true)
+        let offered = read(Path::new("ontology.ts"), source, Standing::Source)
             .expect("it parses")
             .definitions;
         let names: Vec<&str> = offered

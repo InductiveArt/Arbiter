@@ -4,6 +4,7 @@ use tree_sitter::Tree;
 
 use crate::logic::core::definition::Definition;
 use crate::logic::core::reader::Read;
+use crate::logic::core::standing::Standing;
 use crate::logic::core::trees;
 use crate::logic::packs::cpp::language::grammar;
 use crate::logic::packs::cpp::language::is_header;
@@ -15,7 +16,7 @@ const USES: &str = include_str!("../../../../packs/cpp/uses.scm");
 
 // One file read whole: its reading, and the definitions a header offers when
 // it is a surface. A file the grammar cannot parse leaves nothing.
-pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
+pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Reading>> {
     let tree = trees::parse(&grammar(), source)?;
     let mut reading = Reading {
         file: file.to_path_buf(),
@@ -36,7 +37,7 @@ pub fn read(file: &Path, source: &str, surface: bool) -> Option<Read<Reading>> {
             }
         }
     }
-    if !surface || !is_header(file) {
+    if !standing.offers() || !is_header(file) {
         return Some(Read::of(reading));
     }
     let offered = definitions(&tree, source)
