@@ -11,7 +11,7 @@ pub fn ecosystems(languages: &[&dyn Language]) -> Result<Vec<Ecosystem>, String>
         let Some(record) = language.adapter() else {
             continue;
         };
-        let mut ecosystem: Ecosystem = toml::from_str(record).map_err(|error| {
+        let mut ecosystem = Ecosystem::read(record).map_err(|error| {
             let message: Vec<&str> = error.message().lines().collect();
             format!(
                 "the built-in record packs/{}/ecosystem.toml does not read: {}",

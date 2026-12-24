@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn the_compiler_asked_for_a_unit_s_options_is_the_one_the_record_checks_its_types_by() {
-        let record: Ecosystem = toml::from_str(ADAPTER).expect("the record reads");
+        let record = Ecosystem::read(ADAPTER).expect("the record reads");
         let checked = record
             .tools
             .iter()

@@ -27,8 +27,9 @@ its law, `arbiter find <rule> .` for its instances, this skill for its fix.
 
 Exit codes: 0 clean, 1 findings or failures, 2 no result — a broken
 machine, a bad ask, or nothing to check. A preflight gap ("X is not on this
-machine", or a toolchain arbiter could not provide) is a broken machine,
-never a finding: stop and tell the user.
+machine", a toolchain arbiter could not provide, or a pinned tool that
+"could not be fetched") is a broken machine, never a finding: stop and tell
+the user.
 
 ## Entry
 

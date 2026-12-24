@@ -35,7 +35,7 @@ mod tests {
 
     #[test]
     fn every_tool_of_the_record_is_started_by_the_same_pinned_buf() {
-        let record: Ecosystem = toml::from_str(ADAPTER).expect("the record reads");
+        let record = Ecosystem::read(ADAPTER).expect("the record reads");
         assert!(!record.tools.is_empty(), "the record declares its tools");
         for tool in &record.tools {
             for words in [Some(&tool.run), tool.fix.as_ref()].into_iter().flatten() {

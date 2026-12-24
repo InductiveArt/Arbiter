@@ -211,21 +211,40 @@ mod tests {
     }
 
     #[test]
-    fn every_package_a_record_pins_is_pinned_at_one_version_wherever_it_is_started() {
+    fn every_package_a_check_starts_pinned_is_written_once_as_a_pin_some_check_names() {
         let loaded = load_ecosystems().expect("the records are read");
         let mut versions: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-        for tool in loaded.iter().flat_map(|ecosystem| ecosystem.tools.iter()) {
-            let root = tool
-                .findings
-                .as_ref()
-                .and_then(|reading| reading.root.as_ref());
-            for words in [Some(&tool.run), tool.fix.as_ref(), root]
-                .into_iter()
+        for ecosystem in &loaded {
+            let started: Vec<&Vec<String>> = ecosystem
+                .tools
+                .iter()
+                .flat_map(|tool| {
+                    let root = tool
+                        .findings
+                        .as_ref()
+                        .and_then(|reading| reading.root.as_ref());
+                    [Some(&tool.run), tool.fix.as_ref(), root]
+                })
                 .flatten()
-            {
-                for (package, version) in words.iter().filter_map(|word| pinned(word)) {
+                .collect();
+            for pin in &ecosystem.pins {
+                assert!(
+                    started.iter().any(|words| words.starts_with(&pin.start)),
+                    "no check of {} names its pin {}",
+                    ecosystem.name,
+                    pin.name
+                );
+                for (package, version) in pin.start.iter().filter_map(|word| pinned(word)) {
                     versions.entry(package).or_default().insert(version);
                 }
+            }
+            for word in started.iter().flat_map(|words| words.iter()) {
+                assert!(
+                    pinned(word).is_none()
+                        || ecosystem.pins.iter().any(|pin| pin.start.contains(word)),
+                    "a check of {} pins {word} itself, apart from the record's pins",
+                    ecosystem.name
+                );
             }
         }
         assert!(
