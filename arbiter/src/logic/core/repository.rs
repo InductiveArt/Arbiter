@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::domain::unit::Unit;
+use crate::logic::core::unit_use::UnitUse;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Repo {
@@ -18,6 +19,9 @@ pub struct Repo {
     // Folders holding their own .arbiter: other repositories, gated from
     // their own root. The scan names each one and never crosses its border.
     pub foreign: Vec<PathBuf>,
+    // Each use of one unit by another that no import shows and the user
+    // states: the unit runs the other as a program.
+    pub stated: Vec<UnitUse>,
 }
 
 impl Repo {

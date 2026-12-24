@@ -17,8 +17,9 @@ use crate::domain::unit::Unit;
 use crate::domain::unit_check::CheckReading;
 use crate::domain::unit_check::UnitCheck;
 use crate::domain::unit_cone::UnitCone;
-use crate::logic::core::declarations::non_hermetic;
+use crate::logic::core::declarations::said;
 use crate::logic::core::repository::is_test;
+use crate::logic::core::word::Word;
 
 // What planning reads: the listed folder, the units found in it, the
 // ecosystems, each unit's input cone, and the environments prepared.
@@ -78,11 +79,9 @@ fn plan_unit_checks(
         .iter()
         .map(|cone| (cone.unit.as_path(), cone.digest.as_str()))
         .collect();
-    // A record that does not read says nothing here: the laws name the break.
-    let non_hermetic: BTreeMap<String, String> = non_hermetic(&folder.path)
-        .unwrap_or_default()
+    let non_hermetic: BTreeMap<String, String> = said(&folder.path, Word::NonHermeticTests)
         .into_iter()
-        .map(|said| (said.unit, said.needs))
+        .map(|said| (said.unit, said.what))
         .collect();
     let mut checks = Vec::new();
     let mut waiting = Vec::new();

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::domain::finding::Finding;
-use crate::logic::core::declarations::non_hermetic;
+use crate::logic::core::declarations::said;
 use crate::logic::core::declarations::DECLARATIONS;
 use crate::logic::core::definition::Def;
 use crate::logic::core::graph::Graph;
@@ -10,6 +10,7 @@ use crate::logic::core::repository::is_test;
 use crate::logic::core::rule;
 use crate::logic::core::rule::Law;
 use crate::logic::core::rule::Rule;
+use crate::logic::core::word::Word;
 
 pub const RULES: &[Rule] = &[rule::record(
     "untested-source",
@@ -30,10 +31,8 @@ pub fn hermeticity_law() -> Law {
 // word: it names what the tests need, the unit holds a test, and nothing the
 // unit defines sits outside one, where no run of the gate would reach it.
 fn instances(found: &Graph) -> Vec<Finding> {
-    // A record that does not read is named by the law of the unit graph.
-    let said = non_hermetic(&found.root).unwrap_or_default();
     let mut findings = Vec::new();
-    for said in &said {
+    for said in &said(&found.root, Word::NonHermeticTests) {
         // A declaration of no unit is stale whole, and the unit graph's law names it.
         let Some(unit) =
             (0..found.repo.units.len()).find(|unit| found.repo.unit_name(*unit) == said.unit)
@@ -48,7 +47,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
                 format!("{} says its tests are not hermetic and {lack}", said.unit),
             ));
         };
-        if said.needs.trim().is_empty() {
+        if said.what.trim().is_empty() {
             stale("names nothing they need");
         }
         let files = &found.repo.files;

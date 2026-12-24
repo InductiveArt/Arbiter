@@ -32,6 +32,17 @@ pub fn instances(
             crates.insert(entry.first.replace('_', "-"));
         }
     }
+    // A unit the user says this one runs is reached under each name the
+    // manifest takes its folder by.
+    for used in &repo.stated {
+        let run = &repo.units[used.owner].path;
+        let taken = declared.get(&used.user).map(|crates| &crates.taken);
+        for (name, taken) in taken.into_iter().flatten() {
+            if taken.folder.as_ref() == Some(run) {
+                reached.entry(used.user).or_default().insert(name.clone());
+            }
+        }
+    }
     let mut coded: HashSet<usize> = HashSet::new();
     for file in &repo.files {
         let name = file

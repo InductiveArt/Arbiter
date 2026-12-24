@@ -1,16 +1,20 @@
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::path::PathBuf;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::declarations::declared;
+use crate::logic::core::declarations::said;
+use crate::logic::core::declarations::Said;
 use crate::logic::core::declarations::DECLARATIONS;
+use crate::logic::core::graph::unit_uses;
 use crate::logic::core::graph::Graph;
 use crate::logic::core::measures::sanctioned;
 use crate::logic::core::measures::shown;
 use crate::logic::core::rule;
 use crate::logic::core::rule::Law;
 use crate::logic::core::rule::Rule;
+use crate::logic::core::unit_use::UnitUse;
+use crate::logic::core::word::Word;
 
 pub const RULES: &[Rule] = &[
     rule::record(
@@ -35,7 +39,7 @@ pub const RULES: &[Rule] = &[
         "stale-unit-declaration",
         "units",
         DECLARATIONS.file,
-        "a declared unit exists, uses each dep it declares, and holds the tests it says are not hermetic; a declaration nothing backs is deleted",
+        "a declared unit exists and what its entry says is backed: a dep is used, tests said not hermetic are held, a published unit names who it serves, a unit it invokes stands and no import already reaches it; a declaration nothing backs is deleted",
     ),
 ];
 
@@ -58,30 +62,21 @@ fn instances(found: &Graph) -> Vec<Finding> {
         return Vec::new();
     }
     let mut findings = Vec::new();
-    // Each resolved edge between two different units, as (user, owner, first user file).
-    let mut between: BTreeSet<(String, String)> = BTreeSet::new();
-    let mut witness: Vec<(String, String, PathBuf, usize)> = Vec::new();
-    for edge in &found.edges {
-        let owner = found.defs[edge.def].unit;
-        if owner == edge.unit {
-            continue;
-        }
-        let user = shown(found, edge.unit);
-        let owned = shown(found, owner);
-        if between.insert((user.clone(), owned.clone())) {
-            witness.push((user, owned, edge.file.clone(), edge.line));
-        }
-    }
-    for (user, owned, file, line) in &witness {
-        let (invited, declared) = sanctioned(&units, user, owned);
+    // Each use of one unit by another, by the units' names, at the first place saying so.
+    let uses = unit_uses(&found.repo, &found.defs, &found.edges);
+    let named = |used: &UnitUse| (shown(found, used.user), shown(found, used.owner));
+    let between: BTreeSet<(String, String)> = uses.iter().map(named).collect();
+    for used in &uses {
+        let (user, owned) = named(used);
+        let (invited, declared) = sanctioned(&units, &user, &owned);
         if !invited {
             let patterns = units
-                .get(owned)
+                .get(&owned)
                 .and_then(|declaration| declaration.visibility.clone())
                 .unwrap_or_default();
             findings.push(Finding::integrity(
-                file,
-                *line,
+                &used.file,
+                used.line,
                 "uninvited-unit-use",
                 format!(
                     "{user} uses {owned}, which only {} may",
@@ -91,8 +86,8 @@ fn instances(found: &Graph) -> Vec<Finding> {
         }
         if !declared {
             findings.push(Finding::integrity(
-                file,
-                *line,
+                &used.file,
+                used.line,
                 "undeclared-unit-use",
                 format!("{user} uses {owned} and does not declare it"),
             ));
@@ -140,6 +135,44 @@ fn instances(found: &Graph) -> Vec<Finding> {
                     ));
                 }
             }
+        }
+    }
+    let record = Path::new(DECLARATIONS.file);
+    let sits = |name: &str| (0..found.repo.units.len()).any(|unit| shown(found, unit) == name);
+    let mut stale = |said: &Said, lack: String| {
+        findings.push(Finding::integrity(
+            record,
+            said.line,
+            "stale-unit-declaration",
+            format!("{} {lack}", said.unit),
+        ));
+    };
+    // What a declaration of no unit says is not weighed: the unit is named above.
+    for said in said(&found.root, Word::Published) {
+        if sits(&said.unit) && said.what.trim().is_empty() {
+            stale(&said, "is published and names no one it serves".to_string());
+        }
+    }
+    for said in said(&found.root, Word::Invokes) {
+        if !sits(&said.unit) {
+            continue;
+        }
+        let run = &said.what;
+        // A use the record states is placed in the record: one placed in a
+        // file is an import, and the word adds nothing to it.
+        let imported = uses
+            .iter()
+            .any(|used| named(used) == (said.unit.clone(), run.clone()) && used.file != record);
+        if *run == said.unit {
+            stale(&said, "says it invokes itself".to_string());
+        } else if !sits(run) {
+            stale(
+                &said,
+                format!("says it invokes {run} and no unit sits there"),
+            );
+        } else if imported {
+            let lack = format!("says it invokes {run}, which its imports already reach");
+            stale(&said, lack);
         }
     }
     findings

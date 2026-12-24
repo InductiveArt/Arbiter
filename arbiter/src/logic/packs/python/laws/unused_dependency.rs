@@ -62,6 +62,15 @@ pub fn instances(
             seen.extend(member.cloned());
         }
     }
+    // A unit the user says this one runs is reached as its manifest names it.
+    for used in &repo.stated {
+        if let Some(run) = declared
+            .get(&used.owner)
+            .and_then(|entry| entry.name.as_ref())
+        {
+            reached.entry(used.user).or_default().insert(run.clone());
+        }
+    }
     let mut coded: HashSet<usize> = HashSet::new();
     for file in &repo.files {
         let name = file

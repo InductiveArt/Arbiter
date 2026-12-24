@@ -2,6 +2,7 @@ use arbiter::commands::adopt::ahead;
 use arbiter::commands::adopt::stamped;
 use arbiter::commands::adopt::written_by;
 use arbiter::commands::table::COMMANDS;
+use arbiter::logic::core::word::Word;
 use arbiter::logic::core::VERSION;
 
 #[test]
@@ -49,6 +50,29 @@ fn the_skill_gives_each_rule_its_expected_fix_and_names_no_other() {
     let missing: Vec<&String> = known.difference(&named).collect();
     assert!(stray.is_empty(), "the skill names no rule by {stray:?}");
     assert!(missing.is_empty(), "the skill gives no fix for {missing:?}");
+}
+
+#[test]
+fn each_word_the_gate_takes_from_the_user_is_named_as_the_user_s_to_write() {
+    let skill = include_str!("../share/skills/arbiter-quality/SKILL.md");
+    let start = skill
+        .find("## What only the user decides")
+        .expect("the skill says what the user decides");
+    let end = skill[start + 1..]
+        .find("\n## ")
+        .map_or(skill.len(), |at| start + 1 + at);
+    let rules = include_str!("../share/agent-rules.md");
+    for word in Word::ALL {
+        let taught = word.taught();
+        assert!(
+            skill[start..end].contains(taught),
+            "the skill leaves {taught} out of what only the user decides"
+        );
+        assert!(
+            rules.contains(taught),
+            "the agent rules never name {taught}"
+        );
+    }
 }
 
 #[test]

@@ -144,11 +144,12 @@ fn snapshot(run: &GateRun) -> serde_json::Value {
         .ledger
         .counted
         .iter()
-        .map(|suppression| {
+        .map(|entry| {
             serde_json::json!({
-                "file": suppression.file.to_string_lossy(),
-                "line": suppression.line,
-                "text": suppression.text,
+                "kind": entry.word.kind().label(),
+                "file": entry.file.to_string_lossy(),
+                "line": entry.line,
+                "text": entry.text,
             })
         })
         .collect();

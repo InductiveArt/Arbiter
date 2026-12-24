@@ -3,12 +3,14 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::logic::core::conventions;
+use crate::logic::core::declarations::stated_uses;
 use crate::logic::core::definition::Def;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::pack::languages;
 use crate::logic::core::pack::Pack;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
+use crate::logic::core::unit_use::UnitUse;
 use crate::logic::core::units;
 
 pub struct Graph {
@@ -36,10 +38,13 @@ pub fn graph(asked: &str, packs: Vec<Box<dyn Pack>>) -> Result<Graph, String> {
 }
 
 // The repository read into the graph: every file a language handles read for
-// what it defines and uses, then each use resolved to what it reaches.
+// what it defines and uses, then each use resolved to what it reaches. What
+// the user states of the repository that no file shows enters here, so every
+// law reads it as it reads the rest.
 pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Graph {
     let clock = std::time::Instant::now();
     let languages = languages(&packs);
+    repo.stated = stated_uses(&root, &repo);
     let held = conventions::held(&languages, &root, &repo);
     let mut rooted = conventions::roots(&held, &repo);
     rooted.extend(
@@ -85,6 +90,24 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
         scan_seconds: 0.0,
         resolve_seconds: clock.elapsed().as_secs_f64(),
     }
+}
+
+// Every use of one unit by another, each pair once at the first place that
+// says so: a file reaching a definition of the other unit, in the order the
+// uses were resolved, then what the user states where no file does. The one
+// reading of the unit graph every law, cone and query of it stands on.
+pub fn unit_uses(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitUse> {
+    let reached = edges.iter().map(|edge| UnitUse {
+        user: edge.unit,
+        owner: defs[edge.def].unit,
+        file: edge.file.clone(),
+        line: edge.line,
+    });
+    let mut seen = BTreeSet::new();
+    reached
+        .chain(repo.stated.iter().cloned())
+        .filter(|used| used.user != used.owner && seen.insert((used.user, used.owner)))
+        .collect()
 }
 
 // Tarjan's strongly connected components over an indexed adjacency: the one
