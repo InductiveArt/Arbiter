@@ -328,6 +328,7 @@ fn the_dials_are_read_unit_by_unit_and_fixtures_never() {
         seconds: 0.0,
         output: "the lock is stale".to_string(),
         warm: false,
+        set_up: false,
     };
     seeds
         .put(&Environments {
@@ -888,17 +889,7 @@ fn a_unit_s_tests_run_between_the_setup_and_the_teardown_its_entry_declares_and_
             .to_vec();
         tool.findings = None;
     }
-    let plan = fanned(
-        "set-up",
-        &[
-            "find_units",
-            "read_graph",
-            "digest_unit_cones",
-            "plan_unit_checks",
-            "list_check_subprocesses",
-            "run_subprocess",
-        ],
-    );
+    let plan = gate_plan();
     let runs = folder("runs");
     let run = || {
         let mut seeds = seeded(&repository);
@@ -907,7 +898,22 @@ fn a_unit_s_tests_run_between_the_setup_and_the_teardown_its_entry_declares_and_
     };
     let log = || fs::read_to_string(&told).expect("the setup wrote");
 
-    let (_, store) = run();
+    let (record, store) = run();
+    let gated = of_plan::gate_run(&store, &record).expect("every value is left");
+    assert_eq!(
+        gated
+            .outcomes
+            .iter()
+            .filter(|outcome| outcome.set_up)
+            .map(|outcome| (outcome.check.as_str(), outcome.unit.to_str()))
+            .collect::<Vec<_>>(),
+        [("test_rust", Some("checks"))]
+    );
+    assert_eq!(
+        dashboard::told("gate", &gated).last().map(String::as_str),
+        Some("gate: test_rust in checks stands on the setup its entry declares"),
+        "a run the gate vouches for on the user's word is named as one"
+    );
     let printed: BTreeMap<String, String> = ran(&store)
         .into_iter()
         .map(|(name, exit)| (name, exit.stdout))
@@ -926,17 +932,24 @@ fn a_unit_s_tests_run_between_the_setup_and_the_teardown_its_entry_declares_and_
     );
     assert_eq!(log(), "up\ndown\n", "set up once, and torn down");
 
-    let (report, _) = run();
+    let (report, store) = run();
     assert!(
-        replayed(&report, "set-up").contains(&"test_rust in checks".to_string()),
+        replayed(&report, "gate").contains(&"test_rust in checks".to_string()),
         "tests that passed over an unchanged cone are taken from the cache"
+    );
+    let warm = of_plan::gate_run(&store, &report).expect("every value is left");
+    assert!(
+        warm.outcomes
+            .iter()
+            .all(|outcome| outcome.warm && outcome.seconds.to_bits() == 0.0_f64.to_bits()),
+        "a run taken from the cache took no time, written as plain zero"
     );
     assert_eq!(log(), "up\ndown\n", "and nothing is set up for them");
 
     fs::write(repository.join(".arbiter/units.toml"), entry("again"))
         .expect("the record is rewritten");
     let (report, _) = run();
-    let warm = replayed(&report, "set-up");
+    let warm = replayed(&report, "gate");
     assert!(
         !warm.contains(&"test_rust in checks".to_string())
             && warm.contains(&"lint_rust in checks".to_string()),

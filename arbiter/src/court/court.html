@@ -546,7 +546,7 @@ function unitPanel(name) {
       for (const o of outs) {
         const row = el("div", "row");
         row.appendChild(el("span", o.passed ? "stage-ok" : "stage-fail", o.check + " "));
-        row.appendChild(el("span", "dim", o.warm ? " warm" : " " + o.seconds.toFixed(1) + "s"));
+        row.appendChild(el("span", "dim", (o.warm ? " warm" : " " + o.seconds.toFixed(1) + "s") + (o.setUp ? ", on its declared setup" : "")));
         if (o.output && o.output.trim()) {
           const out = el("span", "outlink", "  output");
           out.onclick = () => showOverlay(name + " · " + o.check, o.output);
@@ -839,7 +839,7 @@ function overview(view) {
         cell.appendChild(out);
       } else cell.appendChild(el("span", "dim", "—"));
       d.appendChild(cell);
-      d.appendChild(el("td", "dim", o.warm ? "warm" : o.seconds.toFixed(1) + "s"));
+      d.appendChild(el("td", "dim", (o.warm ? "warm" : o.seconds.toFixed(1) + "s") + (o.setUp ? ", on its declared setup" : "")));
       table.appendChild(d);
     }
     body.appendChild(table);

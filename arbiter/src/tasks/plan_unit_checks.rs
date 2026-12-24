@@ -772,6 +772,7 @@ mod tests {
                 seconds: 0.0,
                 output: String::new(),
                 warm: false,
+                set_up: false,
             },
         };
         let environments = Environments {

@@ -61,6 +61,7 @@ fn snapshot(run: &GateRun) -> serde_json::Value {
                 "check": outcome.check,
                 "passed": outcome.passed,
                 "warm": outcome.warm,
+                "setUp": outcome.set_up,
                 "seconds": outcome.seconds,
                 "output": output,
             })

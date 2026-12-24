@@ -74,6 +74,7 @@ pub fn fix_tools(
                         seconds,
                         output,
                         warm: false,
+                        set_up: false,
                     });
                 }
             }

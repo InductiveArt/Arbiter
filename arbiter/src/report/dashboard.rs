@@ -2,13 +2,15 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::domain::check_outcome::CheckOutcome;
+use crate::domain::unit::shown;
 use crate::domain::unrun_check::UnrunCheck;
 use crate::report::gate_run::GateRun;
 
 // What the gate tells before its verdict: the units and files read and the
 // folders left to their own gate, each check's tally, each check's findings,
-// the ledger's two counts, every note, and each check left unrun with what
-// the user wrote its tests need.
+// the ledger's two counts, every note, each check standing on a setup the
+// user declared, and each check left unrun with what the user wrote its
+// tests need.
 pub fn told(command: &str, run: &GateRun) -> Vec<String> {
     let mut told = Vec::new();
     let foreign = &run.graph.repo.foreign;
@@ -74,6 +76,18 @@ pub fn told(command: &str, run: &GateRun) -> Vec<String> {
         ),
     });
     told.extend(run.notes.iter().map(|note| format!("{command}: {note}")));
+    told.extend(
+        run.outcomes
+            .iter()
+            .filter(|outcome| outcome.set_up)
+            .map(|outcome| {
+                format!(
+                    "{command}: {} in {} stands on the setup its entry declares",
+                    outcome.check,
+                    shown(&outcome.unit)
+                )
+            }),
+    );
     told.extend(run.unrun.iter().map(|unrun| {
         format!(
             "{command}: {} is not run: its tests need {}",
@@ -149,6 +163,7 @@ mod tests {
             seconds,
             output: String::new(),
             warm,
+            set_up: false,
         }
     }
 

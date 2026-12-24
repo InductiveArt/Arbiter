@@ -105,6 +105,7 @@ fn ran(
                 seconds: attempt.map_or(0.0, program_seconds),
                 output: verdict.output.clone(),
                 warm: attempt.is_some_and(|attempt| attempt.replayed),
+                set_up: !check.subprocess.setup.is_empty(),
             }
         })
         .collect())
@@ -127,8 +128,9 @@ fn program_seconds(attempt: &TaskAttempt) -> f64 {
         .resources()
         .processes
         .iter()
-        .map(|process| process.wall_nanos as f64 / 1e9)
-        .sum()
+        .fold(0.0, |seconds, process| {
+            seconds + process.wall_nanos as f64 / 1e9
+        })
 }
 
 // One task of the run as the court draws it: its name, or its item's key for
