@@ -17,6 +17,7 @@ use crate::domain::unit::Unit;
 use crate::domain::unit_check::CheckReading;
 use crate::domain::unit_check::UnitCheck;
 use crate::domain::unit_cone::UnitCone;
+use crate::domain::unrun_check::UnrunCheck;
 use crate::logic::core::declarations::said;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::word::Word;
@@ -121,11 +122,11 @@ fn plan_unit_checks(
                     .get(&shown(&unit.path))
                     .filter(|_| tool.runs_tests)
                 {
-                    unrun.push(format!(
-                        "{} in {} is not run: its tests need {needs}",
-                        tool.name,
-                        shown(&unit.path)
-                    ));
+                    unrun.push(UnrunCheck {
+                        check: tool.name.clone(),
+                        unit: unit.path.clone(),
+                        needs: needs.clone(),
+                    });
                     continue;
                 }
                 let Some(cone) = cones.get(unit.path.as_path()) else {
@@ -173,7 +174,6 @@ fn plan_unit_checks(
     }
     let mut notes = unplanned(units, ecosystems);
     notes.extend(waiting);
-    notes.extend(unrun);
     for drift in crate::logic::packs::drift_checks(&folder.path, units, &mut notes) {
         checks.push(UnitCheck {
             check: drift.check.check.to_string(),
@@ -184,7 +184,11 @@ fn plan_unit_checks(
         });
     }
     context.measure("checks", checks.len() as f64);
-    Ok(PlannedChecks { checks, notes })
+    Ok(PlannedChecks {
+        checks,
+        notes,
+        unrun,
+    })
 }
 
 // A note for each unit an ecosystem holds and plans nothing in, unit by unit:

@@ -58,6 +58,7 @@ pub fn gate_run(store: &RunStore, record: &RunReport) -> Result<GateRun, String>
         graph,
         outcomes,
         notes,
+        unrun: planned.unrun,
         findings,
         ledger,
         steps: steps(record),

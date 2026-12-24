@@ -39,9 +39,10 @@ Before the first edit of a session, and when asked how the code stands:
    count, and the signature footer. The detail lives in `.arbiter/last/report.md`
    (one `##` section per failed check and per file, each tool's whole output)
    and `.arbiter/last/findings.jsonl` (the same material as data).
-3. Clean: say so in one line and go on. Otherwise name what stands between
-   the code and a clean gate, ask whether to set up first or do the task, and
-   follow their call.
+3. Clean: say so in one line, with every check its verdict names as not run,
+   and go on: a check not run proved nothing. Otherwise name what stands
+   between the code and a clean gate, ask whether to set up first or do the
+   task, and follow their call.
 
 ## How a change is made
 

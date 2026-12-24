@@ -204,9 +204,11 @@ const outcomesOf = unit => DATA.outcomes.filter(o => o.unit === unit);
 {
   const failed = DATA.outcomes.filter(o => !o.passed).length;
   const verdict = document.getElementById("verdict");
+  const unrun = (DATA.unrun || []).map(left => left.named);
+  const left = unrun.length ? "; not run: " + unrun.join(", ") : "";
   verdict.appendChild(failed === 0 && DATA.findings.length === 0
-    ? el("span", "good", "clean — " + DATA.outcomes.length + " checks, no findings")
-    : el("span", "bad", failed + " checks failed, " + DATA.findings.length + " findings"));
+    ? el("span", "good", "clean — " + DATA.outcomes.length + " checks, no findings" + left)
+    : el("span", "bad", failed + " checks failed, " + DATA.findings.length + " findings" + left));
   document.getElementById("meta").textContent =
     DATA.root + " · arbiter " + DATA.version + " · " + DATA.units + " units, " + DATA.files + " files"
     + ((DATA.foreign || []).length ? " · foreign: " + DATA.foreign.join(", ") : "");

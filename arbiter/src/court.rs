@@ -162,6 +162,9 @@ fn snapshot(run: &GateRun) -> serde_json::Value {
             serde_json::Value::String(place.to_string_lossy().to_string())
         }).collect::<Vec<serde_json::Value>>(),
         "outcomes": outcomes,
+        "unrun": run.unrun.iter().map(|unrun| {
+            serde_json::json!({ "named": unrun.named(), "needs": unrun.needs })
+        }).collect::<Vec<serde_json::Value>>(),
         "adapters": adapters,
         "resolved": found.edges.len(),
         "pipeline": run.steps.iter().map(task_node).collect::<Vec<serde_json::Value>>(),
