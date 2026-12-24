@@ -8,6 +8,33 @@
 # and `{empty}` a folder in it that holds nothing. A toolchain's `arguments`
 # lead every start of the program they name.
 
+# Every program arbiter starts is handed nothing of the machine's environment
+# but the variables named here, so what a tool reports is about the files and
+# never about a shell. A name is let through when it tells how this machine
+# reaches things, never what the code computes; one ending in `*` lets
+# through every name starting so. A machine needing one more names it in its
+# own `ARBITER_INHERITS`, and the gate says so.
+inherited = [
+    # Who runs, and where the machine keeps its own.
+    "PATH", "HOME", "USER", "LOGNAME", "TMPDIR",
+    "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR",
+    # The way out, and whom to trust on it.
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+    "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+    "NODE_EXTRA_CA_CERTS", "UV_NATIVE_TLS",
+    # Where packages are fetched from, and as whom.
+    "UV_DEFAULT_INDEX", "UV_INDEX", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL", "UV_INDEX_*",
+    "UV_KEYRING_PROVIDER",
+    "NPM_CONFIG_REGISTRY", "npm_config_registry", "NPM_CONFIG_USERCONFIG",
+    "npm_config_userconfig", "NODE_AUTH_TOKEN", "NPM_TOKEN",
+    "CARGO_REGISTRIES_*", "CARGO_NET_*", "CARGO_HTTP_*", "BUF_TOKEN",
+    # The machine's own toolchains, and the services its programs speak to.
+    "CARGO_HOME", "RUSTUP_HOME", "DEVELOPER_DIR", "SDKROOT",
+    "SSH_AUTH_SOCK", "GIT_SSH_COMMAND",
+    "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY",
+]
+
 [[toolchain]]
 name = "uv"
 version = "0.11.5"
@@ -15,10 +42,6 @@ programs = ["uv", "uvx"]
 url = "https://github.com/astral-sh/uv/releases/download/0.11.5/uv-{target}.tar.gz"
 root = "uv-{target}"
 bin = "."
-
-# The shell's active environment is never uv's: uv works in the one arbiter
-# names.
-unset = ["VIRTUAL_ENV"]
 
 # uv's cache, its tools and the Pythons it downloads live in a folder of their
 # own in the home - uv moves a sibling of its Python folder it takes for its
