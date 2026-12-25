@@ -12,11 +12,11 @@ use crate::logic::core::digest::Digest;
 use crate::logic::core::drift::named;
 use crate::logic::core::drift::Drift;
 use crate::logic::core::drift::DriftCheck;
-use crate::logic::core::generated::marked;
+use crate::logic::core::files::files_under;
+use crate::logic::core::files::under_unread;
+use crate::logic::core::generated::wrote;
 use crate::logic::packs::proto::buf::buf;
 use crate::logic::packs::proto::contracts::cone;
-use crate::logic::packs::proto::files::files_under;
-use crate::logic::packs::proto::files::under_unread;
 use crate::logic::packs::proto::language::MANIFEST;
 
 const CHECK: &str = "stale-generated";
@@ -221,24 +221,15 @@ pub fn drift(staged: &[File], root: &Path, folder: &Path) -> Drift {
 }
 
 // The files under the folders a generation writes into that a generator
-// wrote and no contract generates any more, in the order of their paths. A
-// file with no mark of its own is its generator's when one marked shares
-// its name, as a stub shares its module's.
+// wrote and no contract generates any more, in the order of their paths.
 fn orphans(fresh: &HashSet<&Path>, root: &Path, outputs: &[PathBuf]) -> Vec<PathBuf> {
     let written: BTreeSet<PathBuf> = outputs
         .iter()
         .flat_map(|output| files_under(root, &root.join(output)))
         .collect();
-    let generated: HashSet<PathBuf> = written
-        .iter()
-        .filter(|file| fs::read_to_string(root.join(file)).is_ok_and(|source| marked(&source)))
-        .map(|file| file.with_extension(""))
-        .collect();
     written
         .into_iter()
-        .filter(|file| {
-            generated.contains(&file.with_extension("")) && !fresh.contains(file.as_path())
-        })
+        .filter(|file| !fresh.contains(file.as_path()) && wrote(&root.join(file)))
         .collect()
 }
 

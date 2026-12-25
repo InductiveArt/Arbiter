@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
-// Folders never read for contracts or generated code: an ecosystem's build
+// Folders never read for what a repository holds: an ecosystem's build
 // output, and what it installed.
 const BUILT: [&str; 4] = ["node_modules", "dist", "target", "__pycache__"];
 

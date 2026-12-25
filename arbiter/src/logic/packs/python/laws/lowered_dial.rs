@@ -1,6 +1,9 @@
 use std::path::Path;
 
 use crate::domain::finding::Finding;
+use crate::logic::core::files::files_under;
+use crate::logic::core::generated::wrote;
+use crate::logic::core::glob::matches;
 use crate::logic::packs::python::language::BAR;
 use crate::logic::packs::python::language::MANIFEST;
 use crate::logic::packs::python::laws::lookup;
@@ -10,10 +13,11 @@ const CHECKERS: [&str; 2] = ["basedpyright", "pyright"];
 const MODES: [&str; 3] = ["strict", "recommended", "all"];
 
 // Each setting a manifest lowers the bar with: one the bar refuses outright,
-// and a type checker's mode, rule or exclude set below it.
-pub fn instances(parsed: &toml::Value, home: &Path) -> Vec<Finding> {
+// and a type checker's mode, rule or exclude set below it. The unit's folder
+// tells what an exclude hides.
+pub fn instances(parsed: &toml::Value, home: &Path, folder: &Path) -> Vec<Finding> {
     let mut findings = refused(parsed, home);
-    findings.extend(checker(parsed, home));
+    findings.extend(checker(parsed, home, folder));
     findings
 }
 
@@ -36,7 +40,7 @@ fn refused(parsed: &toml::Value, home: &Path) -> Vec<Finding> {
     findings
 }
 
-fn checker(parsed: &toml::Value, home: &Path) -> Vec<Finding> {
+fn checker(parsed: &toml::Value, home: &Path, folder: &Path) -> Vec<Finding> {
     let mut findings = Vec::new();
     for checker in CHECKERS {
         let table = parsed
@@ -69,14 +73,14 @@ fn checker(parsed: &toml::Value, home: &Path) -> Vec<Finding> {
                     ),
                 ));
             } else if name == "exclude" {
-                for entry in value.as_array().cloned().unwrap_or_default() {
-                    let glob = entry.as_str().unwrap_or("");
-                    if !glob.contains("_pb2") {
+                let excludes = value.as_array().into_iter().flatten();
+                for exclude in excludes.filter_map(toml::Value::as_str) {
+                    if hides_a_person_s(folder, exclude) {
                         findings.push(Finding::dial(
                             home,
                             MANIFEST,
                             "lowered-dial",
-                            format!("tool.{checker}.exclude hides {glob}; only generated code leaves the checker's sight"),
+                            format!("tool.{checker}.exclude hides {exclude}; only generated code leaves the checker's sight"),
                         ));
                     }
                 }
@@ -84,6 +88,26 @@ fn checker(parsed: &toml::Value, home: &Path) -> Vec<Finding> {
         }
     }
     findings
+}
+
+// Whether an exclude hides a source of the unit no generator wrote. What a
+// generator wrote is told by the file, never by how the exclude is spelled.
+fn hides_a_person_s(folder: &Path, exclude: &str) -> bool {
+    files_under(folder, folder).iter().any(|file| {
+        let shown = file.to_string_lossy();
+        (shown.ends_with(".py") || shown.ends_with(".pyi"))
+            && hidden(exclude, &shown)
+            && !wrote(&folder.join(file))
+    })
+}
+
+// Whether an exclude hides the file: it hides what it fits, and all under it.
+fn hidden(exclude: &str, file: &str) -> bool {
+    let exclude = exclude.trim_end_matches('/');
+    file.match_indices('/')
+        .map(|(at, _)| at)
+        .chain([file.len()])
+        .any(|end| matches(exclude, &file[..end]))
 }
 
 fn is_error(value: &toml::Value) -> bool {

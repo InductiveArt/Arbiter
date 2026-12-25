@@ -1,6 +1,5 @@
 mod buf;
 mod contracts;
-mod files;
 mod generation;
 mod language;
 mod laws;
