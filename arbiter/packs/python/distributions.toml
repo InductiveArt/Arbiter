@@ -1,9 +1,19 @@
-# Imports whose distribution carries another name, so the manifest can be matched.
+# What a distribution installs under another name than its own, so the
+# manifest can be matched. A lock names distributions alone, and one may
+# install its module through another it pulls, so no file of a unit says it.
+
+# Modules, by the first name an import gives.
 [imports]
 PIL = "pillow"
 bs4 = "beautifulsoup4"
 cv2 = "opencv-python"
 dotenv = "python-dotenv"
 google = "protobuf"
+protobuf = "protobuf-py"
 sklearn = "scikit-learn"
 yaml = "pyyaml"
+
+# Programs, by the name a command gives.
+[programs]
+protoc-gen-mypy = "mypy-protobuf"
+protoc-gen-mypy_grpc = "mypy-protobuf"

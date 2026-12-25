@@ -16,7 +16,7 @@ pub struct Declared {
     pub dev: HashSet<String>,
     // A peer is the consumer's to provide: a contract, never an own use.
     pub peers: HashSet<String>,
-    // Every word of every script: a package run as a command is reached.
+    // Every word of every script, each a command the unit runs.
     pub scripts: HashSet<String>,
 }
 

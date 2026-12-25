@@ -1029,3 +1029,142 @@ fn a_workspace_member_is_reached_under_whatever_name_its_package_is_imported() {
         "a namespace package reaches the member whose manifest names the distribution"
     );
 }
+
+#[test]
+fn a_python_import_is_declared_by_the_distribution_installing_it_and_never_by_its_namesake() {
+    let manifest = |name: &str, dependency: &str| {
+        format!(
+            "[project]\nname = \"{name}\"\nversion = \"0\"\ndependencies = [\"{dependency}\"]\n"
+        )
+    };
+    let written = Written::new(
+        "namesake",
+        &[
+            ("buf/pyproject.toml", &manifest("buf", "protobuf-py==0.7.0")),
+            ("buf/src/buf_app/run.py", "from protobuf import Message\n"),
+            ("google/pyproject.toml", &manifest("google-app", "protobuf")),
+            (
+                "google/src/google_app/run.py",
+                "from google.protobuf.message import Message\n",
+            ),
+            ("mixed/pyproject.toml", &manifest("mixed", "protobuf")),
+            (
+                "mixed/src/mixed_app/run.py",
+                "from protobuf import Message\n",
+            ),
+        ],
+    );
+
+    assert_eq!(
+        written.told("undeclared-dependency"),
+        ["mixed/src/mixed_app/run.py protobuf is imported, \
+             and the unit's manifest does not declare protobuf-py"],
+        "the distribution named as the module installs another one"
+    );
+    assert_eq!(
+        written.told("unused-dependency"),
+        ["mixed/pyproject.toml protobuf is declared, and nothing in the unit reaches it"]
+    );
+}
+
+#[test]
+fn a_package_a_script_runs_is_reached_by_the_name_of_the_program_it_installs() {
+    let written = Written::new(
+        "script-run",
+        &[
+            (
+                "web/package.json",
+                r#"{
+                  "name": "web",
+                  "scripts": { "routes": "tsr generate", "tidy": "node_modules/.bin/tidy src" },
+                  "devDependencies": {
+                    "@demo/router-cli": "1.0.0", "@demo/tidy": "1.0.0", "@demo/idle": "1.0.0"
+                  }
+                }"#,
+            ),
+            (
+                "web/package-lock.json",
+                r#"{ "packages": {
+                  "node_modules/@demo/router-cli": { "version": "1.0.0", "bin": { "tsr": "bin/tsr.cjs" } },
+                  "node_modules/@demo/tidy": { "version": "1.0.0", "bin": { "tidy": "bin/tidy.js" } },
+                  "node_modules/@demo/idle": { "version": "1.0.0", "bin": { "idle": "bin/idle.js" } }
+                } }"#,
+            ),
+            ("web/src/index.ts", "export const value = 1;\n"),
+        ],
+    );
+
+    assert_eq!(
+        written.told("unused-dependency"),
+        ["web/package.json @demo/idle is declared, and nothing in the unit reaches it"]
+    );
+}
+
+#[test]
+fn a_generator_a_unit_s_generation_config_runs_is_a_use_of_the_package_installing_it() {
+    let web = r#"{
+      "name": "web",
+      "devDependencies": { "@bufbuild/protoc-gen-es": "2.17.0", "ts-proto": "2.0.0" }
+    }"#;
+    let app = "[project]\nname = \"app\"\nversion = \"0\"\n\n[dependency-groups]\n\
+               generators = [\"protoc-gen-py==0.7.0\", \"mypy-protobuf\"]\n";
+    let config = |plugins: &str| format!("version: v2\nplugins:\n{plugins}");
+    let written = Written::new(
+        "generators",
+        &[
+            (
+                "package-lock.json",
+                r#"{ "packages": {
+                  "node_modules/@bufbuild/protoc-gen-es": {
+                    "version": "2.17.0", "bin": { "protoc-gen-es": "bin/protoc-gen-es" }
+                  },
+                  "node_modules/ts-proto": {
+                    "version": "2.0.0", "bin": { "protoc-gen-ts_proto": "protoc-gen-ts_proto" }
+                  }
+                } }"#,
+            ),
+            ("both/package.json", web),
+            ("both/src/index.ts", "export const value = 1;\n"),
+            (
+                "both/buf.gen.yaml",
+                &config(
+                    "  - local: ../node_modules/.bin/protoc-gen-es\n    out: src/gen\n  \
+                     - local: [\"npx\", \"protoc-gen-ts_proto\"]\n    out: src/gen\n",
+                ),
+            ),
+            ("one/package.json", web),
+            ("one/src/index.ts", "export const value = 1;\n"),
+            (
+                "one/buf.gen.yaml",
+                &config("  - local: protoc-gen-es # not protoc-gen-ts_proto\n    out: src/gen\n"),
+            ),
+            ("app/pyproject.toml", app),
+            ("app/src/app/run.py", "value = 1\n"),
+            (
+                "app/buf.gen.yaml",
+                &config(
+                    "  - local: [\"uv\", \"run\", \"--locked\", \"protoc-gen-py\"]\n    \
+                     out: src/app/gen\n  - local: .venv/bin/protoc-gen-mypy\n    out: src/app/gen\n",
+                ),
+            ),
+            ("idle/pyproject.toml", app),
+            ("idle/src/idle/run.py", "value = 1\n"),
+            (
+                "idle/buf.gen.yaml",
+                &config("  - remote: buf.build/protocolbuffers/py\n    out: src/idle/gen\n"),
+            ),
+        ],
+    );
+
+    let mut told = written.told("unused-dependency");
+    told.sort();
+    assert_eq!(
+        told,
+        [
+            "idle/pyproject.toml mypy-protobuf is declared, and nothing in the unit reaches it",
+            "idle/pyproject.toml protoc-gen-py is declared, and nothing in the unit reaches it",
+            "one/package.json ts-proto is declared, and nothing in the unit reaches it",
+        ],
+        "a config counts for the unit holding it, and only for the generators it names"
+    );
+}

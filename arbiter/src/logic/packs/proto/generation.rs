@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fs;
+use std::iter::once;
 use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
@@ -15,6 +17,8 @@ use crate::logic::core::drift::DriftCheck;
 use crate::logic::core::files::files_under;
 use crate::logic::core::files::under_unread;
 use crate::logic::core::generated::wrote;
+use crate::logic::core::repository::is_test;
+use crate::logic::core::repository::Repo;
 use crate::logic::packs::proto::buf::buf;
 use crate::logic::packs::proto::contracts::cone;
 use crate::logic::packs::proto::language::MANIFEST;
@@ -112,6 +116,38 @@ pub fn plugins(config: &str) -> Vec<Plugin> {
             })
         })
         .collect()
+}
+
+// Every word of the commands each unit's generation config starts a plugin
+// by here: the config is the unit's holding it, and the unit runs a plugin
+// as it runs a script of its own. A command stands beside its key, or in
+// the lines under it up to the next one. A config on a test path is data
+// for some test, and nothing runs it.
+pub fn commands(root: &Path, repo: &Repo) -> HashMap<usize, HashSet<String>> {
+    let mut commands: HashMap<usize, HashSet<String>> = HashMap::new();
+    for file in &repo.files {
+        if is_test(file) || file.file_name().is_none_or(|name| name != GENERATION) {
+            continue;
+        }
+        let Ok(config) = fs::read_to_string(root.join(file)) else {
+            continue;
+        };
+        let words = commands.entry(repo.unit_of(file)).or_default();
+        for plugin in plugins(&config).iter().filter(|plugin| !plugin.remote) {
+            let under = config
+                .lines()
+                .skip(plugin.line)
+                .take_while(|line| !line.contains(": ") && !line.trim_end().ends_with(':'));
+            for line in once(plugin.named.as_str()).chain(under) {
+                let written = line
+                    .split([' ', ',', '[', ']', '"', '\''])
+                    .filter(|word| !word.is_empty())
+                    .take_while(|word| !word.starts_with('#'));
+                words.extend(written.map(str::to_string));
+            }
+        }
+    }
+    commands
 }
 
 // Whether every plugin the config names runs on a registry's servers; a
@@ -241,11 +277,14 @@ mod tests {
     use std::path::PathBuf;
 
     use super::check;
+    use super::commands;
     use super::drift;
     use super::remote_only;
     use crate::domain::file::File;
+    use crate::domain::unit::Unit;
     use crate::domain::unit_check::CheckReading;
     use crate::logic::core::digest::Digest;
+    use crate::logic::core::repository::Repo;
     use crate::logic::packs::proto::contracts::cone;
 
     const REMOTE: &str = "version: v2\nplugins:\n  - remote: buf.build/bufbuild/es\n    out: gen\n";
@@ -414,6 +453,57 @@ mod tests {
             !remote_only("version: v2\n"),
             "no plugin named, none known remote"
         );
+    }
+
+    #[test]
+    fn a_plugin_run_here_is_a_command_of_the_unit_holding_the_config_however_it_is_written() {
+        let root = folder("commands");
+        let config = "version: v2\nplugins:\n  \
+                      - local: node_modules/.bin/protoc-gen-es # never protoc-gen-ts\n    out: a\n  \
+                      - local: [\"uv\", \"run\", \"protoc-gen-py\"]\n    out: b\n  \
+                      - local:\n    - npx\n    # never protoc-gen-js\n    - \"protoc-gen-listed\"\n    \
+                      out: c\n  \
+                      - out: d\n    local: [\n      protoc-gen-wrapped,\n    ]\n  \
+                      - remote: buf.build/bufbuild/es\n    out: e\n";
+        planted(&root, "api/gen/buf.gen.yaml", config);
+        planted(&root, "web/buf.gen.yaml", REMOTE);
+        planted(&root, "tests/data/buf.gen.yaml", LOCAL);
+        let unit = |path: &str| Unit {
+            path: PathBuf::from(path),
+            ..Unit::default()
+        };
+        let repo = Repo {
+            units: vec![unit(""), unit("api"), unit("web")],
+            files: [
+                "api/gen/buf.gen.yaml",
+                "tests/data/buf.gen.yaml",
+                "web/buf.gen.yaml",
+            ]
+            .map(PathBuf::from)
+            .to_vec(),
+            ..Repo::default()
+        };
+
+        let found = commands(&root, &repo);
+
+        let mut generators: Vec<&str> = found[&1]
+            .iter()
+            .map(String::as_str)
+            .filter(|word| word.contains("protoc-gen-"))
+            .collect();
+        generators.sort_unstable();
+        assert_eq!(
+            generators,
+            [
+                "node_modules/.bin/protoc-gen-es",
+                "protoc-gen-listed",
+                "protoc-gen-py",
+                "protoc-gen-wrapped",
+            ]
+        );
+        assert!(found[&2].is_empty(), "a registry runs its own plugins");
+        assert!(!found.contains_key(&0), "nothing runs a test's data");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -8,6 +8,7 @@ mod lockfiles;
 mod mend;
 mod packages;
 mod paths;
+mod programs;
 mod read;
 mod reading;
 mod resolve;
