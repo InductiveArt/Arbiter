@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::Path;
 
 use crate::domain::finding::Finding;
@@ -90,14 +91,26 @@ fn checker(parsed: &toml::Value, home: &Path, folder: &Path) -> Vec<Finding> {
     findings
 }
 
-// Whether an exclude hides a source of the unit no generator wrote. What a
-// generator wrote is told by the file, never by how the exclude is spelled.
+// Whether an exclude hides a source of the unit a person wrote something in.
+// What a generator wrote is told by the file, never by how the exclude is
+// spelled, and a source stating nothing, as the marker of a generated
+// package, holds nothing for a checker to read.
 fn hides_a_person_s(folder: &Path, exclude: &str) -> bool {
     files_under(folder, folder).iter().any(|file| {
         let shown = file.to_string_lossy();
+        let written = folder.join(file);
         (shown.ends_with(".py") || shown.ends_with(".pyi"))
             && hidden(exclude, &shown)
-            && !wrote(&folder.join(file))
+            && !wrote(&written)
+            && fs::read_to_string(&written).is_ok_and(|source| states(&source))
+    })
+}
+
+// Whether a source states anything past its comments and the language
+// features it asks for.
+fn states(source: &str) -> bool {
+    source.lines().map(str::trim).any(|line| {
+        !line.is_empty() && !line.starts_with('#') && !line.starts_with("from __future__ import")
     })
 }
 
