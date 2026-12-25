@@ -25,26 +25,3 @@ pub fn existing(path: &Path, present: &HashSet<&PathBuf>) -> Option<PathBuf> {
     }
     None
 }
-
-// The contract a generated module answers for, by the name its generator gives
-// the module: `./gen/invoice_pb.js` was generated from `invoice.proto`.
-pub fn contract(specifier: &str) -> Option<&str> {
-    let module = specifier.rsplit('/').next()?;
-    let module = module.strip_suffix(".js").unwrap_or(module);
-    module
-        .strip_suffix("_pb")
-        .or_else(|| module.strip_suffix(".pb"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::contract;
-
-    #[test]
-    fn a_generated_module_names_its_contract_however_its_import_is_written() {
-        assert_eq!(contract("./gen/invoice_pb"), Some("invoice"));
-        assert_eq!(contract("@/gen/invoice_pb.js"), Some("invoice"));
-        assert_eq!(contract("./gen/invoice.pb"), Some("invoice"));
-        assert_eq!(contract("./gen/invoice.js"), None);
-    }
-}

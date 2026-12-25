@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::Path;
 
+use crate::logic::core::contracts::Contracts;
 use crate::logic::core::definition::Def;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::repository::Repo;
@@ -18,20 +19,11 @@ use crate::logic::packs::python::reading::Reading;
 // name stands for.
 pub fn edges(readings: &[Reading], mine: usize, defs: &[Def], repo: &Repo) -> Vec<Edge> {
     let mut defined: HashMap<(&Path, &str), Vec<usize>> = HashMap::new();
-    let mut contracted: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
-    for (index, def) in defs.iter().enumerate() {
-        let stem = def.file.file_stem().and_then(OsStr::to_str);
-        if def.pack == mine {
-            let key = (def.file.as_path(), def.name.as_str());
-            defined.entry(key).or_default().push(index);
-        } else if let (Some(stem), Some("proto")) =
-            (stem, def.file.extension().and_then(OsStr::to_str))
-        {
-            let key = (stem, def.name.as_str());
-            contracted.entry(key).or_default().push(index);
-        }
+    for (index, def) in defs.iter().enumerate().filter(|(_, def)| def.pack == mine) {
+        let key = (def.file.as_path(), def.name.as_str());
+        defined.entry(key).or_default().push(index);
     }
-    let modules = Modules::of(readings, defined, contracted);
+    let modules = Modules::of(readings, defined, Contracts::of(defs));
     let mut edges = Vec::new();
     for reading in readings {
         let mut reached = |found: Vec<usize>, line: usize| {
@@ -85,21 +77,21 @@ pub struct Modules<'graph> {
     packages: HashSet<&'graph Path>,
     // Each definition, by its file and its name.
     defined: HashMap<(&'graph Path, &'graph str), Vec<usize>>,
-    // Each definition of a contract, by its file's name and its own.
-    contracted: HashMap<(&'graph str, &'graph str), Vec<usize>>,
+    // What a generated module answers for.
+    contracts: Contracts<'graph>,
 }
 
 impl<'graph> Modules<'graph> {
     pub fn of(
         readings: &'graph [Reading],
         defined: HashMap<(&'graph Path, &'graph str), Vec<usize>>,
-        contracted: HashMap<(&'graph str, &'graph str), Vec<usize>>,
+        contracts: Contracts<'graph>,
     ) -> Modules<'graph> {
         let mut modules = Modules {
             readings: HashMap::new(),
             packages: HashSet::new(),
             defined,
-            contracted,
+            contracts,
         };
         for reading in readings {
             if let Some(last) = last_segment(&reading.file) {
@@ -113,8 +105,9 @@ impl<'graph> Modules<'graph> {
     }
 
     // The definitions a name reaches in a module as a file names it: the
-    // module's own, or those of the modules it takes the name from. Each file
-    // is asked for a name once, since modules may take names from each other.
+    // module's own, those of the contract it was generated from, or those of
+    // the modules it takes the name from. Each file is asked for a name once,
+    // since modules may take names from each other.
     pub fn definitions(
         &self,
         reading: &Reading,
@@ -122,19 +115,20 @@ impl<'graph> Modules<'graph> {
         name: &str,
         seen: &mut HashSet<(&'graph Path, String)>,
     ) -> Vec<usize> {
-        // A generated module answers for the contract it was generated from,
-        // wherever the generated code sits.
-        let last = module.rsplit('.').next().unwrap_or(module);
-        let contract = last.strip_suffix("_pb2");
-        let mut found: Vec<usize> = contract
-            .and_then(|contract| self.contracted.get(&(contract, name)))
-            .cloned()
-            .unwrap_or_default();
+        let mut found = Vec::new();
         for holder in self.holders(reading, module) {
             if !seen.insert((&holder.file, name.to_string())) {
                 continue;
             }
-            if let Some(own) = self.defined.get(&(holder.file.as_path(), name)) {
+            let mut own = self
+                .defined
+                .get(&(holder.file.as_path(), name))
+                .cloned()
+                .unwrap_or_default();
+            if let Some(contract) = &holder.contract {
+                own.extend(self.contracts.named(contract, name));
+            }
+            if !own.is_empty() {
                 found.extend(own);
                 continue;
             }
@@ -156,7 +150,7 @@ impl<'graph> Modules<'graph> {
     }
 
     // The files a module named in a file can be.
-    fn holders(&self, reading: &Reading, module: &str) -> Vec<&'graph Reading> {
+    pub fn holders(&self, reading: &Reading, module: &str) -> Vec<&'graph Reading> {
         let place = beside(module, &reading.file);
         let last = match &place {
             Some(place) => place.file_name().and_then(OsStr::to_str),

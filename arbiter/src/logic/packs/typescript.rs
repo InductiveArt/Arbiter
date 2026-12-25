@@ -101,7 +101,7 @@ impl Language for TypeScript {
     }
 
     fn unjudged(&self, name: &str) -> bool {
-        language::unjudged(name)
+        language::scripted(name)
     }
 
     fn mend(&self, root: &Path, repo: &Repo) -> Vec<String> {

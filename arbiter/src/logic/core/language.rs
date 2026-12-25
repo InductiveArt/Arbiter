@@ -97,9 +97,7 @@ pub trait Language {
     }
 
     // Whether a file of this name is read for what it uses and judged by
-    // nothing: it offers no name, no finding lands in it and no measure
-    // counts it. What a generator wrote is one, its contract's surface being
-    // the file it was generated from.
+    // nothing, whoever wrote it.
     fn unjudged(&self, name: &str) -> bool {
         let _ = name;
         false

@@ -30,7 +30,6 @@ fn the_fixture_yields_its_known_findings() {
             "native/geo.h:14 dead-symbol perimeter has no user anywhere",
             "proto/billing/invoice.proto:4 dead-symbol Ghost has no user anywhere",
             "proto/billing/invoice.proto:5 dead-symbol Billing has no user anywhere",
-            "proto/billing/invoice.proto:6 dead-symbol GetInvoice has no user anywhere",
             "web/src/index.ts:1 dead-symbol ghost has no user anywhere",
         ]
     );
@@ -147,7 +146,6 @@ fn integrity_names_the_cycle_and_each_reexport() {
             "native/geo.h perimeter has no user anywhere",
             "proto/billing/invoice.proto Ghost has no user anywhere",
             "proto/billing/invoice.proto Billing has no user anywhere",
-            "proto/billing/invoice.proto GetInvoice has no user anywhere",
             "proto/billing/invoice.proto buf:lint:ignore quiets more than one named rule",
             "proto/buf.yaml buf.build/demo/never is declared, \
              and nothing in the unit reaches it",

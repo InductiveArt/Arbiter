@@ -10,6 +10,7 @@ use std::path::Path;
 use tree_sitter::Tree;
 
 use crate::logic::core::definition::Definition;
+use crate::logic::core::generated::contract;
 use crate::logic::core::prose;
 use crate::logic::core::reader::Read;
 use crate::logic::core::standing::Standing;
@@ -18,7 +19,6 @@ use crate::logic::core::violation::Kind;
 use crate::logic::core::violation::Violation;
 use crate::logic::packs::typescript::import_shape::import_shapes;
 use crate::logic::packs::typescript::language::grammar;
-use crate::logic::packs::typescript::language::scripted;
 use crate::logic::packs::typescript::read::doors::doors;
 use crate::logic::packs::typescript::read::imports::hidden;
 use crate::logic::packs::typescript::read::reexports::forwards;
@@ -32,12 +32,15 @@ const DEFINITIONS: &str = include_str!("../../../../packs/typescript/definitions
 const MENTIONS: &str = include_str!("../../../../packs/typescript/mentions.scm");
 const PROSE: &str = include_str!("../../../../packs/typescript/prose.scm");
 
-// One file read whole: its reading, and the definitions it offers when it is
-// a surface. A file the grammar cannot parse leaves nothing.
+// One file read whole: its reading, the definitions it offers where its
+// standing lets it offer, and what it breaks of the laws its standing holds
+// it to. A file the grammar cannot parse leaves nothing.
 pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Reading>> {
     let tree = trees::parse(&grammar(file), source)?;
     let mut reading = Reading {
         file: file.to_path_buf(),
+        unjudged: !standing.offers(),
+        contract: contract(source).map(str::to_string),
         ..Reading::default()
     };
     for (from, name, line, typed) in imports::imports(&tree, source) {
@@ -46,23 +49,11 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
         }
         reading.imports.push(Import { from, name, line });
     }
-    let script = scripted(&file.to_string_lossy());
-    let mut violations = Vec::new();
-    let suppressions = if script {
-        Vec::new()
-    } else {
-        suppressions(file, &tree, source)
-    };
-    if !script {
-        for (compared, line) in tautologies(tree.root_node(), source) {
-            let seen = Kind::Tautology(format!("asserts {compared} equals itself"));
-            violations.push(Violation::at(line, seen));
-        }
-        doors(tree.root_node(), source, &mut reading.doors);
-    }
     // Only source passes a name on as its own offer: in any other file a
-    // name passed on is a name used. A script is read for its uses alone.
-    if script || !standing.judged() {
+    // name passed on is a name used.
+    if standing.judged() {
+        reading.forwards = forwards(&tree, source);
+    } else {
         for forward in forwards(&tree, source) {
             reading.imports.push(Import {
                 from: forward.from,
@@ -70,43 +61,40 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
                 line: forward.line,
             });
         }
-        let offered = match script || !standing.offers() {
-            true => Vec::new(),
-            false => {
-                let mentions = mentions(&tree, source);
-                let read = |(name, line)| Definition::read(name, line, &mentions);
-                definitions(&tree, source).into_iter().map(read).collect()
-            }
-        };
-        return Some(Read {
-            definitions: offered,
-            violations,
-            suppressions,
-            ..Read::of(reading)
-        });
     }
-    reading.reexports = reexports(&tree, source);
-    reading.forwards = forwards(&tree, source);
-    reading.default = trees::texts(DEFINITIONS, &tree, source, "default")
-        .into_iter()
-        .map(|(name, _)| name)
-        .next();
-    violations.extend(hidden(&tree, source));
-    for shape in import_shapes(&tree, source) {
-        let names = usize::from(shape.default.is_some())
-            + usize::from(shape.namespace.is_some())
-            + shape.named.len();
-        if names > 1 {
-            let seen = Violation::at(shape.row, Kind::CrowdedImport(names));
-            violations.push(seen);
-        }
+    doors(tree.root_node(), source, &mut reading.doors);
+    if reading.unjudged {
+        return Some(Read::of(reading));
+    }
+    let suppressions = suppressions(file, &tree, source);
+    let mut violations = Vec::new();
+    for (compared, line) in tautologies(tree.root_node(), source) {
+        let seen = Kind::Tautology(format!("asserts {compared} equals itself"));
+        violations.push(Violation::at(line, seen));
     }
     let mentions = mentions(&tree, source);
-    let idents: HashSet<String> = mentions.iter().map(|(name, _)| name.clone()).collect();
-    let (comments, quoted) = trees::prose_parts(PROSE, &tree, source);
-    for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
-        let seen = Violation::at(line, Kind::CommentOverreach(token));
-        violations.push(seen);
+    if standing.judged() {
+        reading.reexports = reexports(&tree, source);
+        reading.default = trees::texts(DEFINITIONS, &tree, source, "default")
+            .into_iter()
+            .map(|(name, _)| name)
+            .next();
+        violations.extend(hidden(&tree, source));
+        for shape in import_shapes(&tree, source) {
+            let names = usize::from(shape.default.is_some())
+                + usize::from(shape.namespace.is_some())
+                + shape.named.len();
+            if names > 1 {
+                let seen = Violation::at(shape.row, Kind::CrowdedImport(names));
+                violations.push(seen);
+            }
+        }
+        let idents: HashSet<String> = mentions.iter().map(|(name, _)| name.clone()).collect();
+        let (comments, quoted) = trees::prose_parts(PROSE, &tree, source);
+        for (token, line) in prose::overreaches(&comments, &idents, &quoted) {
+            let seen = Violation::at(line, Kind::CommentOverreach(token));
+            violations.push(seen);
+        }
     }
     let offered = definitions(&tree, source)
         .into_iter()

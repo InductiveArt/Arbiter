@@ -10,6 +10,7 @@ use std::path::Path;
 use tree_sitter::Tree;
 
 use crate::logic::core::definition::Definition;
+use crate::logic::core::generated::contract;
 use crate::logic::core::prose;
 use crate::logic::core::reader::Read;
 use crate::logic::core::standing::Standing;
@@ -43,6 +44,8 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
     let tree = trees::parse(&grammar(), source)?;
     let mut reading = Reading {
         file: file.to_path_buf(),
+        unjudged: !standing.offers(),
+        contract: contract(source).map(str::to_string),
         ..Reading::default()
     };
     let mut violations = Vec::new();
@@ -100,18 +103,14 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
     for (chain, line) in captured(&tree, source, "chain") {
         reading.chains.push(Chain { chain, line });
     }
+    doors(tree.root_node(), source, &mut reading.doors);
+    if reading.unjudged {
+        return Some(Read::of(reading));
+    }
     let suppressions = suppressions(file, &tree, source);
     for (asserted, line) in tautologies(tree.root_node(), source) {
         let seen = Violation::at(line, Kind::Tautology(asserted));
         violations.push(seen);
-    }
-    doors(tree.root_node(), source, &mut reading.doors);
-    if !standing.offers() {
-        return Some(Read {
-            violations,
-            suppressions,
-            ..Read::of(reading)
-        });
     }
     let mentions = mentions(&tree, source);
     if judged {

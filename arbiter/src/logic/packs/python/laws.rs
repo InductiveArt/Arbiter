@@ -14,24 +14,23 @@ use std::path::Path;
 use crate::domain::finding::Finding;
 use crate::logic::core::repository::Repo;
 use crate::logic::packs::python::distributions::declared_distributions;
-use crate::logic::packs::python::language::generated;
 use crate::logic::packs::python::language::MANIFEST;
 use crate::logic::packs::python::reading::Reading;
 
 // Every law the Python pack holds over its readings, in the order they are told.
 pub fn instances(readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding> {
-    let mut findings = reexport::instances(readings);
-    findings.extend(private_import::instances(readings, repo));
-    // Generated code's imports reach and are held to nothing: the laws
+    // An unjudged file's imports reach and are held to nothing: the laws
     // judging an import read the judged files, the law counting what is
     // reached reads every one.
     let judged: Vec<&Reading> = readings
         .iter()
-        .filter(|reading| !generated(&reading.file.to_string_lossy()))
+        .filter(|reading| !reading.unjudged)
         .collect();
+    let mut findings = reexport::instances(readings);
+    findings.extend(private_import::instances(&judged, repo));
     let declared = declared_distributions(root, repo);
     findings.extend(undeclared_dependency::instances(&judged, repo, &declared));
-    findings.extend(phantom_import::instances(&judged, repo));
+    findings.extend(phantom_import::instances(&judged, readings, repo));
     findings.extend(unused_dependency::instances(
         readings, root, repo, &declared,
     ));

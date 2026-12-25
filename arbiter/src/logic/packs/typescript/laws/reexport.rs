@@ -10,13 +10,17 @@ use crate::logic::packs::typescript::routes::Routes;
 // A surface a manifest's route names offers only names defined elsewhere,
 // and a re-export anywhere else hides the names it forwards.
 pub fn instances(
-    readings: &[Reading],
+    readings: &[&Reading],
     repo: &Repo,
     routes: &Routes,
     defined: &HashMap<PathBuf, Vec<(String, usize)>>,
 ) -> Vec<Finding> {
     let mut findings: Vec<Finding> = Vec::new();
-    for file in &routes.written {
+    for reading in readings {
+        let file = &reading.file;
+        if !routes.written.contains(file) {
+            continue;
+        }
         let unit = repo.unit_of(file);
         let home = repo.units[unit].path.clone();
         if is_test(&home) {

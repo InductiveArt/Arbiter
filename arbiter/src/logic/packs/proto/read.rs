@@ -30,6 +30,9 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
     for (path, _) in trees::texts(USES, &tree, source, "import") {
         reading.imports.push(path.trim_matches('"').to_string());
     }
+    if !standing.offers() {
+        return Some(Read::of(reading));
+    }
     let mut suppressions = Vec::new();
     // A buf:lint:ignore comment quiets the rules it names, or all of them.
     for captures in trees::matches(SUPPRESSIONS, &tree, source) {
@@ -41,12 +44,6 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
             let blanket = rest.trim().is_empty();
             suppressions.push(Suppression::written(file, capture.line, told, blanket));
         }
-    }
-    if !standing.offers() {
-        return Some(Read {
-            suppressions,
-            ..Read::of(reading)
-        });
     }
     let mentions = mentions(&tree, source);
     let offered = definitions(&tree, source)

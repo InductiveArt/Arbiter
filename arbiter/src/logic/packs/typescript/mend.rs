@@ -1,11 +1,11 @@
 use std::path::Path;
 
+use crate::logic::core::generated::marked;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::trees;
 use crate::logic::packs::typescript::import_shape::import_shapes;
 use crate::logic::packs::typescript::import_shape::ImportShape;
-use crate::logic::packs::typescript::language::generated;
 use crate::logic::packs::typescript::language::grammar;
 use crate::logic::packs::typescript::language::handles;
 
@@ -18,7 +18,7 @@ pub fn mend(root: &Path, repo: &Repo) -> Vec<String> {
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_default();
-        if !handles(&name) || generated(&name) {
+        if !handles(&name) {
             continue;
         }
         // A unit on a test path is a fixture: data for some test, never repaired.
@@ -31,6 +31,9 @@ pub fn mend(root: &Path, repo: &Repo) -> Vec<String> {
         let Ok(source) = std::fs::read_to_string(&path) else {
             continue;
         };
+        if marked(&source) {
+            continue;
+        }
         let Some(tree) = trees::parse(&grammar(file), &source) else {
             continue;
         };

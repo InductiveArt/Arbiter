@@ -83,21 +83,10 @@ pub fn handles(name: &str) -> bool {
     !name.ends_with(".d.ts") && (name.ends_with(".ts") || name.ends_with(".tsx"))
 }
 
-// What protobuf's generators write for TypeScript, by file name.
-pub fn generated(name: &str) -> bool {
-    name.ends_with("_pb.ts") || name.ends_with(".pb.ts")
-}
-
 // JavaScript beside the TypeScript, by file name: read for what it uses,
 // since a name it imports is used, and judged by nothing.
 pub fn scripted(name: &str) -> bool {
     [".js", ".jsx", ".mjs", ".cjs"]
         .iter()
         .any(|ending| name.ends_with(ending))
-}
-
-// Whether no finding lands in a file of this name: what a generator wrote,
-// and a script.
-pub fn unjudged(name: &str) -> bool {
-    generated(name) || scripted(name)
 }

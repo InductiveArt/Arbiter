@@ -42,9 +42,10 @@ manifest, always; the lockfile is the ecosystem's.
 ## The contract dance
 
 1. `buf.yaml` and the contracts are the unit; lint and breaking run pinned.
-2. `buf.gen.yaml` says what generation lands where; generated files
-   (`*_pb2.py`, `*.pb.ts`) live in the consuming unit, scanned, and no
-   finding lands in them - their imports reach, their style is the generator's.
+2. `buf.gen.yaml` says what generation lands where; generated files live in
+   the consuming unit, each told by the mark in its head (`@generated`,
+   `DO NOT EDIT`) and never by its name. They are scanned, and no finding
+   lands in them - their imports reach, their style is the generator's.
 3. The drift stage holds generated code to its contract on every gate, and
    `gate --fix` regenerates after a contract edit.
 4. `arbiter ledger sign .` records the contracts image; breaking is checked
