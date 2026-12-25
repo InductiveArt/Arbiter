@@ -2,7 +2,7 @@ use std::path::Path;
 
 use tree_sitter::Node;
 
-use crate::logic::core::language::marked_generated;
+use crate::logic::core::generated::marked;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::trees;
@@ -33,7 +33,7 @@ pub fn mend(root: &Path, repo: &Repo) -> Vec<String> {
         let Ok(source) = std::fs::read_to_string(&path) else {
             continue;
         };
-        if marked_generated(&source) {
+        if marked(&source) {
             continue;
         }
         let Some(tree) = trees::parse(&grammar(), &source) else {

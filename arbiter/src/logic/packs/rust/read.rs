@@ -10,7 +10,7 @@ use std::path::Path;
 use tree_sitter::Tree;
 
 use crate::logic::core::definition::Definition;
-use crate::logic::core::language::marked_generated;
+use crate::logic::core::generated::marked;
 use crate::logic::core::prose;
 use crate::logic::core::reader::Read;
 use crate::logic::core::standing::Standing;
@@ -70,7 +70,7 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
         .collect();
     // What a generator wrote is its generator's: read for what it uses,
     // no finding lands in it, its suppressions never counted.
-    if marked_generated(source) {
+    if marked(source) {
         reading.generated = true;
         return Some(Read::of(reading));
     }
