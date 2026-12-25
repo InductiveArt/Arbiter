@@ -1,6 +1,6 @@
 mod buf;
 mod contracts;
-pub(super) mod generation;
+mod generation;
 mod language;
 mod laws;
 mod manifest;
@@ -8,6 +8,8 @@ mod read;
 mod reading;
 mod resolve;
 
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::domain::file::File;
@@ -53,6 +55,10 @@ impl Language for Proto {
 
     fn adapter(&self) -> Option<&'static str> {
         Some(language::ADAPTER)
+    }
+
+    fn commands(&self, root: &Path, repo: &Repo) -> BTreeMap<usize, BTreeSet<String>> {
+        generation::commands(root, repo)
     }
 
     fn drift_checks(

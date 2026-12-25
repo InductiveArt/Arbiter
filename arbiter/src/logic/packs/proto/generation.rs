@@ -1,5 +1,5 @@
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use std::collections::HashMap;
 use std::collections::HashSet;
 use std::fs;
 use std::iter::once;
@@ -123,8 +123,8 @@ pub fn plugins(config: &str) -> Vec<Plugin> {
 // as it runs a script of its own. A command stands beside its key, or in
 // the lines under it up to the next one. A config on a test path is data
 // for some test, and nothing runs it.
-pub fn commands(root: &Path, repo: &Repo) -> HashMap<usize, HashSet<String>> {
-    let mut commands: HashMap<usize, HashSet<String>> = HashMap::new();
+pub fn commands(root: &Path, repo: &Repo) -> BTreeMap<usize, BTreeSet<String>> {
+    let mut commands: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
     for file in &repo.files {
         if is_test(file) || file.file_name().is_none_or(|name| name != GENERATION) {
             continue;

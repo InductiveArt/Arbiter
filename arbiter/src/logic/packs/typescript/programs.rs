@@ -4,7 +4,6 @@ use std::fs;
 use std::path::Path;
 
 use crate::logic::core::repository::Repo;
-use crate::logic::packs::proto::generation::commands;
 use crate::logic::packs::typescript::language::LOCKFILES;
 use crate::logic::packs::typescript::lockfiles::programs;
 use crate::logic::packs::typescript::packages::Declared;
@@ -13,15 +12,18 @@ use crate::logic::packs::typescript::packages::Declared;
 // command naming one by its path says it.
 const LINKED: &str = "node_modules/.bin/";
 
-// The packages each unit runs, in a script or as a plugin its generation
-// config names: a word of the command names the package itself, or a program
-// a lockfile says the package installs.
+// The packages each unit runs, in a script of its own or in a command the
+// repository holds for it: a word of the command names the package itself,
+// or a program a lockfile says the package installs.
 pub fn packages_run(
     root: &Path,
     repo: &Repo,
     declared: &HashMap<usize, Declared>,
 ) -> HashMap<usize, HashSet<String>> {
-    let mut run = commands(root, repo);
+    let mut run: HashMap<usize, HashSet<String>> = HashMap::new();
+    for (unit, words) in &repo.commands {
+        run.entry(*unit).or_default().extend(words.iter().cloned());
+    }
     for (unit, entry) in declared {
         run.entry(*unit)
             .or_default()

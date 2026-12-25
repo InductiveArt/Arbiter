@@ -58,6 +58,11 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
     let clock = std::time::Instant::now();
     let languages = languages(&packs);
     repo.stated = stated_uses(&root, &repo);
+    for language in &languages {
+        for (unit, words) in language.commands(&root, &repo) {
+            repo.commands.entry(unit).or_default().extend(words);
+        }
+    }
     let held = conventions::held(&languages, &root, &repo);
     let mut rooted = conventions::roots(&held, &repo);
     rooted.extend(

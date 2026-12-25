@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::Path;
@@ -143,6 +145,13 @@ pub trait Language {
     fn shapes(&self, file: &Path, source: &str) -> Vec<Shape> {
         let _ = (file, source);
         Vec::new()
+    }
+
+    // Every word of the commands a unit runs that the language's own files
+    // state, by unit.
+    fn commands(&self, root: &Path, repo: &Repo) -> BTreeMap<usize, BTreeSet<String>> {
+        let _ = (root, repo);
+        BTreeMap::new()
     }
 
     // Files whose symbols live by being named from outside the repository.
