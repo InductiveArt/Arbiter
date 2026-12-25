@@ -13,8 +13,7 @@ use crate::logic::packs::typescript::routes::manifest_routes;
 use crate::logic::packs::typescript::routes::Routes;
 
 // Each import read to the definitions it reaches: where its specifier leads,
-// passing through every barrel; a generated module answers for the contract
-// it was generated from.
+// passing through every barrel.
 pub fn edges(
     readings: &[Reading],
     mine: usize,
@@ -54,7 +53,7 @@ pub struct Modules<'graph> {
     defaults: HashMap<&'graph Path, &'graph str>,
     // Each name a barrel forwards, with the file it takes it from.
     barrels: HashMap<&'graph Path, Vec<(&'graph Forward, PathBuf)>>,
-    // The contract each generated file answers for, by the path its head
+    // The contract each generated file was written from, by the path its head
     // names.
     generated: HashMap<&'graph Path, &'graph str>,
     contracts: Contracts<'graph>,
@@ -108,14 +107,15 @@ impl<'graph> Modules<'graph> {
                 name => Some(name),
             };
             let offered = self.offered.get(file.as_path()).into_iter().flatten();
-            found.extend(
-                offered
-                    .filter(|(name, _)| {
-                        wanted.is_some_and(|wanted| wanted == "*" || *name == wanted)
-                    })
-                    .map(|(_, place)| *place),
-            );
-            if let Some(contract) = self.generated.get(file.as_path()) {
+            let own: Vec<usize> = offered
+                .filter(|(name, _)| wanted.is_some_and(|wanted| wanted == "*" || *name == wanted))
+                .map(|(_, place)| *place)
+                .collect();
+            // A generated script may write out less than it offers: it holds no
+            // type, and may build every name as it runs. Its contract is the
+            // one place such a name is written.
+            let contract = self.generated.get(file.as_path());
+            if let Some(contract) = contract.filter(|_| own.is_empty()) {
                 match wanted {
                     Some("*") => {
                         let held = self.contracts.definitions(contract);
@@ -125,6 +125,7 @@ impl<'graph> Modules<'graph> {
                     None => {}
                 }
             }
+            found.extend(own);
             for (forward, target) in self.barrels.get(file.as_path()).into_iter().flatten() {
                 if let Some(taken) = taken(forward, &name) {
                     queue.push((target.clone(), taken.to_string()));

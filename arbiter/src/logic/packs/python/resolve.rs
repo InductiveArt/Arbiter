@@ -77,7 +77,7 @@ pub struct Modules<'graph> {
     packages: HashSet<&'graph Path>,
     // Each definition, by its file and its name.
     defined: HashMap<(&'graph Path, &'graph str), Vec<usize>>,
-    // What a generated module answers for.
+    // What a generated module is written from.
     contracts: Contracts<'graph>,
 }
 
@@ -105,7 +105,7 @@ impl<'graph> Modules<'graph> {
     }
 
     // The definitions a name reaches in a module as a file names it: the
-    // module's own, those of the contract it was generated from, or those of
+    // module's own, those of its contract when it writes none, or those of
     // the modules it takes the name from. Each file is asked for a name once,
     // since modules may take names from each other.
     pub fn definitions(
@@ -125,8 +125,10 @@ impl<'graph> Modules<'graph> {
                 .get(&(holder.file.as_path(), name))
                 .cloned()
                 .unwrap_or_default();
-            if let Some(contract) = &holder.contract {
-                own.extend(self.contracts.named(contract, name));
+            // A generated module may write no class out and build each as it
+            // runs. Its contract is the one place such a name is written.
+            if let Some(contract) = holder.contract.as_ref().filter(|_| own.is_empty()) {
+                own = self.contracts.named(contract, name);
             }
             if !own.is_empty() {
                 found.extend(own);
