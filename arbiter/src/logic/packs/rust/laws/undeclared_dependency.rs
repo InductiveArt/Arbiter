@@ -13,7 +13,7 @@ use crate::logic::packs::rust::reading::Reading;
 // A crate a use declaration enters through and the unit's own manifest does
 // not declare, named once per unit.
 pub fn instances(
-    readings: &[Reading],
+    readings: &[&Reading],
     repo: &Repo,
     declared: &HashMap<usize, Crates>,
 ) -> Vec<Finding> {

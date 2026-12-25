@@ -57,10 +57,10 @@ pub fn instances(readings: &[Reading], repo: &Repo, routes: &Routes) -> Vec<Find
         }
         false
     };
-    let held = |reading: &&Reading| {
+    let source = |reading: &&Reading| {
         let unit = repo.unit_of(&reading.file);
         let fixture = is_test(&repo.units[unit].path) || is_test(&reading.file);
-        !fixture && !reading.unjudged
+        reading.held && !fixture
     };
     let mut unnamed = BTreeSet::new();
     let mut findings = Vec::new();
@@ -70,7 +70,7 @@ pub fn instances(readings: &[Reading], repo: &Repo, routes: &Routes) -> Vec<Find
         |site: &Reading, construction: &str, asker: &Reading, types: &[String]| {
             for class in names.meant(site, construction) {
                 let (holder, _) = names.listed[class];
-                let Some(placed) = classes.get(&class).filter(|_| !holder.unjudged) else {
+                let Some(placed) = classes.get(&class).filter(|_| holder.held) else {
                     continue;
                 };
                 for asked in types {
@@ -93,12 +93,12 @@ pub fn instances(readings: &[Reading], repo: &Repo, routes: &Routes) -> Vec<Find
                 }
             }
         };
-    for reading in readings.iter().filter(held) {
+    for reading in readings.iter().filter(source) {
         for assign in &reading.doors.assigns {
             undeclared_door(reading, &assign.construction, reading, &assign.types);
         }
     }
-    for reading in readings.iter().filter(held) {
+    for reading in readings.iter().filter(source) {
         for callarg in &reading.doors.callargs {
             for function in names.meant(reading, &callarg.callee) {
                 let (asker, _) = names.listed[function];

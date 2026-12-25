@@ -10,8 +10,9 @@ use serde::Serialize;
 #[derive(Default, Serialize, Deserialize)]
 pub struct Reading {
     pub file: PathBuf,
-    // Whether the file is read for what it uses and held to nothing.
-    pub unjudged: bool,
+    // Whether what the file says is held against it, or it is read for what
+    // it uses alone.
+    pub held: bool,
     // The contract the file was generated from, by the path its head names.
     pub contract: Option<String>,
     pub imports: Vec<Import>,

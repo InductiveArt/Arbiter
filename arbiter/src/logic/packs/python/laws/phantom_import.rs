@@ -13,7 +13,7 @@ use crate::logic::packs::python::resolve::Modules;
 
 // A module generated from a contract the repository does not hold is told at
 // each import of it, never as a dead contract somewhere else.
-pub fn instances(judged: &[&Reading], readings: &[Reading], repo: &Repo) -> Vec<Finding> {
+pub fn instances(held: &[&Reading], readings: &[Reading], repo: &Repo) -> Vec<Finding> {
     let phantom: HashSet<&Path> = readings
         .iter()
         .filter(|reading| {
@@ -25,7 +25,7 @@ pub fn instances(judged: &[&Reading], readings: &[Reading], repo: &Repo) -> Vec<
     let modules = Modules::of(readings, HashMap::new(), Contracts::default());
     let mut told = BTreeSet::new();
     let mut findings = Vec::new();
-    for reading in judged {
+    for reading in held {
         let unit = repo.unit_of(&reading.file);
         if is_test(&repo.units[unit].path) {
             continue;

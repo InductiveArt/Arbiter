@@ -1621,11 +1621,8 @@ fn a_rust_name_from_generated_code_reaches_the_contract_it_was_generated_from() 
          inside its crate and from another"
     );
     assert!(
-        found
-            .defs
-            .iter()
-            .all(|def| !def.file.to_string_lossy().ends_with("app.v1.rs")),
-        "the generated file itself defines nothing"
+        found.edges.iter().all(|edge| edge.def == thing),
+        "where the contract stands, the code generated from it is passed by"
     );
     let _ = fs::remove_dir_all(&root);
 }

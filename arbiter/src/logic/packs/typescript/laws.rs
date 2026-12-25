@@ -38,24 +38,21 @@ const RESOLVE: [&str; 8] = [
 pub fn instances(readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding> {
     let routes = manifest_routes(root, repo);
     let defined = surface_definitions(root, &routes.surfaces);
-    // An unjudged file's imports reach and are held to nothing: the laws
-    // judging an import read the judged files, the law counting what is
-    // reached reads every one.
-    let judged: Vec<&Reading> = readings
-        .iter()
-        .filter(|reading| !reading.unjudged)
-        .collect();
-    let mut findings = reexport::instances(&judged, repo, &routes, &defined);
+    // What a file held to nothing imports is reached all the same: the laws
+    // judging an import read the held files, the law counting what is reached
+    // reads every one.
+    let held: Vec<&Reading> = readings.iter().filter(|reading| reading.held).collect();
+    let mut findings = reexport::instances(&held, repo, &routes, &defined);
     let declared = declared_packages(root, repo);
     findings.extend(undeclared_dependency::instances(
-        &judged, repo, &routes, &declared,
+        &held, repo, &routes, &declared,
     ));
-    findings.extend(phantom_import::instances(&judged, readings, repo, &routes));
+    findings.extend(phantom_import::instances(&held, readings, repo, &routes));
     findings.extend(unused_dependency::instances(
         readings, root, repo, &declared,
     ));
     findings.extend(undeclared_protocol::instances(readings, repo, &routes));
-    findings.extend(entry::instances(&judged, repo, &routes, &defined));
+    findings.extend(entry::instances(&held, repo, &routes, &defined));
     findings
 }
 

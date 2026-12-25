@@ -33,18 +33,10 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
     if !standing.offers() {
         return Some(Read::of(reading));
     }
-    let mut suppressions = Vec::new();
-    // A buf:lint:ignore comment quiets the rules it names, or all of them.
-    for captures in trees::matches(SUPPRESSIONS, &tree, source) {
-        for capture in captures {
-            let told = capture.text.trim_start_matches('/').trim().to_string();
-            let Some(rest) = told.strip_prefix("buf:lint:ignore") else {
-                continue;
-            };
-            let blanket = rest.trim().is_empty();
-            suppressions.push(Suppression::written(file, capture.line, told, blanket));
-        }
-    }
+    let quieted = match standing.held() {
+        true => suppressions(file, &tree, source),
+        false => Vec::new(),
+    };
     let mentions = mentions(&tree, source);
     let offered = definitions(&tree, source)
         .into_iter()
@@ -52,9 +44,22 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
         .collect();
     Some(Read {
         definitions: offered,
-        suppressions,
+        suppressions: quieted,
         ..Read::of(reading)
     })
+}
+
+// A buf:lint:ignore comment quiets the rules it names, or all of them.
+fn suppressions(file: &Path, tree: &Tree, source: &str) -> Vec<Suppression> {
+    trees::matches(SUPPRESSIONS, tree, source)
+        .into_iter()
+        .flatten()
+        .filter_map(|capture| {
+            let told = capture.text.trim_start_matches('/').trim().to_string();
+            let blanket = told.strip_prefix("buf:lint:ignore")?.trim().is_empty();
+            Some(Suppression::written(file, capture.line, told, blanket))
+        })
+        .collect()
 }
 
 fn definitions(tree: &Tree, source: &str) -> Vec<(String, usize)> {

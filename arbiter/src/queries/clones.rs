@@ -96,7 +96,7 @@ pub fn clones(found: &Graph) -> Vec<Group> {
         let Ok(source) = fs::read_to_string(found.root.join(file)) else {
             continue;
         };
-        if !Standing::of(file, &source, *language, &found.repo).offers() {
+        if !Standing::of(file, &source, *language, &found.repo).held() {
             continue;
         }
         for shape in language.shapes(file, &source) {

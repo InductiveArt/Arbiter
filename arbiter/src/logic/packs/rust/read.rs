@@ -39,7 +39,7 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
     let written = paths(tree.root_node(), source);
     let mut reading = Reading {
         file: file.to_path_buf(),
-        generated: !standing.offers(),
+        generated: !standing.held(),
         uses: written.uses,
         entries: written.entries,
         imports: written.imports,
@@ -68,16 +68,17 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
         .into_iter()
         .map(|included| folder.join(included))
         .collect();
-    // What a generator wrote is its generator's: read for what it uses,
-    // no finding lands in it, its suppressions never counted.
-    if reading.generated {
+    if !standing.offers() {
         return Some(Read::of(reading));
     }
-    let suppressions = suppressions(file, &tree, source);
+    let mut quieted = Vec::new();
     let mut violations = Vec::new();
-    for (asserted, line) in tautologies(tree.root_node(), source) {
-        let seen = Violation::at(line, Kind::Tautology(asserted));
-        violations.push(seen);
+    if standing.held() {
+        quieted = suppressions(file, &tree, source);
+        for (asserted, line) in tautologies(tree.root_node(), source) {
+            let seen = Violation::at(line, Kind::Tautology(asserted));
+            violations.push(seen);
+        }
     }
     let mentions = mentions(&tree, source);
     if standing.judged() {
@@ -108,7 +109,7 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
     Some(Read {
         definitions: offered,
         violations,
-        suppressions,
+        suppressions: quieted,
         ..Read::of(reading)
     })
 }

@@ -39,8 +39,8 @@ pub struct Def {
     pub line: usize,
     pub unit: usize,
     pub pack: usize,
-    // Whether the defining file itself uses the symbol, or a library its
-    // unit declares takes it by a mark.
+    // Whether the symbol lives without a user: its own file uses it, a
+    // library its unit declares takes it by a mark, or a generator wrote it.
     pub self_used: bool,
     pub marks: Vec<String>,
 }

@@ -39,7 +39,7 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
     let tree = trees::parse(&grammar(file), source)?;
     let mut reading = Reading {
         file: file.to_path_buf(),
-        unjudged: !standing.offers(),
+        held: standing.held(),
         contract: contract(source).map(str::to_string),
         ..Reading::default()
     };
@@ -49,9 +49,9 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
         }
         reading.imports.push(Import { from, name, line });
     }
-    // Only source passes a name on as its own offer: in any other file a
-    // name passed on is a name used.
-    if standing.judged() {
+    // A name source or a generator passes on is its own offer: in any other
+    // file a name passed on is a name used.
+    if matches!(standing, Standing::Source | Standing::Generated) {
         reading.forwards = forwards(&tree, source);
     } else {
         for forward in forwards(&tree, source) {
@@ -63,22 +63,25 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
         }
     }
     doors(tree.root_node(), source, &mut reading.doors);
-    if reading.unjudged {
+    if !standing.offers() {
         return Some(Read::of(reading));
     }
-    let suppressions = suppressions(file, &tree, source);
+    reading.default = trees::texts(DEFINITIONS, &tree, source, "default")
+        .into_iter()
+        .map(|(name, _)| name)
+        .next();
+    let mut quieted = Vec::new();
     let mut violations = Vec::new();
-    for (compared, line) in tautologies(tree.root_node(), source) {
-        let seen = Kind::Tautology(format!("asserts {compared} equals itself"));
-        violations.push(Violation::at(line, seen));
+    if reading.held {
+        quieted = suppressions(file, &tree, source);
+        for (compared, line) in tautologies(tree.root_node(), source) {
+            let seen = Kind::Tautology(format!("asserts {compared} equals itself"));
+            violations.push(Violation::at(line, seen));
+        }
     }
     let mentions = mentions(&tree, source);
     if standing.judged() {
         reading.reexports = reexports(&tree, source);
-        reading.default = trees::texts(DEFINITIONS, &tree, source, "default")
-            .into_iter()
-            .map(|(name, _)| name)
-            .next();
         violations.extend(hidden(&tree, source));
         for shape in import_shapes(&tree, source) {
             let names = usize::from(shape.default.is_some())
@@ -103,7 +106,7 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
     Some(Read {
         definitions: offered,
         violations,
-        suppressions,
+        suppressions: quieted,
         ..Read::of(reading)
     })
 }
