@@ -134,7 +134,7 @@ fn read_check(
         }) => Err(TaskFailure::from(
             "github annotations name their files whole or from the unit, so no root is read",
         )),
-        Some(CheckReading::GeneratedCode) => Ok((generated(check, exit)?, Vec::new())),
+        Some(CheckReading::GeneratedCode) => Ok((generated(folder, check, exit)?, Vec::new())),
     }
 }
 
@@ -150,9 +150,13 @@ fn exited(exit: &SubprocessExit, told: String) -> CheckVerdict {
 
 // The verdict of a check staging generated code: a program that did not
 // exit with 0 generated nothing to compare, and tells why itself; else the
-// check passes only when the unit's own code differs nowhere from the code
+// check passes only when the committed code differs nowhere from the code
 // staged, as the unit's language compares them.
-fn generated(check: &UnitCheck, exit: &SubprocessExit) -> Result<CheckVerdict, TaskFailure> {
+fn generated(
+    folder: &Folder,
+    check: &UnitCheck,
+    exit: &SubprocessExit,
+) -> Result<CheckVerdict, TaskFailure> {
     if !exit.exited_with_zero() {
         return Ok(exited(exit, exit.printed()));
     }
@@ -162,7 +166,7 @@ fn generated(check: &UnitCheck, exit: &SubprocessExit) -> Result<CheckVerdict, T
             check.language
         )));
     };
-    let drift = language.drift(&exit.staged, &check.subprocess.folder);
+    let drift = language.drift(&exit.staged, &folder.path, &check.subprocess.folder);
     Ok(CheckVerdict {
         passed: drift.problems.is_empty(),
         output: drift.problems.join("\n"),
@@ -591,9 +595,17 @@ mod tests {
     fn generated_code_passes_only_when_the_unit_s_own_differs_nowhere_from_the_code_staged() {
         let listed = listed("generated");
         for (file, content) in [
+            (
+                "same/buf.gen.yaml",
+                "plugins:\n  - local: gen\n    out: gen\n",
+            ),
             ("same/gen/shop_pb.ts", "generated"),
+            (
+                "stale/buf.gen.yaml",
+                "plugins:\n  - local: gen\n    out: gen\n",
+            ),
             ("stale/gen/shop_pb.ts", "edited by hand"),
-            ("stale/gen/old_pb.ts", "no longer generated"),
+            ("stale/gen/old_pb.ts", "// @generated\nno longer generated"),
         ] {
             let path = listed.join(file);
             fs::create_dir_all(path.parent().expect("a file sits in a folder"))
@@ -616,8 +628,8 @@ mod tests {
             },
             &checks,
             &[
-                staging("gen/shop_pb.ts", "generated"),
-                staging("gen/shop_pb.ts", "generated"),
+                staging("same/gen/shop_pb.ts", "generated"),
+                staging("stale/gen/shop_pb.ts", "generated"),
                 failing,
             ],
         )
@@ -628,8 +640,8 @@ mod tests {
                 verdict(true, ""),
                 verdict(
                     false,
-                    "gen/old_pb.ts is orphaned; no contract generates it\n\
-                     gen/shop_pb.ts drifted from what the contracts generate"
+                    "stale/gen/old_pb.ts is orphaned; no contract generates it\n\
+                     stale/gen/shop_pb.ts drifted from what the contracts generate"
                 ),
                 verdict(false, "plugin not found\n"),
             ],

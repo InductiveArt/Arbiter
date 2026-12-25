@@ -135,7 +135,7 @@ fn repair_units(
     let mut notes = context.substep("mend_files", |substep| mend_files(substep, folder, found))?;
     let regenerations = regenerations(folder, &found.units);
     let regenerated = context.substep("regenerate_code", |substep| {
-        regenerate_code(substep, &regenerations, staged)
+        regenerate_code(substep, folder, &regenerations, staged)
     })?;
     let units = repaired(found);
     let fixed = context.substep("fix_tools", |substep| {

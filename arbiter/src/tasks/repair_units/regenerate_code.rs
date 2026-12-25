@@ -1,9 +1,11 @@
 use std::fs;
+use std::path::Path;
 
 use task_runner::context::task_context::TaskContext;
 use task_runner::record::task_failure::TaskFailure;
 
 use crate::domain::check_outcome::CheckOutcome;
+use crate::domain::folder::Folder;
 use crate::domain::repairs::Repairs;
 use crate::domain::subprocess::SubprocessExit;
 use crate::tasks::list_regenerations::Regeneration;
@@ -18,9 +20,11 @@ use crate::tasks::repair_units::unrepaired;
 // regenerations are listed; a staging or a repair that did not succeed is
 // one outcome that did not pass, and what the repair left is the gate's to
 // compare. A language arbiter does not read fails the repair, as it fails
-// the gate's reading. A note names every file a regeneration changed.
+// the gate's reading. A note names every file a regeneration changed,
+// wherever in the listed folder its generators write.
 pub fn regenerate_code(
     context: &mut TaskContext,
+    folder: &Folder,
     regenerations: &[Regeneration],
     staged: &[SubprocessExit],
 ) -> Result<Repairs, TaskFailure> {
@@ -43,8 +47,8 @@ pub fn regenerate_code(
                     regeneration.language
                 )));
             };
-            let home = &regeneration.staging.folder;
-            let drift = language.drift(&exit.staged, home);
+            let home = &folder.path;
+            let drift = language.drift(&exit.staged, home, &regeneration.staging.folder);
             if drift.problems.is_empty() {
                 continue;
             }
@@ -62,7 +66,7 @@ pub fn regenerate_code(
                 }
             }
             let is = listed(context, home)?;
-            notes.extend(changed(regeneration.check, &regeneration.unit, &was, &is));
+            notes.extend(changed(regeneration.check, Path::new(""), &was, &is));
             told
         } else {
             Some((exit.printed(), 0.0))
@@ -99,13 +103,15 @@ mod tests {
     use task_runner::contract::TaskAttemptId;
 
     use super::regenerate_code;
+    use crate::domain::folder::Folder;
     use crate::domain::subprocess::Subprocess;
     use crate::domain::subprocess::SubprocessExit;
     use crate::logic::core::digest::Digest;
     use crate::tasks::list_regenerations::Regeneration;
 
-    // A place of its own per test: a unit under `work` holding the files
-    // given, beside the attempt's own folder.
+    // A place of its own per test: a listed folder whose unit `work` holds
+    // the files given and generates into `gen`, beside the attempt's own
+    // folder.
     fn ground(name: &str, held: &[(&str, &str)]) -> PathBuf {
         let root = env::temp_dir().join(format!(
             "arbiter-regenerate-{name}-{}-{}",
@@ -113,14 +119,20 @@ mod tests {
             RunId::next()
         ));
         fs::create_dir_all(root.join("attempt")).expect("the folder is made");
-        fs::create_dir_all(root.join("work")).expect("the folder is made");
-        for (path, content) in held {
-            let file = root.join("work").join(path);
+        let generation = ("buf.gen.yaml", "plugins:\n  - local: gen\n    out: gen\n");
+        for (path, content) in held.iter().chain([&generation]) {
+            let file = root.join("listed/work").join(path);
             fs::create_dir_all(file.parent().expect("a file sits in a folder"))
                 .expect("the folder is made");
             fs::write(file, content).expect("the file is written");
         }
         root
+    }
+
+    fn listed(root: &Path) -> Folder {
+        Folder {
+            path: root.join("listed"),
+        }
     }
 
     fn context(root: &Path) -> TaskContext {
@@ -136,7 +148,7 @@ mod tests {
             name: "stale-generated in work".to_string(),
             program: "sh".to_string(),
             arguments: vec!["-c".to_string(), script.to_string()],
-            folder: root.join("work"),
+            folder: root.join("listed/work"),
             configs: Vec::new(),
             cone: None,
             variables: BTreeMap::new(),
@@ -165,14 +177,14 @@ mod tests {
             stdout: String::new(),
             stderr: "the generator told why\n".to_string(),
             staged: vec![Digest::file(
-                Path::new("gen/shop_pb.ts"),
+                Path::new("work/gen/shop_pb.ts"),
                 content.as_bytes(),
             )],
         }
     }
 
     fn read(root: &Path, file: &str) -> Option<String> {
-        fs::read_to_string(root.join("work").join(file)).ok()
+        fs::read_to_string(root.join("listed/work").join(file)).ok()
     }
 
     #[test]
@@ -181,13 +193,17 @@ mod tests {
             "drifted",
             &[
                 ("gen/shop_pb.ts", "old"),
-                ("gen/gone_pb.ts", "no contract generates this"),
+                (
+                    "gen/gone_pb.ts",
+                    "// @generated\nno contract generates this",
+                ),
                 ("src/own.ts", "handwritten"),
             ],
         );
         let mut context = context(&root);
         let repairs = regenerate_code(
             &mut context,
+            &listed(&root),
             &[regeneration(&root, "printf new > gen/shop_pb.ts")],
             &[staged(0, "new")],
         )
@@ -215,6 +231,7 @@ mod tests {
         let mut context = context(&root);
         let repairs = regenerate_code(
             &mut context,
+            &listed(&root),
             &[regeneration(&root, "touch repaired")],
             &[staged(0, "same")],
         )
@@ -234,11 +251,15 @@ mod tests {
             "failed",
             &[
                 ("gen/shop_pb.ts", "old"),
-                ("gen/gone_pb.ts", "no contract generates this"),
+                (
+                    "gen/gone_pb.ts",
+                    "// @generated\nno contract generates this",
+                ),
             ],
         );
         let repairs = regenerate_code(
             &mut context(&root),
+            &listed(&root),
             &[
                 regeneration(&root, "touch repaired"),
                 regeneration(&root, "echo no plugin; exit 2"),
@@ -289,8 +310,13 @@ mod tests {
             language: "cobol",
             ..regeneration(&root, "touch repaired")
         };
-        let failed = regenerate_code(&mut context(&root), &[unknown], &[staged(0, "new")])
-            .expect_err("no language compares it");
+        let failed = regenerate_code(
+            &mut context(&root),
+            &listed(&root),
+            &[unknown],
+            &[staged(0, "new")],
+        )
+        .expect_err("no language compares it");
         assert_eq!(
             failed.reason,
             "no language named cobol compares its generated code"
@@ -302,8 +328,13 @@ mod tests {
     #[test]
     fn exits_that_do_not_match_the_regenerations_listed_fail_the_repair() {
         let root = ground("unmatched", &[]);
-        let failed = regenerate_code(&mut context(&root), &[regeneration(&root, "true")], &[])
-            .expect_err("the staging's exit is missing");
+        let failed = regenerate_code(
+            &mut context(&root),
+            &listed(&root),
+            &[regeneration(&root, "true")],
+            &[],
+        )
+        .expect_err("the staging's exit is missing");
         assert_eq!(
             failed.reason,
             "1 regenerations are listed, and the exits of 0 were handed"
