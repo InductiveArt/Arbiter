@@ -81,7 +81,8 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
         let unit = repo.unit_of(file);
         let standing = Standing::of(file, &source, languages[index], &repo);
         for mut read in packs[index].scan(file, &source, standing) {
-            read.self_used |= conventions::taken(&held, index, unit, &read.marks);
+            read.self_used |= standing == Standing::Generated
+                || conventions::taken(&held, index, unit, &read.marks);
             defs.push(Def::placed(read, file.clone(), unit, index));
         }
     }

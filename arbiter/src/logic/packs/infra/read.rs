@@ -5,11 +5,12 @@ use crate::logic::core::standing::Standing;
 use crate::logic::core::violation::Kind;
 use crate::logic::core::violation::Violation;
 
-// One manifest read as text, when it is judged as source: in a Kubernetes document,
-// each image it pulls by tag, then each name a comment gives that nothing in
-// it carries.
+// One manifest read as text, unless it is a test's: in a Kubernetes document,
+// each image it pulls by tag, whoever wrote it, since a rendered manifest
+// pulls as any other; then, judged as source, each name a comment gives that
+// nothing in it carries.
 pub fn read(source: &str, standing: Standing) -> Option<Vec<Violation>> {
-    if !standing.judged() {
+    if standing == Standing::Rooted {
         return None;
     }
     let mut violations = Vec::new();
@@ -51,9 +52,11 @@ pub fn read(source: &str, standing: Standing) -> Option<Vec<Violation>> {
         let seen = Violation::at(at + 1, Kind::FloatingImage(image));
         violations.push(seen);
     }
-    for (token, line) in prose::overreaches(&comments, &idents, &body) {
-        let seen = Violation::at(line, Kind::CommentOverreach(token));
-        violations.push(seen);
+    if standing.judged() {
+        for (token, line) in prose::overreaches(&comments, &idents, &body) {
+            let seen = Violation::at(line, Kind::CommentOverreach(token));
+            violations.push(seen);
+        }
     }
     Some(violations)
 }

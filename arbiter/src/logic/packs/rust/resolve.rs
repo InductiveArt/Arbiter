@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::collections::VecDeque;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -79,7 +80,8 @@ struct Modules<'graph> {
 
 impl<'graph> Modules<'graph> {
     // The definitions a name reaches in the module a file names: the module's
-    // own, or those of the modules it takes the name from.
+    // own, or those of the files it takes in whole and of the modules it takes
+    // the name from.
     fn definitions(
         &self,
         reading: &'graph Reading,
@@ -88,7 +90,8 @@ impl<'graph> Modules<'graph> {
         seen: &mut Seen<'graph>,
     ) -> Vec<usize> {
         let mut found = Vec::new();
-        for holder in self.holders(reading, module, seen) {
+        let mut holders = VecDeque::from(self.holders(reading, module, seen));
+        while let Some(holder) = holders.pop_front() {
             if !seen.insert((&holder.file, name.to_string())) {
                 continue;
             }
@@ -97,6 +100,8 @@ impl<'graph> Modules<'graph> {
                 found.extend(own);
                 continue;
             }
+            let included = holder.includes.iter();
+            holders.extend(included.filter_map(|file| self.readings.get(file.as_path())));
             for path in forwards(holder, name) {
                 if let Some((from, taken)) = path.rsplit_once("::") {
                     found.extend(self.definitions(holder, from, taken, seen));

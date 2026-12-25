@@ -44,7 +44,7 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
     let tree = trees::parse(&grammar(), source)?;
     let mut reading = Reading {
         file: file.to_path_buf(),
-        unjudged: !standing.offers(),
+        held: standing.held(),
         contract: contract(source).map(str::to_string),
         ..Reading::default()
     };
@@ -104,13 +104,16 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
         reading.chains.push(Chain { chain, line });
     }
     doors(tree.root_node(), source, &mut reading.doors);
-    if reading.unjudged {
+    if !standing.offers() {
         return Some(Read::of(reading));
     }
-    let suppressions = suppressions(file, &tree, source);
-    for (asserted, line) in tautologies(tree.root_node(), source) {
-        let seen = Violation::at(line, Kind::Tautology(asserted));
-        violations.push(seen);
+    let mut quieted = Vec::new();
+    if reading.held {
+        quieted = suppressions(file, &tree, source);
+        for (asserted, line) in tautologies(tree.root_node(), source) {
+            let seen = Violation::at(line, Kind::Tautology(asserted));
+            violations.push(seen);
+        }
     }
     let mentions = mentions(&tree, source);
     if judged {
@@ -147,7 +150,7 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
     Some(Read {
         definitions: offered,
         violations,
-        suppressions,
+        suppressions: quieted,
         ..Read::of(reading)
     })
 }

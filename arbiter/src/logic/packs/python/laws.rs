@@ -19,18 +19,15 @@ use crate::logic::packs::python::reading::Reading;
 
 // Every law the Python pack holds over its readings, in the order they are told.
 pub fn instances(readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding> {
-    // An unjudged file's imports reach and are held to nothing: the laws
-    // judging an import read the judged files, the law counting what is
-    // reached reads every one.
-    let judged: Vec<&Reading> = readings
-        .iter()
-        .filter(|reading| !reading.unjudged)
-        .collect();
+    // What a file held to nothing imports is reached all the same: the laws
+    // judging an import read the held files, the law counting what is reached
+    // reads every one.
+    let held: Vec<&Reading> = readings.iter().filter(|reading| reading.held).collect();
     let mut findings = reexport::instances(readings);
-    findings.extend(private_import::instances(&judged, repo));
+    findings.extend(private_import::instances(&held, repo));
     let declared = declared_distributions(root, repo);
-    findings.extend(undeclared_dependency::instances(&judged, repo, &declared));
-    findings.extend(phantom_import::instances(&judged, readings, repo));
+    findings.extend(undeclared_dependency::instances(&held, repo, &declared));
+    findings.extend(phantom_import::instances(&held, readings, repo));
     findings.extend(unused_dependency::instances(
         readings, root, repo, &declared,
     ));

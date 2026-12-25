@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::logic::core::generated::contract;
 use crate::logic::core::generated::marked;
 use crate::logic::core::language::Language;
 use crate::logic::core::repository::Repo;
@@ -13,9 +14,13 @@ pub enum Standing {
     // repository, so it lives without a user, and a file of the repository
     // may still reach it. It is held to the laws a test is held to.
     Rooted,
-    // Read for what it uses and judged by nothing: it offers no name, no
-    // finding lands in it and no measure counts it. What a generator wrote
-    // stands so in every language, its contract being the surface.
+    // What a generator wrote and defines there: a file of the repository may
+    // reach it, and no person deletes a part of it or answers for what it
+    // says, so it lives without a user and no law or measure is held to it.
+    Generated,
+    // Read for what it uses alone, and held to nothing: it offers no name.
+    // What a generator wrote from a contract stands so, the contract being
+    // the surface.
     Unjudged,
 }
 
@@ -23,8 +28,10 @@ impl Standing {
     // How a file of a language stands in its repository.
     pub fn of(file: &Path, source: &str, language: &dyn Language, repo: &Repo) -> Standing {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
-        if marked(source) || language.unjudged(&name) {
+        if language.unjudged(&name) || contract(source).is_some() {
             Standing::Unjudged
+        } else if marked(source) {
+            Standing::Generated
         } else if repo.rooted(file) {
             Standing::Rooted
         } else {
@@ -35,6 +42,12 @@ impl Standing {
     // Whether the file is held to the laws its language holds source to.
     pub fn judged(self) -> bool {
         self == Standing::Source
+    }
+
+    // Whether anything the file says is held against whoever wrote it: a
+    // finding, a suppression, a measure.
+    pub fn held(self) -> bool {
+        matches!(self, Standing::Source | Standing::Rooted)
     }
 
     // Whether what the file defines enters the graph.

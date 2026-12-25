@@ -8,7 +8,7 @@ use serde::Serialize;
 #[derive(Default, Serialize, Deserialize)]
 pub struct Reading {
     pub file: PathBuf,
-    // Whether a generator wrote the file: read for what it uses, nothing more.
+    // Whether a generator wrote the file.
     pub generated: bool,
     pub uses: Vec<Use>,
     pub entries: Vec<Entry>,

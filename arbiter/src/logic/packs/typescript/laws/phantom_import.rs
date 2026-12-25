@@ -11,7 +11,7 @@ use crate::logic::packs::typescript::routes::Routes;
 // A module generated from a contract the repository does not hold is told at
 // each import of it, never left to read as dead code.
 pub fn instances(
-    judged: &[&Reading],
+    held: &[&Reading],
     readings: &[Reading],
     repo: &Repo,
     routes: &Routes,
@@ -26,7 +26,7 @@ pub fn instances(
         .collect();
     let mut told = BTreeSet::new();
     let mut findings = Vec::new();
-    for (file, from, line) in judged.iter().flat_map(|reading| {
+    for (file, from, line) in held.iter().flat_map(|reading| {
         reading
             .imports
             .iter()

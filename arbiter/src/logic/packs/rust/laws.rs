@@ -15,9 +15,16 @@ use crate::logic::packs::rust::reading::Reading;
 
 // Every law the Rust pack holds over its readings, in the order they are told.
 pub fn instances(readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding> {
+    // What a generated file imports is reached all the same: the law judging
+    // an import reads what people wrote, the law counting what is reached
+    // reads every file.
+    let written: Vec<&Reading> = readings
+        .iter()
+        .filter(|reading| !reading.generated)
+        .collect();
     let mut findings = reexport::instances(readings);
     let declared = declared_crates(root, repo);
-    findings.extend(undeclared_dependency::instances(readings, repo, &declared));
+    findings.extend(undeclared_dependency::instances(&written, repo, &declared));
     findings.extend(unused_dependency::instances(
         readings, root, repo, &declared,
     ));
