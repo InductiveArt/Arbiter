@@ -3,10 +3,10 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
+use crate::logic::core::contracts::Contracts;
 use crate::logic::core::definition::Def;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::repository::Repo;
-use crate::logic::packs::typescript::paths::contract;
 use crate::logic::packs::typescript::reading::Forward;
 use crate::logic::packs::typescript::reading::Reading;
 use crate::logic::packs::typescript::routes::manifest_routes;
@@ -28,7 +28,7 @@ pub fn edges(
         let names = offered.entry(&def.file).or_default();
         names.push((def.name.as_str(), index));
     }
-    let modules = Modules::of(readings, &routes, offered);
+    let modules = Modules::of(readings, &routes, offered, Contracts::of(defs));
     let mut edges = Vec::new();
     for (file, from, name, line) in readings.iter().flat_map(|reading| {
         reading
@@ -36,16 +36,6 @@ pub fn edges(
             .iter()
             .map(move |import| (&reading.file, &import.from, &import.name, &import.line))
     }) {
-        // A generated module answers for the contract it was generated from, so a
-        // name taken from one reaches the matching definition in the proto file.
-        if let Some(contract) = contract(from) {
-            let ending = format!("/{contract}.proto");
-            for (index, def) in defs.iter().enumerate() {
-                if def.name == *name && def.file.to_string_lossy().ends_with(&ending) {
-                    edges.push(Edge::used(index, file, *line, repo));
-                }
-            }
-        }
         if let Some(entry) = routes.lead(file, from).file() {
             for index in modules.definitions(entry, name) {
                 edges.push(Edge::used(index, file, *line, repo));
@@ -64,6 +54,10 @@ pub struct Modules<'graph> {
     defaults: HashMap<&'graph Path, &'graph str>,
     // Each name a barrel forwards, with the file it takes it from.
     barrels: HashMap<&'graph Path, Vec<(&'graph Forward, PathBuf)>>,
+    // The contract each generated file answers for, by the path its head
+    // names.
+    generated: HashMap<&'graph Path, &'graph str>,
+    contracts: Contracts<'graph>,
 }
 
 impl<'graph> Modules<'graph> {
@@ -71,6 +65,7 @@ impl<'graph> Modules<'graph> {
         readings: &'graph [Reading],
         routes: &Routes,
         offered: HashMap<&'graph Path, Vec<(&'graph str, usize)>>,
+        contracts: Contracts<'graph>,
     ) -> Modules<'graph> {
         let mut barrels: HashMap<&Path, Vec<(&Forward, PathBuf)>> = HashMap::new();
         for reading in readings {
@@ -85,15 +80,21 @@ impl<'graph> Modules<'graph> {
             .iter()
             .filter_map(|reading| Some((reading.file.as_path(), reading.default.as_deref()?)))
             .collect();
+        let generated = readings
+            .iter()
+            .filter_map(|reading| Some((reading.file.as_path(), reading.contract.as_deref()?)))
+            .collect();
         Modules {
             offered,
             defaults,
             barrels,
+            generated,
+            contracts,
         }
     }
 
     // The definitions a name reaches from an entry, passing through every
-    // barrel under the name each takes it by.
+    // barrel under the name each takes it by; a star reaches each one there.
     pub fn definitions(&self, entry: PathBuf, name: &str) -> Vec<usize> {
         let mut queue = vec![(entry, name.to_string())];
         let mut seen = HashSet::new();
@@ -114,6 +115,16 @@ impl<'graph> Modules<'graph> {
                     })
                     .map(|(_, place)| *place),
             );
+            if let Some(contract) = self.generated.get(file.as_path()) {
+                match wanted {
+                    Some("*") => {
+                        let held = self.contracts.definitions(contract);
+                        found.extend(held.into_iter().map(|(place, _)| place));
+                    }
+                    Some(name) => found.extend(self.contracts.named(contract, name)),
+                    None => {}
+                }
+            }
             for (forward, target) in self.barrels.get(file.as_path()).into_iter().flatten() {
                 if let Some(taken) = taken(forward, &name) {
                     queue.push((target.clone(), taken.to_string()));

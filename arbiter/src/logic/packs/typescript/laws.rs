@@ -13,7 +13,6 @@ use std::path::Path;
 use crate::domain::finding::Finding;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::toolchains::command;
-use crate::logic::packs::typescript::language::unjudged;
 use crate::logic::packs::typescript::language::MANIFEST;
 use crate::logic::packs::typescript::packages::declared_packages;
 use crate::logic::packs::typescript::reading::Reading;
@@ -39,19 +38,19 @@ const RESOLVE: [&str; 8] = [
 pub fn instances(readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding> {
     let routes = manifest_routes(root, repo);
     let defined = surface_definitions(root, &routes.surfaces);
-    let mut findings = reexport::instances(readings, repo, &routes, &defined);
     // An unjudged file's imports reach and are held to nothing: the laws
     // judging an import read the judged files, the law counting what is
     // reached reads every one.
     let judged: Vec<&Reading> = readings
         .iter()
-        .filter(|reading| !unjudged(&reading.file.to_string_lossy()))
+        .filter(|reading| !reading.unjudged)
         .collect();
+    let mut findings = reexport::instances(&judged, repo, &routes, &defined);
     let declared = declared_packages(root, repo);
     findings.extend(undeclared_dependency::instances(
         &judged, repo, &routes, &declared,
     ));
-    findings.extend(phantom_import::instances(&judged, repo, &routes));
+    findings.extend(phantom_import::instances(&judged, readings, repo, &routes));
     findings.extend(unused_dependency::instances(
         readings, root, repo, &declared,
     ));

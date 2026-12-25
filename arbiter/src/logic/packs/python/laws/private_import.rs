@@ -12,7 +12,7 @@ use crate::logic::packs::python::reading::Reading;
 // A module or package named with a leading underscore is the interior of the
 // package holding it: entered from inside that package, never from beside it.
 // The type checker already holds a private name; the module it leaves open.
-pub fn instances(readings: &[Reading], repo: &Repo) -> Vec<Finding> {
+pub fn instances(readings: &[&Reading], repo: &Repo) -> Vec<Finding> {
     let mut findings = Vec::new();
     for reading in readings {
         let mut seen = BTreeSet::new();

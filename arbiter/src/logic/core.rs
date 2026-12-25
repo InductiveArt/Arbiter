@@ -7,6 +7,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod allowlist;
 pub mod cone;
+pub mod contracts;
 pub mod conventions;
 pub mod declarations;
 pub mod definition;

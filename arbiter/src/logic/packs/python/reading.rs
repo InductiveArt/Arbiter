@@ -8,6 +8,10 @@ use serde::Serialize;
 #[derive(Default, Serialize, Deserialize)]
 pub struct Reading {
     pub file: PathBuf,
+    // Whether the file is read for what it uses and held to nothing.
+    pub unjudged: bool,
+    // The contract the file was generated from, by the path its head names.
+    pub contract: Option<String>,
     pub imports: Vec<Import>,
     // The names a package's init file imports while being a surface, which
     // it then offers as its own.

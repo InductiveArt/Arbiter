@@ -80,10 +80,6 @@ impl Language for Python {
         language::OUTPUTS
     }
 
-    fn unjudged(&self, name: &str) -> bool {
-        language::generated(name)
-    }
-
     fn axioms(&self) -> &'static [&'static str] {
         language::AXIOMS
     }

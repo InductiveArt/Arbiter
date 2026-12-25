@@ -76,8 +76,3 @@ pub fn grammar() -> Language {
 pub fn handles(name: &str) -> bool {
     name.ends_with(".py")
 }
-
-// What protobuf's generators write for Python, by file name.
-pub fn generated(name: &str) -> bool {
-    name.ends_with("_pb2.py") || name.ends_with("_pb2_grpc.py") || name.ends_with("_pb2.pyi")
-}

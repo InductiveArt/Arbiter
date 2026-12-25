@@ -10,7 +10,6 @@ use std::path::Path;
 use tree_sitter::Tree;
 
 use crate::logic::core::definition::Definition;
-use crate::logic::core::generated::marked;
 use crate::logic::core::prose;
 use crate::logic::core::reader::Read;
 use crate::logic::core::standing::Standing;
@@ -40,6 +39,7 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
     let written = paths(tree.root_node(), source);
     let mut reading = Reading {
         file: file.to_path_buf(),
+        generated: !standing.offers(),
         uses: written.uses,
         entries: written.entries,
         imports: written.imports,
@@ -70,8 +70,7 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
         .collect();
     // What a generator wrote is its generator's: read for what it uses,
     // no finding lands in it, its suppressions never counted.
-    if marked(source) {
-        reading.generated = true;
+    if reading.generated {
         return Some(Read::of(reading));
     }
     let suppressions = suppressions(file, &tree, source);
@@ -79,13 +78,6 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
     for (asserted, line) in tautologies(tree.root_node(), source) {
         let seen = Violation::at(line, Kind::Tautology(asserted));
         violations.push(seen);
-    }
-    if !standing.offers() {
-        return Some(Read {
-            violations,
-            suppressions,
-            ..Read::of(reading)
-        });
     }
     let mentions = mentions(&tree, source);
     if standing.judged() {

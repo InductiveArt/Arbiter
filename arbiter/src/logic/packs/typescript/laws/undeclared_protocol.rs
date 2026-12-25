@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use crate::domain::finding::Finding;
+use crate::logic::core::contracts::Contracts;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::packs::typescript::reading::Asking;
@@ -56,9 +57,10 @@ pub fn instances(readings: &[Reading], repo: &Repo, routes: &Routes) -> Vec<Find
         }
         false
     };
-    let fixture = |file: &Path| {
-        let unit = repo.unit_of(file);
-        is_test(&repo.units[unit].path) || is_test(file)
+    let held = |reading: &&Reading| {
+        let unit = repo.unit_of(&reading.file);
+        let fixture = is_test(&repo.units[unit].path) || is_test(&reading.file);
+        !fixture && !reading.unjudged
     };
     let mut unnamed = BTreeSet::new();
     let mut findings = Vec::new();
@@ -67,7 +69,8 @@ pub fn instances(readings: &[Reading], repo: &Repo, routes: &Routes) -> Vec<Find
     let mut undeclared_door =
         |site: &Reading, construction: &str, asker: &Reading, types: &[String]| {
             for class in names.meant(site, construction) {
-                let Some(placed) = classes.get(&class) else {
+                let (holder, _) = names.listed[class];
+                let Some(placed) = classes.get(&class).filter(|_| !holder.unjudged) else {
                     continue;
                 };
                 for asked in types {
@@ -77,7 +80,7 @@ pub fn instances(readings: &[Reading], repo: &Repo, routes: &Routes) -> Vec<Find
                         }
                         if unnamed.insert((class, door)) {
                             findings.push(Finding::integrity(
-                                &names.listed[class].0.file,
+                                &holder.file,
                                 placed.line,
                                 "undeclared-protocol",
                                 format!(
@@ -90,12 +93,12 @@ pub fn instances(readings: &[Reading], repo: &Repo, routes: &Routes) -> Vec<Find
                 }
             }
         };
-    for reading in readings.iter().filter(|reading| !fixture(&reading.file)) {
+    for reading in readings.iter().filter(held) {
         for assign in &reading.doors.assigns {
             undeclared_door(reading, &assign.construction, reading, &assign.types);
         }
     }
-    for reading in readings.iter().filter(|reading| !fixture(&reading.file)) {
+    for reading in readings.iter().filter(held) {
         for callarg in &reading.doors.callargs {
             for function in names.meant(reading, &callarg.callee) {
                 let (asker, _) = names.listed[function];
@@ -142,7 +145,7 @@ impl<'graph> Names<'graph> {
         Names {
             listed,
             places,
-            modules: Modules::of(readings, routes, offered),
+            modules: Modules::of(readings, routes, offered, Contracts::default()),
             routes,
         }
     }
