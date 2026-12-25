@@ -36,7 +36,7 @@ pub fn check(root: &Path, folder: &Path, notes: &mut Vec<String>) -> Option<Drif
         ));
         return None;
     }
-    let cone = cone(folder, &image);
+    let cone = cone(&[folder], &image);
     Some(DriftCheck {
         check: CHECK,
         subprocess: buf(&["breaking", "--against", &image.to_string_lossy()]).subprocess(
@@ -78,24 +78,26 @@ pub fn references(root: &Path, repo: &Repo) -> Vec<Reference> {
     references
 }
 
-// One digest over everything buf reads of a unit's contracts, and one file
-// read beside them: the module config, the lock, every contract under the
-// folder, then the file beside, each by its path and its content, the
-// contracts in the order of their paths. A file not there counts by its path
-// alone.
-pub fn cone(folder: &Path, beside: &Path) -> String {
-    let mut contracts: Vec<PathBuf> = files_under(folder, folder)
-        .into_iter()
-        .filter(|file| handles(&file.to_string_lossy()))
-        .collect();
-    contracts.sort();
+// One digest over everything buf reads of the contracts under each folder,
+// and one file read beside them: for every folder its module config, its
+// lock and every contract under it, then the file beside, each by its path
+// and its content, the contracts in the order of their paths. A file not
+// there counts by its path alone.
+pub fn cone(folders: &[&Path], beside: &Path) -> String {
     let mut digest = Digest::new();
-    for file in [MANIFEST, LOCK]
-        .map(PathBuf::from)
-        .into_iter()
-        .chain(contracts)
-    {
-        eaten(&mut digest, &file, &folder.join(&file));
+    for folder in folders {
+        let mut contracts: Vec<PathBuf> = files_under(folder, folder)
+            .into_iter()
+            .filter(|file| handles(&file.to_string_lossy()))
+            .collect();
+        contracts.sort();
+        for file in [MANIFEST, LOCK]
+            .map(PathBuf::from)
+            .into_iter()
+            .chain(contracts)
+        {
+            eaten(&mut digest, &file, &folder.join(&file));
+        }
     }
     eaten(&mut digest, beside, beside);
     digest.hex()
@@ -176,7 +178,7 @@ mod tests {
         assert_eq!(held.subprocess.folder, root.join("signed"));
         assert_eq!(
             held.subprocess.cone,
-            Some(cone(&root.join("signed"), &image))
+            Some(cone(&[&root.join("signed")], &image))
         );
         assert!(held.reading.is_none(), "how buf exits tells the break");
         assert!(
@@ -207,30 +209,30 @@ mod tests {
             ],
         );
         let beside = root.join("image.binpb");
-        let first = cone(&root, &beside);
+        let first = cone(&[&root], &beside);
         assert_eq!(
-            cone(&root, &beside),
+            cone(&[&root], &beside),
             first,
             "the same files digest the same"
         );
 
         fs::write(root.join("gen/shop_pb.ts"), "edited").expect("a file is written");
-        assert_eq!(cone(&root, &beside), first, "generated code is not read");
+        assert_eq!(cone(&[&root], &beside), first, "generated code is not read");
 
         fs::write(
             root.join("shop.proto"),
             "syntax = \"proto3\";\nmessage A {}\n",
         )
         .expect("a file is written");
-        let contract = cone(&root, &beside);
+        let contract = cone(&[&root], &beside);
         assert_ne!(contract, first);
 
         fs::write(root.join("buf.lock"), "deps: []\n").expect("a file is written");
-        let lock = cone(&root, &beside);
+        let lock = cone(&[&root], &beside);
         assert_ne!(lock, contract);
 
         fs::write(&beside, "signed again").expect("a file is written");
-        assert_ne!(cone(&root, &beside), lock);
+        assert_ne!(cone(&[&root], &beside), lock);
         let _ = fs::remove_dir_all(&root);
     }
 

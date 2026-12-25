@@ -69,8 +69,8 @@ impl Language for Proto {
             .collect()
     }
 
-    fn drift(&self, staged: &[File], folder: &Path) -> Drift {
-        generation::drift(staged, folder)
+    fn drift(&self, staged: &[File], root: &Path, folder: &Path) -> Drift {
+        generation::drift(staged, root, folder)
     }
 
     fn references(&self, root: &Path, repo: &Repo) -> Vec<Reference> {

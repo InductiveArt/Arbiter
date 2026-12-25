@@ -1,5 +1,7 @@
+use std::collections::BTreeSet;
 use std::collections::HashSet;
 use std::fs;
+use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -22,14 +24,13 @@ const CHECK: &str = "stale-generated";
 // The config saying which generators run and where their output lands.
 pub const GENERATION: &str = "buf.gen.yaml";
 
-// What protobuf code generators name their output, in every language a pack reads.
-const GENERATED: [&str; 5] = ["_pb2.py", "_pb2.pyi", "_pb2_grpc.py", "_pb.ts", ".pb.ts"];
-
 // The check holding the committed generated code of a unit with a generation
 // config to what its contracts generate now: buf generating into a staging
 // folder, read as generated code, and buf generating in place as its repair.
-// Its cone is what the generation reads: the contracts of the workspace
-// around the unit, any of which a generated one may import, and the
+// The code is staged where the unit sits in the listed folder, so an `out`
+// climbing to a sibling of the unit lands inside the staging and is compared
+// as any other. Its cone is what the generation reads: the contracts of each
+// workspace it reads from, any of which a generated one may import, and the
 // generation config. A plugin run here is read too, from the files of the
 // machine, so the unit's own cone joins it then; plugins all run on a
 // registry's servers leave the same contracts never generated twice,
@@ -38,7 +39,12 @@ pub fn check(root: &Path, folder: &Path, own_cone: &str) -> Option<DriftCheck> {
     let generation = folder.join(GENERATION);
     let config = fs::read_to_string(&generation).ok()?;
     let name = named(CHECK, root, folder);
-    let read = cone(&workspace(root, folder), &generation);
+    let unit = folder.strip_prefix(root).unwrap_or(folder);
+    let workspaces = workspaces(root, unit, &config);
+    let read = cone(
+        &workspaces.iter().map(PathBuf::as_path).collect::<Vec<_>>(),
+        &generation,
+    );
     let cone = if remote_only(&config) {
         read
     } else {
@@ -47,9 +53,10 @@ pub fn check(root: &Path, folder: &Path, own_cone: &str) -> Option<DriftCheck> {
         digest.eat(own_cone.as_bytes());
         digest.hex()
     };
+    let staging = Path::new(STAGED).join(unit);
     Some(DriftCheck {
         check: CHECK,
-        subprocess: buf(&["generate", "--output", STAGED]).subprocess(
+        subprocess: buf(&["generate", "--output", &staging.to_string_lossy()]).subprocess(
             name.clone(),
             folder,
             Some(&cone),
@@ -67,32 +74,44 @@ pub struct Plugin {
     pub remote: bool,
 }
 
+// Each line of the config saying `key: value`, the dash of a list dropped:
+// the line, counted from one, the key and the value without its quotes.
+fn entries(config: &str) -> impl Iterator<Item = (usize, &str, &str)> {
+    config.lines().enumerate().filter_map(|(at, line)| {
+        let entry = line.trim_start();
+        let entry = entry.strip_prefix("- ").unwrap_or(entry);
+        let (key, value) = entry.split_once(':')?;
+        Some((at + 1, key.trim(), value.trim().trim_matches(['"', '\''])))
+    })
+}
+
+// Every value the config gives one key, in the order written.
+fn values<'config>(config: &'config str, key: &'config str) -> impl Iterator<Item = &'config str> {
+    entries(config)
+        .filter(move |(_, named, _)| *named == key)
+        .map(|(_, _, value)| value)
+}
+
 // Every plugin the config names, in the order written. One under `remote:`,
 // or a `plugin:` or `name:` of version 1 naming one by its host, runs on a
 // registry's servers; one under `local:`, `protoc_builtin:` or `path:`, or
 // named bare, runs here.
 pub fn plugins(config: &str) -> Vec<Plugin> {
-    let mut plugins = Vec::new();
-    for (at, line) in config.lines().enumerate() {
-        let entry = line.trim_start();
-        let entry = entry.strip_prefix("- ").unwrap_or(entry);
-        let Some((key, value)) = entry.split_once(':') else {
-            continue;
-        };
-        let named = value.trim().trim_matches(['"', '\'']).to_string();
-        let remote = match key.trim() {
-            "remote" => true,
-            "plugin" | "name" => named.contains('/'),
-            "local" | "protoc_builtin" | "path" => false,
-            _ => continue,
-        };
-        plugins.push(Plugin {
-            line: at + 1,
-            named,
-            remote,
-        });
-    }
-    plugins
+    entries(config)
+        .filter_map(|(line, key, named)| {
+            let remote = match key {
+                "remote" => true,
+                "plugin" | "name" => named.contains('/'),
+                "local" | "protoc_builtin" | "path" => false,
+                _ => return None,
+            };
+            Some(Plugin {
+                line,
+                named: named.to_string(),
+                remote,
+            })
+        })
+        .collect()
 }
 
 // Whether every plugin the config names runs on a registry's servers; a
@@ -102,9 +121,47 @@ fn remote_only(config: &str) -> bool {
     !plugins.is_empty() && plugins.iter().all(|plugin| plugin.remote)
 }
 
-// The folder buf takes as the workspace of a generation started in the
-// unit: the nearest one at or above it, within the listed folder, holding a
-// buf.yaml, or the unit itself when none does.
+// Where a path the unit's config names lands, by its path from the listed
+// folder; nowhere when it climbs out of the listed folder or starts at the
+// machine's own root.
+fn landed(unit: &Path, named: &str) -> Option<PathBuf> {
+    let mut landing = unit.to_path_buf();
+    for component in Path::new(named).components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !landing.pop() {
+                    return None;
+                }
+            }
+            Component::Normal(part) => landing.push(part),
+            Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    Some(landing)
+}
+
+// The workspaces the generation of a unit reads contracts from, each once:
+// the one around every directory its config names as an input, or around
+// the unit when it names none. A directory outside the listed folder holds
+// no contract of the repository.
+fn workspaces(root: &Path, unit: &Path, config: &str) -> BTreeSet<PathBuf> {
+    let inputs: Vec<PathBuf> = values(config, "directory")
+        .filter_map(|input| landed(unit, input))
+        .collect();
+    let read = if inputs.is_empty() {
+        vec![unit.to_path_buf()]
+    } else {
+        inputs
+    };
+    read.iter()
+        .map(|input| workspace(root, &root.join(input)))
+        .collect()
+}
+
+// The folder buf takes as the workspace of contracts read from a folder:
+// the nearest one at or above it, within the listed folder, holding a
+// buf.yaml, or the folder itself when none does.
 fn workspace(root: &Path, folder: &Path) -> PathBuf {
     folder
         .ancestors()
@@ -114,19 +171,32 @@ fn workspace(root: &Path, folder: &Path) -> PathBuf {
         .to_path_buf()
 }
 
-// How the unit's own generated code differs from what its contracts
-// generate now, as staged: every staged file the unit lacks or holds with
-// another content, and every file of the unit no contract generates any
-// more. The staged files are told by digest, so a generation replayed from
-// the cache is compared as a fresh one is.
-pub fn drift(staged: &[File], folder: &Path) -> Drift {
+// How the generated code a unit's generation commits differs from what its
+// contracts generate now, as staged, every file by its path from the listed
+// folder: each staged file not committed or committed with another content,
+// each committed file no contract generates any more, and each `out`
+// leaving the listed folder, where nothing is staged and nothing compared.
+// The staged files are told by digest, so a generation replayed from the
+// cache is compared as a fresh one is.
+pub fn drift(staged: &[File], root: &Path, folder: &Path) -> Drift {
+    let config = fs::read_to_string(folder.join(GENERATION)).unwrap_or_default();
+    let unit = folder.strip_prefix(root).unwrap_or(folder);
     let staged: Vec<&File> = staged
         .iter()
         .filter(|file| !under_unread(&file.path))
         .collect();
     let mut problems = Vec::new();
+    let mut outputs = Vec::new();
+    for out in values(&config, "out") {
+        match landed(unit, out) {
+            Some(output) => outputs.push(output),
+            None => problems.push(format!(
+                "out: {out} leaves the repository; nothing holds what is generated there"
+            )),
+        }
+    }
     for file in &staged {
-        match fs::read(folder.join(&file.path)) {
+        match fs::read(root.join(&file.path)) {
             Err(_) => problems.push(format!(
                 "{} is missing; the contracts generate it",
                 file.path.to_string_lossy()
@@ -139,7 +209,7 @@ pub fn drift(staged: &[File], folder: &Path) -> Drift {
         }
     }
     let fresh: HashSet<&Path> = staged.iter().map(|file| file.path.as_path()).collect();
-    let orphans = orphans(&fresh, folder);
+    let orphans = orphans(&fresh, root, &outputs);
     for orphan in &orphans {
         problems.push(format!(
             "{} is orphaned; no contract generates it",
@@ -150,24 +220,26 @@ pub fn drift(staged: &[File], folder: &Path) -> Drift {
     Drift { problems, orphans }
 }
 
-// The unit's files named like generated code, or Rust marked as generated,
-// that no contract generates any more, in the order of their paths.
-fn orphans(fresh: &HashSet<&Path>, folder: &Path) -> Vec<PathBuf> {
-    let mut orphans: Vec<PathBuf> = files_under(folder, folder)
+// The files under the folders a generation writes into that a generator
+// wrote and no contract generates any more, in the order of their paths. A
+// file with no mark of its own is its generator's when one marked shares
+// its name, as a stub shares its module's.
+fn orphans(fresh: &HashSet<&Path>, root: &Path, outputs: &[PathBuf]) -> Vec<PathBuf> {
+    let written: BTreeSet<PathBuf> = outputs
+        .iter()
+        .flat_map(|output| files_under(root, &root.join(output)))
+        .collect();
+    let generated: HashSet<PathBuf> = written
+        .iter()
+        .filter(|file| fs::read_to_string(root.join(file)).is_ok_and(|source| marked(&source)))
+        .map(|file| file.with_extension(""))
+        .collect();
+    written
         .into_iter()
         .filter(|file| {
-            let name = file
-                .file_name()
-                .map(|name| name.to_string_lossy().to_string())
-                .unwrap_or_default();
-            let rust = name.ends_with(".rs")
-                && fs::read_to_string(folder.join(file)).is_ok_and(|source| marked(&source));
-            (rust || GENERATED.iter().any(|suffix| name.ends_with(suffix)))
-                && !fresh.contains(file.as_path())
+            generated.contains(&file.with_extension("")) && !fresh.contains(file.as_path())
         })
-        .collect();
-    orphans.sort();
-    orphans
+        .collect()
 }
 
 #[cfg(test)]
@@ -227,12 +299,13 @@ mod tests {
         assert_eq!(held.subprocess.folder, unit);
         assert_eq!(
             held.subprocess.arguments[2..],
-            ["generate", "--output", "{staged}"]
+            ["generate", "--output", "{staged}/api"],
+            "the code is staged where the unit sits in the listed folder"
         );
         assert!(held.subprocess.stages());
         assert_eq!(
             held.subprocess.cone,
-            Some(cone(&unit, &unit.join("buf.gen.yaml"))),
+            Some(cone(&[&unit], &unit.join("buf.gen.yaml"))),
             "the cone of a remote generation is the contracts and config it reads"
         );
         assert_eq!(held.reading, Some(CheckReading::GeneratedCode));
@@ -353,68 +426,172 @@ mod tests {
     }
 
     #[test]
+    fn a_generation_reading_a_folder_beside_the_unit_is_chilled_by_its_contracts() {
+        let root = folder("beside");
+        planted(&root, "contracts/buf.yaml", "version: v2\n");
+        planted(&root, "contracts/shop.proto", "syntax = \"proto3\";\n");
+        planted(
+            &root,
+            "server/buf.gen.yaml",
+            "version: v2\ninputs:\n  - directory: ../contracts\nplugins:\n  \
+             - remote: buf.build/bufbuild/es\n    out: gen\n",
+        );
+        let unit = root.join("server");
+        let cone_now = || {
+            check(&root, &unit, "own")
+                .expect("the unit generates")
+                .subprocess
+                .cone
+        };
+
+        let before = cone_now();
+        planted(
+            &root,
+            "contracts/shop.proto",
+            "syntax = \"proto3\";\nmessage Order {}\n",
+        );
+
+        assert_ne!(
+            cone_now(),
+            before,
+            "a contract read from a named input chills the generation"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // A generation config naming no plugin of its own, writing where told.
+    fn writing(outs: &[&str]) -> String {
+        let plugins: String = outs
+            .iter()
+            .map(|out| format!("  - remote: buf.build/bufbuild/es\n    out: {out}\n"))
+            .collect();
+        format!("version: v2\nplugins:\n{plugins}")
+    }
+
+    #[test]
     fn a_missing_a_drifted_and_an_orphaned_file_are_each_named() {
-        let committed = folder("compared");
-        planted(&committed, "src/gen/same_pb.ts", "same");
-        planted(&committed, "src/gen/stale_pb.ts", "old");
-        planted(&committed, "src/gen/ghost_pb.ts", "ghost");
-        planted(&committed, "src/own.ts", "handwritten");
+        let root = folder("compared");
+        planted(&root, "web/buf.gen.yaml", &writing(&["src/gen"]));
+        planted(&root, "web/src/gen/same_pb.ts", "// @generated\nsame");
+        planted(&root, "web/src/gen/stale_pb.ts", "// @generated\nold");
+        planted(&root, "web/src/gen/ghost_pb.ts", "// @generated\nghost");
+        planted(&root, "web/src/gen/own.ts", "handwritten");
+        planted(&root, "web/src/marked.ts", "// @generated\nelsewhere");
         let generated = [
-            staged("src/gen/same_pb.ts", "same"),
-            staged("src/gen/stale_pb.ts", "new"),
-            staged("src/gen/fresh_pb.ts", "fresh"),
+            staged("web/src/gen/same_pb.ts", "// @generated\nsame"),
+            staged("web/src/gen/stale_pb.ts", "// @generated\nnew"),
+            staged("web/src/gen/fresh_pb.ts", "// @generated\nfresh"),
         ];
 
-        let found = drift(&generated, &committed);
+        let found = drift(&generated, &root, &root.join("web"));
 
         assert_eq!(
             found.problems,
             [
-                "src/gen/fresh_pb.ts is missing; the contracts generate it",
-                "src/gen/ghost_pb.ts is orphaned; no contract generates it",
-                "src/gen/stale_pb.ts drifted from what the contracts generate",
-            ]
+                "web/src/gen/fresh_pb.ts is missing; the contracts generate it",
+                "web/src/gen/ghost_pb.ts is orphaned; no contract generates it",
+                "web/src/gen/stale_pb.ts drifted from what the contracts generate",
+            ],
+            "a person's file where generators write, and a marked one where none does, \
+             are no orphans"
         );
-        assert_eq!(found.orphans, [PathBuf::from("src/gen/ghost_pb.ts")]);
-        let _ = fs::remove_dir_all(&committed);
+        assert_eq!(found.orphans, [PathBuf::from("web/src/gen/ghost_pb.ts")]);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn a_rust_file_marked_generated_that_no_contract_generates_is_orphaned() {
-        let committed = folder("orphaned-rust");
-        planted(&committed, "src/contract/app.v1.rs", "// @generated\nkept");
-        planted(&committed, "src/contract/old.v1.rs", "// @generated\nold");
+    fn code_written_into_a_sibling_of_the_unit_is_compared_where_it_lands() {
+        let root = folder("sibling");
         planted(
-            &committed,
-            "src/contract/mod.rs",
-            "include!(\"app.v1.rs\");\n",
+            &root,
+            "contracts/buf.gen.yaml",
+            &writing(&["../server/gen", "../client/gen"]),
         );
-        let generated = [staged("src/contract/app.v1.rs", "// @generated\nkept")];
+        planted(
+            &root,
+            "server/gen/shop_pb.py",
+            "# DO NOT EDIT\nedited by hand",
+        );
+        planted(&root, "server/gen/old_pb.py", "# DO NOT EDIT\nold");
+        planted(&root, "client/gen/shop_pb.ts", "// @generated\nsame");
+        let generated = [
+            staged("server/gen/shop_pb.py", "# DO NOT EDIT\ngenerated"),
+            staged("client/gen/shop_pb.ts", "// @generated\nsame"),
+        ];
 
-        let found = drift(&generated, &committed);
+        let found = drift(&generated, &root, &root.join("contracts"));
 
         assert_eq!(
             found.problems,
-            ["src/contract/old.v1.rs is orphaned; no contract generates it"]
+            [
+                "server/gen/old_pb.py is orphaned; no contract generates it",
+                "server/gen/shop_pb.py drifted from what the contracts generate",
+            ]
         );
-        assert_eq!(found.orphans, [PathBuf::from("src/contract/old.v1.rs")]);
-        let _ = fs::remove_dir_all(&committed);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_out_leaving_the_repository_is_told_since_nothing_staged_there_is_compared() {
+        let root = folder("leaving");
+        planted(
+            &root,
+            "api/buf.gen.yaml",
+            &writing(&["../../far", "/tmp/far", "gen"]),
+        );
+
+        let found = drift(&[], &root, &root.join("api"));
+
+        assert_eq!(
+            found.problems,
+            [
+                "out: ../../far leaves the repository; nothing holds what is generated there",
+                "out: /tmp/far leaves the repository; nothing holds what is generated there",
+            ]
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_file_with_no_mark_is_orphaned_with_the_marked_one_sharing_its_name() {
+        let root = folder("orphaned-stub");
+        planted(&root, "buf.gen.yaml", &writing(&["src"]));
+        planted(&root, "src/shop/old_pb2.py", "# DO NOT EDIT!\nold");
+        planted(&root, "src/shop/old_pb2.pyi", "class Old: ...");
+        planted(&root, "src/shop/own.py", "handwritten");
+        planted(&root, "src/shop/own.pyi", "class Own: ...");
+
+        let found = drift(&[], &root, &root);
+
+        assert_eq!(
+            found.orphans,
+            [
+                PathBuf::from("src/shop/old_pb2.py"),
+                PathBuf::from("src/shop/old_pb2.pyi"),
+            ]
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn generated_code_equal_to_what_was_staged_has_not_drifted_and_build_output_is_never_read() {
-        let committed = folder("clean");
-        planted(&committed, "gen/shop_pb.ts", "generated");
-        planted(&committed, "node_modules/dep/dep_pb.ts", "installed");
+        let root = folder("clean");
+        planted(&root, "buf.gen.yaml", &writing(&["gen", "."]));
+        planted(&root, "gen/shop_pb.ts", "// @generated\nsame");
+        planted(
+            &root,
+            "node_modules/dep/dep_pb.ts",
+            "// @generated\ninstalled",
+        );
         let generated = [
-            staged("gen/shop_pb.ts", "generated"),
-            staged("dist/shop_pb.ts", "built"),
+            staged("gen/shop_pb.ts", "// @generated\nsame"),
+            staged("dist/shop_pb.ts", "// @generated\nbuilt"),
         ];
 
-        let found = drift(&generated, &committed);
+        let found = drift(&generated, &root, &root);
 
         assert!(found.problems.is_empty(), "{:?}", found.problems);
         assert!(found.orphans.is_empty());
-        let _ = fs::remove_dir_all(&committed);
+        let _ = fs::remove_dir_all(&root);
     }
 }

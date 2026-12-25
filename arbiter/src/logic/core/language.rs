@@ -122,11 +122,11 @@ pub trait Language {
         Vec::new()
     }
 
-    // How the unit's own generated code differs from the files a drift
-    // check's program staged, each by the digest of its content; nothing is
-    // rewritten.
-    fn drift(&self, staged: &[File], folder: &Path) -> Drift {
-        let _ = (staged, folder);
+    // How the generated code a unit's drift check holds differs from the
+    // files its program staged, each by its path from the listed folder and
+    // the digest of its content; nothing is rewritten.
+    fn drift(&self, staged: &[File], root: &Path, folder: &Path) -> Drift {
+        let _ = (staged, root, folder);
         Drift {
             problems: Vec::new(),
             orphans: Vec::new(),

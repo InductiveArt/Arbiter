@@ -25,9 +25,9 @@ pub struct UnitDrift {
     pub check: DriftCheck,
 }
 
-// How a unit's own generated code differs from what a program staged: each
-// difference told in one line, and each file of the unit nothing generates
-// any more, by its path from the unit.
+// How the generated code a unit's drift check holds differs from what a
+// program staged: each difference told in one line, and each file nothing
+// generates any more, by its path from the listed folder.
 pub struct Drift {
     pub problems: Vec<String>,
     pub orphans: Vec<PathBuf>,
