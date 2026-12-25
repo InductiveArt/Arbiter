@@ -8,7 +8,6 @@ use crate::logic::core::language::pinned;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::subjects;
-use crate::logic::packs::proto::generation::commands;
 use crate::logic::packs::python::distributions::distribution_of_module;
 use crate::logic::packs::python::distributions::distribution_of_program;
 use crate::logic::packs::python::distributions::Declared;
@@ -74,12 +73,12 @@ pub fn instances(
         }
     }
     // A distribution is reached by a command running a program it installs.
-    for (unit, words) in commands(root, repo) {
+    for (unit, words) in &repo.commands {
         let run = words.iter().map(|word| {
             let program = word.rsplit_once(PROGRAMS).map_or(word.as_str(), |at| at.1);
             distribution_of_program(program)
         });
-        reached.entry(unit).or_default().extend(run);
+        reached.entry(*unit).or_default().extend(run);
     }
     let mut coded: HashSet<usize> = HashSet::new();
     for file in &repo.files {
