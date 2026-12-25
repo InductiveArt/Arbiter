@@ -155,7 +155,7 @@ Each finding has one expected fix. A suppression is never one of them.
 | `unallowed-license` | Ask the user: the allow list is a policy decision. |
 | `unparsable-user-record` | Repair what the finding names at its line - a syntax error, a key the record does not know, a value of the wrong type - and tell the user what broke: its content is theirs. A broken reference means the signature cannot be read. |
 | `remote-generator` | Run the same plugin from the repository: `local:` naming a generator the repo builds or locks (a vendored crate, a pinned npm package), then prove with the diff that the generated code is unchanged. |
-| `stale-generated` | Regenerate from the contracts, or delete the orphaned output - never hand-edit generated code. |
+| `stale-generated` | Regenerate from the contracts, or delete the orphaned output - never hand-edit generated code. An `out` leaving the repository moves inside it: code generated elsewhere is held to nothing. |
 | `inter-language-break` | Restore compatibility, or ask the user to re-sign the contracts image - a break ships only with their signature. |
 | `unpinned-image` | Pin the image by digest (`name@sha256:...`); a tag may ride beside the digest, never alone. |
 | `blanket-suppression` | Replace it with the one-rule named form - and that form is still a suppression: the user decides. |

@@ -42,10 +42,16 @@ manifest, always; the lockfile is the ecosystem's.
 ## The contract dance
 
 1. `buf.yaml` and the contracts are the unit; lint and breaking run pinned.
-2. `buf.gen.yaml` says what generation lands where; generated files live in
-   the consuming unit, each told by the mark in its head (`@generated`,
-   `DO NOT EDIT`) and never by its name. They are scanned, and no finding
-   lands in them - their imports reach, their style is the generator's.
+2. `buf.gen.yaml` says what generation lands where, from any unit: beside
+   the contracts, in a consumer, or at the workspace root. Each generator
+   runs `local:` from a version the repository locks. An `out` lands in the
+   unit consuming the code, a sibling of the config's own unit included,
+   never outside the repository; `clean: true` keeps that folder the
+   generators' alone. A generated file is told by the mark in its head
+   (`@generated`, `DO NOT EDIT`) and never by its name: it is scanned, and
+   no finding lands in it - its imports reach, its style is the generator's.
+   A type checker's `exclude` may hide the generated folder, and nothing a
+   person wrote.
 3. The drift stage holds generated code to its contract on every gate, and
    `gate --fix` regenerates after a contract edit.
 4. `arbiter ledger sign .` records the contracts image; breaking is checked
