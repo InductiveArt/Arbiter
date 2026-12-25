@@ -328,7 +328,7 @@ fn a_contract_is_reached_through_generated_code_in_both_languages() {
     for user in [
         "app/src/app/rpc.py",
         "app/src/app/deep_rpc.py",
-        "web/src/rpc.ts",
+        "web/src/gen/invoice_pb.ts",
     ] {
         assert!(
             found

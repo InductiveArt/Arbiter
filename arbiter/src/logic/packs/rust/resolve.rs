@@ -220,9 +220,8 @@ fn repository_crates<'graph>(
 }
 
 // A module taking in what a generator wrote answers for the contract it was
-// generated from, as a generated module does in every language: the
-// generated file is named for the contract's package, and the package's
-// definitions sit in the folder its name spells.
+// generated from when the file itself is named for the contract's package:
+// the package's definitions sit in the folder its name spells.
 fn contracts(readings: &[Reading]) -> HashMap<&Path, PathBuf> {
     let generated: HashSet<&Path> = readings
         .iter()

@@ -1,11 +1,14 @@
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
+use crate::logic::core::contracts::Contracts;
 use crate::logic::core::conventions;
 use crate::logic::core::declarations::stated_uses;
 use crate::logic::core::definition::Def;
 use crate::logic::core::edge::Edge;
+use crate::logic::core::generated::contract;
 use crate::logic::core::pack::languages;
 use crate::logic::core::pack::Pack;
 use crate::logic::core::repository::Repo;
@@ -64,6 +67,7 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
     );
     repo.roots.extend(rooted);
     let mut defs: Vec<Def> = Vec::new();
+    let mut generated: HashMap<PathBuf, String> = HashMap::new();
     for file in &repo.files {
         let Ok(source) = fs::read_to_string(root.join(file)) else {
             continue;
@@ -80,6 +84,9 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
         };
         let unit = repo.unit_of(file);
         let standing = Standing::of(file, &source, languages[index], &repo);
+        if let Some(contract) = contract(&source) {
+            generated.insert(file.clone(), contract.to_string());
+        }
         for mut read in packs[index].scan(file, &source, standing) {
             read.self_used |= standing == Standing::Generated
                 || conventions::taken(&held, index, unit, &read.marks);
@@ -90,6 +97,7 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
     for (index, pack) in packs.iter().enumerate() {
         edges.extend(pack.resolve(index, &defs, &root, &repo));
     }
+    edges.extend(carried(&defs, &edges, &generated, &repo));
     Graph {
         root,
         repo,
@@ -99,6 +107,35 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
         scan_seconds: 0.0,
         resolve_seconds: clock.elapsed().as_secs_f64(),
     }
+}
+
+// Each generated definition something uses, using in its turn the definitions
+// of its contract that its name stands for: a consumer is built on the
+// generated code, and the generated code from the contract. Each generated
+// file is given with the contract its head names. What the files generated
+// from one contract take from each other is no use of it: a header's own
+// implementation names every message, touched or not.
+fn carried(
+    defs: &[Def],
+    edges: &[Edge],
+    generated: &HashMap<PathBuf, String>,
+    repo: &Repo,
+) -> Vec<Edge> {
+    let contracts = Contracts::of(defs);
+    let used: BTreeSet<usize> = edges
+        .iter()
+        .filter(|edge| generated.get(&edge.file) != generated.get(&defs[edge.def].file))
+        .map(|edge| edge.def)
+        .collect();
+    used.into_iter()
+        .map(|used| &defs[used])
+        .filter_map(|def| Some((def, contracts.named(generated.get(&def.file)?, &def.name))))
+        .flat_map(|(def, named)| {
+            named
+                .into_iter()
+                .map(|of| Edge::used(of, &def.file, def.line, repo))
+        })
+        .collect()
 }
 
 // Every use of one unit by another, each pair once at the first place that

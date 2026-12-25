@@ -50,8 +50,9 @@ manifest, always; the lockfile is the ecosystem's.
    `gate --fix` regenerates after a contract edit.
 4. `arbiter ledger sign .` records the contracts image; breaking is checked
    against it from then on. The user signs, never you.
-5. A consumer imports the generated name and the graph resolves it to the
-   contract, so a message nothing touches invites deletion at the
+5. A consumer is built on the generated code, and the generated code from
+   the contract: an import reaches the generated name, and through it the
+   contract's, so a message nothing touches invites deletion at the
    contract's own line.
 
 ## What this skill never does
