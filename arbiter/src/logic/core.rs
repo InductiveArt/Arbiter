@@ -13,6 +13,7 @@ pub mod definition;
 pub mod drift;
 pub mod ecosystems;
 pub mod edge;
+pub mod generated;
 pub mod git;
 pub mod graph;
 pub mod graph_data;

@@ -10,7 +10,7 @@ use crate::logic::core::digest::Digest;
 use crate::logic::core::drift::named;
 use crate::logic::core::drift::Drift;
 use crate::logic::core::drift::DriftCheck;
-use crate::logic::core::language::marked_generated;
+use crate::logic::core::generated::marked;
 use crate::logic::packs::proto::buf::buf;
 use crate::logic::packs::proto::contracts::cone;
 use crate::logic::packs::proto::files::files_under;
@@ -161,8 +161,7 @@ fn orphans(fresh: &HashSet<&Path>, folder: &Path) -> Vec<PathBuf> {
                 .map(|name| name.to_string_lossy().to_string())
                 .unwrap_or_default();
             let rust = name.ends_with(".rs")
-                && fs::read_to_string(folder.join(file))
-                    .is_ok_and(|source| marked_generated(&source));
+                && fs::read_to_string(folder.join(file)).is_ok_and(|source| marked(&source));
             (rust || GENERATED.iter().any(|suffix| name.ends_with(suffix)))
                 && !fresh.contains(file.as_path())
         })

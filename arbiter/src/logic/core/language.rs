@@ -167,15 +167,6 @@ pub trait Language {
     }
 }
 
-// A source a generator wrote, marked as rustfmt reads the mark: @generated
-// in one of its first five lines.
-pub fn marked_generated(source: &str) -> bool {
-    source
-        .lines()
-        .take(5)
-        .any(|line| line.contains("@generated"))
-}
-
 // The packages the adapter itself pins and runs: a unit never declares the
 // pack's toolchain, and a unit-written version would not even be the one run.
 pub fn pinned(adapter: &str) -> HashSet<String> {
