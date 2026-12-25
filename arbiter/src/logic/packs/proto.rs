@@ -1,6 +1,6 @@
 mod buf;
 mod contracts;
-mod generation;
+pub(super) mod generation;
 mod language;
 mod laws;
 mod manifest;

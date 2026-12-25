@@ -5,7 +5,7 @@ use crate::domain::finding::Finding;
 use crate::logic::core::language::pinned;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
-use crate::logic::packs::python::distributions::distribution_map;
+use crate::logic::packs::python::distributions::distribution_of_module;
 use crate::logic::packs::python::distributions::normalized;
 use crate::logic::packs::python::distributions::standard;
 use crate::logic::packs::python::distributions::Declared;
@@ -22,7 +22,6 @@ pub fn instances(
     declared: &HashMap<usize, Declared>,
 ) -> Vec<Finding> {
     let provided = pinned(ADAPTER);
-    let known = distribution_map();
     let mut named = BTreeSet::new();
     let mut findings = Vec::new();
     let spoken = readings
@@ -58,7 +57,7 @@ pub fn instances(
         if standard(top) || held {
             continue;
         }
-        let distribution = normalized(&known.get(top).cloned().unwrap_or_else(|| top.to_string()));
+        let distribution = distribution_of_module(top);
         if provided.contains(&distribution) {
             continue;
         }
@@ -72,7 +71,12 @@ pub fn instances(
             let reason = if developed {
                 format!("{top} is imported by shipped code and declared only in a dependency group")
             } else {
-                format!("{top} is imported, and the unit's manifest does not declare it")
+                let missing = if distribution == normalized(top) {
+                    "it"
+                } else {
+                    &distribution
+                };
+                format!("{top} is imported, and the unit's manifest does not declare {missing}")
             };
             findings.push(Finding::integrity(
                 file,

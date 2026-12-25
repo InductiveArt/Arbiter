@@ -1,12 +1,41 @@
 use crate::logic::core::git::locked_version;
 
-// The packages a lockfile resolves, each with its version, read in the
-// lockfile's own format.
+// A package as a lockfile resolves it: its version, and the programs it
+// installs.
+struct Locked {
+    name: String,
+    version: String,
+    programs: Vec<String>,
+}
+
+// The packages a lockfile resolves, each with its version.
 pub fn locked(name: &str, text: &str) -> Vec<(String, String)> {
+    packages(name, text)
+        .into_iter()
+        .map(|package| (package.name, package.version))
+        .collect()
+}
+
+// The programs a lockfile's packages install, each with its package.
+pub fn programs(name: &str, text: &str) -> Vec<(String, String)> {
+    packages(name, text)
+        .into_iter()
+        .flat_map(|package| {
+            let name = package.name;
+            package
+                .programs
+                .into_iter()
+                .map(move |program| (program, name.clone()))
+        })
+        .collect()
+}
+
+// A lockfile read in its own format.
+fn packages(name: &str, text: &str) -> Vec<Locked> {
     if name == "package-lock.json" {
-        npm_locked(text)
+        npm_packages(text)
     } else {
-        pnpm_locked(text)
+        pnpm_packages(text)
     }
 }
 
@@ -14,15 +43,27 @@ pub fn locked(name: &str, text: &str) -> Vec<(String, String)> {
 // scoped, any peer qualifiers in parentheses; older locks prefix a slash. A
 // package from git has its address and commit for a version, which may hold
 // an at sign of its own, so the name ends at the first one past a scope's.
-fn pnpm_locked(text: &str) -> Vec<(String, String)> {
-    let mut found = Vec::new();
+// It says only that a package installs a program, and never its name: npm's
+// own rule for one left unnamed is the package's, without the scope.
+fn pnpm_packages(text: &str) -> Vec<Locked> {
+    let mut found: Vec<Locked> = Vec::new();
     let mut inside = false;
     for line in text.lines() {
         if !line.starts_with(' ') && !line.trim().is_empty() {
             inside = line.trim_end() == "packages:";
             continue;
         }
-        if !inside || !line.starts_with("  ") || line.starts_with("   ") {
+        if !inside {
+            continue;
+        }
+        if line.trim() == "hasBin: true" {
+            if let Some(package) = found.last_mut() {
+                let unscoped = package.name.rsplit('/').next();
+                package.programs.extend(unscoped.map(str::to_string));
+            }
+            continue;
+        }
+        if !line.starts_with("  ") || line.starts_with("   ") {
             continue;
         }
         let Some(key) = line.trim().strip_suffix(':') else {
@@ -34,7 +75,11 @@ fn pnpm_locked(text: &str) -> Vec<(String, String)> {
             continue;
         };
         let at = at + 1;
-        found.push((key[..at].to_string(), key[at + 1..].to_string()));
+        found.push(Locked {
+            name: key[..at].to_string(),
+            version: key[at + 1..].to_string(),
+            programs: Vec::new(),
+        });
     }
     found
 }
@@ -43,8 +88,9 @@ fn pnpm_locked(text: &str) -> Vec<(String, String)> {
 // node_modules/ segment names the package; a workspace link carries no version.
 // A copy nested inside another package's node_modules is that party's own and
 // unreachable from any unit, so only single-segment paths count as resolved.
-// A package from git is resolved to an address ending in its commit.
-fn npm_locked(text: &str) -> Vec<(String, String)> {
+// A package from git is resolved to an address ending in its commit. Each
+// program a package installs is a key of its "bin".
+fn npm_packages(text: &str) -> Vec<Locked> {
     let Ok(parsed) = serde_json::from_str::<serde_json::Value>(text) else {
         return Vec::new();
     };
@@ -74,7 +120,15 @@ fn npm_locked(text: &str) -> Vec<(String, String)> {
         };
         let name = &key[position + "node_modules/".len()..];
         let resolved = entry.get("resolved").and_then(serde_json::Value::as_str);
-        found.push((name.to_string(), locked_version(version, resolved)));
+        found.push(Locked {
+            name: name.to_string(),
+            version: locked_version(version, resolved),
+            programs: entry
+                .get("bin")
+                .and_then(serde_json::Value::as_object)
+                .map(|programs| programs.keys().cloned().collect())
+                .unwrap_or_default(),
+        });
     }
     found
 }
@@ -82,6 +136,8 @@ fn npm_locked(text: &str) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::locked;
+    use super::programs;
+
     #[test]
     fn a_pnpm_lock_yields_each_package_with_peers_stripped() {
         let lock = "lockfileVersion: '9.0'\n\nimporters:\n  .:\n    dependencies:\n      \
@@ -90,7 +146,7 @@ mod tests {
                     lodash@4.17.21:\n    resolution: {integrity: sha512-b}\n\n  \
                     react-dom@18.2.0(react@18.2.0):\n    resolution: {integrity: sha512-c}\n";
         assert_eq!(
-            super::pnpm_locked(lock),
+            locked("pnpm-lock.yaml", lock),
             [
                 ("@scope/kit".to_string(), "2.0.1".to_string()),
                 ("lodash".to_string(), "4.17.21".to_string()),
@@ -151,11 +207,31 @@ mod tests {
           }
         }"#;
         assert_eq!(
-            super::npm_locked(lock),
+            locked("package-lock.json", lock),
             [
                 ("lodash".to_string(), "4.18.0".to_string()),
                 ("lodash".to_string(), "4.17.21".to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn a_program_is_named_as_the_npm_lock_names_it_and_as_its_package_where_pnpm_names_none() {
+        let named = |program: &str, package: &str| (program.to_string(), package.to_string());
+        let npm = r#"{ "packages": {
+          "": { "name": "web", "bin": { "web": "src/cli.ts" } },
+          "node_modules/@demo/router-cli": { "version": "1.0.0", "bin": { "tsr": "bin/tsr.cjs" } },
+          "node_modules/lodash": { "version": "4.17.21" }
+        } }"#;
+        assert_eq!(
+            programs("package-lock.json", npm),
+            [named("tsr", "@demo/router-cli")]
+        );
+        let pnpm = "packages:\n\n  '@demo/gen@2.0.1':\n    resolution: {integrity: sha512-a}\n    \
+                    hasBin: true\n\n  lodash@4.17.21:\n    resolution: {integrity: sha512-b}\n";
+        assert_eq!(
+            programs("pnpm-lock.yaml", pnpm),
+            [named("gen", "@demo/gen")]
         );
     }
 }

@@ -8,13 +8,18 @@ use crate::logic::core::language::pinned;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::subjects;
-use crate::logic::packs::python::distributions::distribution_map;
-use crate::logic::packs::python::distributions::normalized;
+use crate::logic::packs::proto::generation::commands;
+use crate::logic::packs::python::distributions::distribution_of_module;
+use crate::logic::packs::python::distributions::distribution_of_program;
 use crate::logic::packs::python::distributions::Declared;
 use crate::logic::packs::python::language::handles;
 use crate::logic::packs::python::language::ADAPTER;
 use crate::logic::packs::python::modules::landing;
 use crate::logic::packs::python::reading::Reading;
+
+// Where uv installs the programs of a unit's distributions, as a command
+// naming one by its path says it.
+const PROGRAMS: &str = ".venv/bin/";
 
 // The mirror of an undeclared distribution: one a manifest declares and no
 // file of the unit reaches is pulled and trusted for nothing. A record entry
@@ -26,7 +31,6 @@ pub fn instances(
     declared: &HashMap<usize, Declared>,
 ) -> Vec<Finding> {
     let provided = pinned(ADAPTER);
-    let known = distribution_map();
     // The units some manifest declares, each by the distribution its own
     // manifest names: only an import landing in one of them reaches more
     // than its first name says, so a repository declaring none resolves none.
@@ -46,9 +50,7 @@ pub fn instances(
         let seen = reached.entry(repo.unit_of(&reading.file)).or_default();
         for (module, name) in spoken {
             let top = module.split('.').next().unwrap_or(module);
-            seen.insert(normalized(
-                &known.get(top).cloned().unwrap_or_else(|| top.to_string()),
-            ));
+            seen.insert(distribution_of_module(top));
             if members.is_empty() {
                 continue;
             }
@@ -70,6 +72,14 @@ pub fn instances(
         {
             reached.entry(used.user).or_default().insert(run.clone());
         }
+    }
+    // A distribution is reached by a command running a program it installs.
+    for (unit, words) in commands(root, repo) {
+        let run = words.iter().map(|word| {
+            let program = word.rsplit_once(PROGRAMS).map_or(word.as_str(), |at| at.1);
+            distribution_of_program(program)
+        });
+        reached.entry(unit).or_default().extend(run);
     }
     let mut coded: HashSet<usize> = HashSet::new();
     for file in &repo.files {

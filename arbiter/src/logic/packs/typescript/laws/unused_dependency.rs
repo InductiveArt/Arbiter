@@ -15,6 +15,7 @@ use crate::logic::packs::typescript::language::ADAPTER;
 use crate::logic::packs::typescript::packages::companions;
 use crate::logic::packs::typescript::packages::packaged;
 use crate::logic::packs::typescript::packages::Declared;
+use crate::logic::packs::typescript::programs::packages_run;
 use crate::logic::packs::typescript::read::imports::imports;
 use crate::logic::packs::typescript::reading::Reading;
 
@@ -68,6 +69,7 @@ pub fn instances(
             coded.insert(repo.unit_of(file));
         }
     }
+    let run = packages_run(root, repo, declared);
     let owns: HashSet<String> = declared
         .values()
         .filter_map(|entry| entry.own.clone())
@@ -88,7 +90,7 @@ pub fn instances(
                 || owns.contains(package)
                 || within(package)
                 || entry.peers.contains(package)
-                || entry.scripts.contains(package)
+                || run.get(unit).is_some_and(|set| set.contains(package))
             {
                 continue;
             }
