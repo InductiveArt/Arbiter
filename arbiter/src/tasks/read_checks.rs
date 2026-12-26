@@ -14,6 +14,7 @@ use crate::domain::diagnostic::Diagnostic;
 use crate::domain::ecosystem::Reader;
 use crate::domain::finding::Finding;
 use crate::domain::folder::Folder;
+use crate::domain::found_units::FoundUnits;
 use crate::domain::github_annotations::read_github_annotations;
 use crate::domain::github_annotations::rendered_annotations;
 use crate::domain::planned_checks::PlannedChecks;
@@ -28,18 +29,20 @@ pub fn read_checks_task() -> Task {
     Task::new(
         "read_checks",
         |context: &mut TaskContext,
-         (folder, planned, exits): (
+         (folder, found, planned, exits): (
             In<Folder>,
+            In<FoundUnits>,
             In<PlannedChecks>,
             In<Vec<SubprocessExit>>,
-        )| { read_checks(context, &folder, &planned.checks, &exits) },
+        )| { read_checks(context, &folder, &found, &planned.checks, &exits) },
     )
     .line(
         "what each check's programs left, read as the check's reading says: whether the check \
          passed, all it told when it did not, and its findings, their files placed from the \
          root printed for them or else from the unit; a check with no reading passes when its \
          program exits with 0, \
-         and generated code staged is held to the unit's own by the unit's language; every \
+         and generated code staged is held to the unit's own, as the folder lists it, by the \
+         unit's language; every \
          check is read even after one could not be",
     )
 }
@@ -49,6 +52,7 @@ pub fn read_checks_task() -> Task {
 fn read_checks(
     context: &mut TaskContext,
     folder: &Folder,
+    found: &FoundUnits,
     checks: &[UnitCheck],
     exits: &[SubprocessExit],
 ) -> Result<ReadChecks, TaskFailure> {
@@ -67,7 +71,7 @@ fn read_checks(
     let mut unread: Vec<&str> = Vec::new();
     for check in checks {
         let ran: Vec<&SubprocessExit> = exits.by_ref().take(check.subprocesses().len()).collect();
-        match read_check(folder, check, &ran) {
+        match read_check(folder, found, check, &ran) {
             Ok((verdict, found)) => {
                 read.verdicts.push(verdict);
                 read.findings.extend(found);
@@ -97,6 +101,7 @@ fn read_checks(
 // as its reading says: with none, how its program exited is the whole of it.
 fn read_check(
     folder: &Folder,
+    found: &FoundUnits,
     check: &UnitCheck,
     ran: &[&SubprocessExit],
 ) -> Result<(CheckVerdict, Vec<Finding>), TaskFailure> {
@@ -134,7 +139,9 @@ fn read_check(
         }) => Err(TaskFailure::from(
             "github annotations name their files whole or from the unit, so no root is read",
         )),
-        Some(CheckReading::GeneratedCode) => Ok((generated(folder, check, exit)?, Vec::new())),
+        Some(CheckReading::GeneratedCode) => {
+            Ok((generated(folder, found, check, exit)?, Vec::new()))
+        }
     }
 }
 
@@ -154,6 +161,7 @@ fn exited(exit: &SubprocessExit, told: String) -> CheckVerdict {
 // staged, as the unit's language compares them.
 fn generated(
     folder: &Folder,
+    found: &FoundUnits,
     check: &UnitCheck,
     exit: &SubprocessExit,
 ) -> Result<CheckVerdict, TaskFailure> {
@@ -166,7 +174,12 @@ fn generated(
             check.language
         )));
     };
-    let drift = language.drift(&exit.staged, &folder.path, &check.subprocess.folder);
+    let drift = language.drift(
+        &exit.staged,
+        &found.listed(),
+        &folder.path,
+        &check.subprocess.folder,
+    );
     Ok(CheckVerdict {
         passed: drift.problems.is_empty(),
         output: drift.problems.join("\n"),
@@ -263,12 +276,15 @@ mod tests {
     use crate::domain::ecosystem::Reader;
     use crate::domain::finding::Finding;
     use crate::domain::folder::Folder;
+    use crate::domain::found_units::FoundUnits;
     use crate::domain::read_checks::CheckVerdict;
     use crate::domain::subprocess::Subprocess;
     use crate::domain::subprocess::SubprocessExit;
     use crate::domain::unit_check::CheckReading;
     use crate::domain::unit_check::UnitCheck;
     use crate::logic::core::digest::Digest;
+    use crate::logic::core::units::find;
+    use crate::logic::packs::languages;
 
     const LINT: &str = r#"{"reason":"compiler-message","message":{"code":{"code":"clippy::eq_op"},"level":"error","message":"equal expressions as operands to `==`","spans":[{"file_name":"src/lib.rs","is_primary":true,"line_start":2}]}}"#;
 
@@ -281,6 +297,11 @@ mod tests {
         ));
         fs::create_dir_all(&dir).expect("the folder is made");
         fs::canonicalize(&dir).expect("the folder resolves")
+    }
+
+    // The units of a folder as the gate finds them.
+    fn found(root: &Path) -> FoundUnits {
+        find(root, &languages()).expect("the folder is listed")
     }
 
     fn context() -> TaskContext {
@@ -373,6 +394,7 @@ mod tests {
             &Folder {
                 path: listed.clone(),
             },
+            &found(&listed),
             &checks,
             &exits,
         )
@@ -411,6 +433,7 @@ mod tests {
             &Folder {
                 path: listed.clone(),
             },
+            &found(&listed),
             &checks,
             &exits,
         )
@@ -438,6 +461,7 @@ mod tests {
             &Folder {
                 path: listed.clone(),
             },
+            &found(&listed),
             &[lint("a", &listed)],
             &[exit(0, "")],
         )
@@ -502,6 +526,7 @@ mod tests {
             &Folder {
                 path: listed.clone(),
             },
+            &found(&listed),
             &checks,
             &[exit(0, "all good\n"), failing],
         )
@@ -532,6 +557,7 @@ mod tests {
             &Folder {
                 path: listed.clone(),
             },
+            &found(&listed),
             &[check],
             &[failing],
         )
@@ -565,6 +591,7 @@ mod tests {
             &Folder {
                 path: listed.clone(),
             },
+            &found(&listed),
             &[check],
             &[failing],
         )
@@ -627,6 +654,7 @@ mod tests {
             &Folder {
                 path: listed.clone(),
             },
+            &found(&listed),
             &checks,
             &[
                 staging("same/gen/shop_pb.ts", "generated"),
@@ -660,6 +688,7 @@ mod tests {
             &Folder {
                 path: listed.clone(),
             },
+            &found(&listed),
             &[generation("a", "cobol", &listed)],
             &[staging("gen/a.cbl", "generated")],
         )

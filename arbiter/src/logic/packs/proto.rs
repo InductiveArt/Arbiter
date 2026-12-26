@@ -10,6 +10,7 @@ mod resolve;
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -75,8 +76,8 @@ impl Language for Proto {
             .collect()
     }
 
-    fn drift(&self, staged: &[File], root: &Path, folder: &Path) -> Drift {
-        generation::drift(staged, root, folder)
+    fn drift(&self, staged: &[File], listed: &HashSet<&Path>, root: &Path, folder: &Path) -> Drift {
+        generation::drift(staged, listed, root, folder)
     }
 
     fn generated_into(&self, root: &Path, repo: &Repo) -> Vec<PathBuf> {
