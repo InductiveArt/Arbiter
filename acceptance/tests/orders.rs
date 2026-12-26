@@ -15,6 +15,11 @@ use serde_json::Value;
 // the code generated for it.
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/orders");
 
+// The only programs of the machine arbiter is run with: the system's own.
+// Whatever else the repository's tools need, arbiter provides, so a machine
+// that happens to hold one of them proves nothing here.
+const SYSTEM: &str = "/usr/bin:/bin";
+
 const CONTRACT: &str = "contracts/orders/v1/orders.proto";
 const SERVER_MESSAGES: &str = "server/src/order_server/gen/orders/v1/orders_pb.py";
 const CLIENT_MESSAGES: &str = "client/src/gen/orders/v1/orders_pb.ts";
@@ -195,6 +200,11 @@ fn a_message_nothing_uses_is_found_dead_where_the_contract_writes_it() {
     );
     let found = repository.gate(&["--fix"]);
     assert_eq!(found.exit, Some(1), "{}", found.told);
+    assert_eq!(
+        found.failed(),
+        [],
+        "every tool passes: the finding alone refuses"
+    );
     let written = contract.lines().count() + 2;
     assert_eq!(
         found.findings(),
@@ -282,6 +292,7 @@ impl Repository {
         let signed = Command::new(arbiter())
             .args(["ledger", "sign", "."])
             .current_dir(&self.root)
+            .env("PATH", SYSTEM)
             .output()
             .expect("arbiter runs");
         let told = String::from_utf8_lossy(&signed.stdout);
@@ -302,6 +313,7 @@ impl Repository {
             .args(arguments)
             .arg(".")
             .current_dir(&self.root)
+            .env("PATH", SYSTEM)
             .output()
             .expect("arbiter runs");
         let snapshot = fs::read_to_string(self.root.join(".arbiter/last/graph.json"))
