@@ -10,7 +10,6 @@ use task_runner::value::run_store::RunStore;
 use crate::domain::environments::Environments;
 use crate::domain::folder::Folder;
 use crate::domain::repairs::Repairs;
-use crate::gate::environments;
 use crate::gate::plans;
 use crate::gate::store;
 use crate::report::gate_run::GateRun;
@@ -35,12 +34,18 @@ pub fn root(asked: &str) -> Result<PathBuf, String> {
     Ok(gated)
 }
 
-// One gate over a repository: its environments prepared first, then when
+// One gate over a repository and the environments prepared for it: when
 // fixing its repairs, then the gate's plan over what they left, and the run
 // the report is written from. The runner given performs every attempt; its
 // runs and cache are kept in the repository's store. A plan that cannot run,
 // or a task that did not pass, leaves no run.
-pub fn run(folder: &Path, fixing: bool, cold: bool, runner: Runner) -> Result<GateRun, String> {
+pub fn run(
+    folder: &Path,
+    environments: &Environments,
+    fixing: bool,
+    cold: bool,
+    runner: Runner,
+) -> Result<GateRun, String> {
     let store = store::opened(folder).map_err(|error| {
         format!(
             "the store in {} could not be made: {error}",
@@ -48,15 +53,14 @@ pub fn run(folder: &Path, fixing: bool, cold: bool, runner: Runner) -> Result<Ga
         )
     })?;
     let runner = if cold { runner.cold() } else { runner };
-    let environments = environments::prepared(folder)?;
     let repaired = if fixing {
-        let (record, values) = ran(&runner, plans::repairs(), folder, &store, &environments)?;
+        let (record, values) = ran(&runner, plans::repairs(), folder, &store, environments)?;
         let repairs = values.get::<Repairs>().ok_or_else(|| unfinished(&record))?;
         Some((record, repairs))
     } else {
         None
     };
-    let (record, values) = ran(&runner, plans::gate(), folder, &store, &environments)?;
+    let (record, values) = ran(&runner, plans::gate(), folder, &store, environments)?;
     let gated = of_plan::gate_run(&values, &record)?;
     Ok(match repaired {
         None => gated,

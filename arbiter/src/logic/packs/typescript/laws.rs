@@ -59,7 +59,7 @@ pub fn instances(readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding>
 // The dials of one unit: the compiler options its tsconfig resolves to, then
 // its manifest's third parties; a note when the compiler gives no answer.
 pub fn dials(home: &Path, folder: &Path) -> (Vec<Finding>, Vec<String>) {
-    let finished = command(RESOLVE[0]).and_then(|mut command| {
+    let finished = command(RESOLVE[0], &[]).and_then(|mut command| {
         command
             .args(&RESOLVE[1..])
             .current_dir(folder)

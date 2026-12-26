@@ -71,7 +71,7 @@ fn recorded(root: &Path, reference: &Reference) -> String {
     if let Some(folder) = root.join(&reference.file).parent() {
         let _ = fs::create_dir_all(folder);
     }
-    let finished = command(&program.program).and_then(|mut command| {
+    let finished = command(&program.program, &[]).and_then(|mut command| {
         command
             .args(&program.arguments)
             .current_dir(&program.folder)

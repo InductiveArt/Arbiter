@@ -55,10 +55,11 @@ runs_tests = true
 # unit is judged: every package the lock names, every group included, in a
 # folder of arbiter's home, so the unit's own .venv is never touched. A
 # program the repository runs from a group, a generator among them, is then
-# installed before anything starts it. A lock its manifests have outgrown is
-# refused, never rewritten.
+# installed before anything starts it, and found by its bare name where uv
+# links it. A lock its manifests have outgrown is refused, never rewritten.
 [[environment]]
 lock = "uv.lock"
 prepare = ["uv", "sync", "--locked", "--all-packages", "--all-groups"]
 folder = "{environment}"
+programs = "{environment}/bin"
 variables = { UV_PROJECT_ENVIRONMENT = "{environment}" }

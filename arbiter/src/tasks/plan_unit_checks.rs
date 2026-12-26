@@ -193,6 +193,8 @@ fn plan_unit_checks(
                     };
                     subprocess.setup = words(&tests.setup).unwrap_or_default();
                     subprocess.teardown = words(&tests.teardown).unwrap_or_default();
+                    // The entry names a program as a script of the unit does.
+                    subprocess.ahead = environments.ahead(&folder.path, &unit.path);
                     // A variable the unit's environment sets stays arbiter's.
                     for (name, value) in &tests.environment_variables {
                         subprocess
@@ -848,6 +850,83 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[test]
+    fn the_tests_an_entry_sets_up_find_the_programs_the_environments_around_the_unit_link() {
+        let root = env::temp_dir().join(format!("arbiter-plan-set-up-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join(".arbiter")).expect("a folder is made");
+        fs::write(
+            root.join(".arbiter/units.toml"),
+            "[units.\"web/app\".tests]\nsetup = [\"serve\"]\nteardown = [\"stop\"]\n",
+        )
+        .expect("a file is written");
+        let mut ecosystems = vec![ecosystem(
+            "typescript",
+            &[
+                ("lint_typescript", &["biome"]),
+                ("test_typescript", &["vitest"]),
+            ],
+            &[],
+        )];
+        ecosystems[0].tools[1].runs_tests = true;
+        let units = units(&[("web/app", &[("typescript", false)])]);
+        let mut linking = Environments::default();
+        linking.prepared.push(Prepared {
+            language: "typescript".to_string(),
+            folder: PathBuf::from("web"),
+            units: vec![PathBuf::from("web/app")],
+            variables: BTreeMap::new(),
+            programs: Some(PathBuf::from("modules/.bin")),
+            outcome: CheckOutcome {
+                check: "prepare_typescript".to_string(),
+                unit: PathBuf::from("web"),
+                language: "typescript".to_string(),
+                passed: true,
+                seconds: 0.0,
+                output: String::new(),
+                warm: false,
+                set_up: false,
+            },
+        });
+
+        let planned = plan_unit_checks(
+            &mut context(),
+            &Folder { path: root.clone() },
+            &units,
+            &ecosystems,
+            &cones(&units),
+            &linking,
+        )
+        .expect("the checks are planned");
+
+        let ahead: Vec<(&str, &[PathBuf])> = planned
+            .checks
+            .iter()
+            .map(|check| {
+                (
+                    check.subprocess.name.as_str(),
+                    check.subprocess.ahead.as_slice(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            ahead,
+            [
+                ("lint_typescript in web/app", [].as_slice()),
+                (
+                    "test_typescript in web/app",
+                    [
+                        root.join("web/app/modules/.bin"),
+                        root.join("web/modules/.bin")
+                    ]
+                    .as_slice()
+                ),
+            ],
+            "the entry names a program as a script of the unit does, and no other tool is handed any"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
     // A tool needing an environment is handed the one prepared for its unit,
     // and waits with a note when that preparation failed; a tool needing
     // none runs either way.
@@ -868,6 +947,7 @@ mod tests {
             folder: PathBuf::from(folder),
             units: vec![PathBuf::from(folder)],
             variables: BTreeMap::from([("VIRTUAL".to_string(), format!("/home/{folder}"))]),
+            programs: Some(PathBuf::from(format!("/home/{folder}/bin"))),
             outcome: CheckOutcome {
                 check: "prepare_python".to_string(),
                 unit: PathBuf::from(folder),

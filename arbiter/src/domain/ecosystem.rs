@@ -67,14 +67,16 @@ pub struct Tool {
 
 // How the environment a unit's tools run in is prepared from a lock: the lock
 // file naming it, found in the unit's folder or the nearest above, the words
-// preparing it there, where it then lives, and the variables a program run in
-// it is handed. A word holding `{environment}` is given the folder arbiter's
-// home keeps for it, and one holding `{home}` arbiter's home.
+// preparing it there, where it then lives, where it links the programs of the
+// packages it holds, and the variables a program run in it is handed. A word
+// holding `{environment}` is given the folder arbiter's home keeps for it, and
+// one holding `{home}` arbiter's home.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Environment {
     pub lock: String,
     pub prepare: Vec<String>,
     pub folder: String,
+    pub programs: String,
     #[serde(default)]
     pub variables: BTreeMap<String, String>,
 }

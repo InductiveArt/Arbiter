@@ -44,7 +44,7 @@ fn fetched(home: &Path, pin: &Pin) -> Result<(), String> {
     let apart = home.join("empty");
     fs::create_dir_all(&apart)
         .map_err(|error| format!("{} could not be made: {error}", apart.display()))?;
-    let output = command(program)?
+    let output = command(program, &[])?
         .args(arguments)
         .arg(ANSWER)
         .current_dir(&apart)

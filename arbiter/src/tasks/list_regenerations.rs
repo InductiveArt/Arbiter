@@ -108,6 +108,7 @@ mod tests {
                 folder: PathBuf::new(),
                 units: Vec::new(),
                 variables: [("UV_PROJECT_ENVIRONMENT".to_string(), "kept".to_string())].into(),
+                programs: Some(PathBuf::from("/kept/bin")),
                 outcome: CheckOutcome {
                     check: "prepare_python".to_string(),
                     unit: PathBuf::new(),
@@ -147,6 +148,12 @@ mod tests {
                     .map(String::as_str),
                 Some("kept"),
                 "{} starts its generators where their packages are installed",
+                program.name
+            );
+            assert_eq!(
+                program.ahead,
+                [PathBuf::from("/kept/bin")],
+                "{} finds a generator named bare where its environment links it",
                 program.name
             );
         }
