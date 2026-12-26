@@ -43,6 +43,10 @@ fn a_contract_first_repository_passes_the_gate_with_every_tool_run_and_a_second_
         "a clean gate that ran less held less"
     );
     assert_eq!(first.findings(), []);
+    assert!(
+        !repository.root.join(".venv").exists(),
+        "the generators run from the environment arbiter prepared, and make none in the tree"
+    );
     let second = repository.gate(&[]);
     assert_eq!(second.exit, Some(0), "{}", second.told);
     assert_eq!(second.started(), [] as [&str; 0]);
@@ -91,14 +95,8 @@ fn a_contract_change_neither_side_follows_is_refused_by_the_type_checker_of_each
     );
     let refused = repository.gate(&["--fix"]);
     assert_eq!(refused.exit, Some(1), "{}", refused.told);
-    let failed: Vec<(&str, &str)> = refused
-        .outcomes()
-        .into_iter()
-        .filter(|(_, _, passed)| !passed)
-        .map(|(check, unit, _)| (check, unit))
-        .collect();
     assert_eq!(
-        failed,
+        refused.failed(),
         [
             ("check_python_types", "server"),
             ("check_typescript_types", "client"),
@@ -107,6 +105,35 @@ fn a_contract_change_neither_side_follows_is_refused_by_the_type_checker_of_each
         ],
         "the generated code follows the contract, and the code written by hand does not"
     );
+}
+
+#[test]
+fn a_break_every_tool_accepts_is_refused_against_the_signed_contracts_until_they_are_signed_anew() {
+    let repository = Repository::copied("signed-contract");
+    repository.sign();
+    let held = repository.gate(&[]);
+    assert_eq!(held.exit, Some(0), "{}", held.told);
+    assert!(held
+        .outcomes()
+        .contains(&("inter-language-break", ".", true)));
+    repository.replace(
+        CONTRACT,
+        "  int64 unit_price_cents = 3;\n",
+        "  int64 unit_price_cents = 4;\n",
+    );
+    let broken = repository.gate(&["--fix"]);
+    assert_eq!(broken.exit, Some(1), "{}", broken.told);
+    assert_eq!(
+        broken.failed(),
+        [("inter-language-break", ".")],
+        "the field keeps its name, so the code of both sides still compiles and passes"
+    );
+    assert!(broken
+        .output("inter-language-break")
+        .contains("unit_price_cents"));
+    repository.sign();
+    let signed = repository.gate(&[]);
+    assert_eq!(signed.exit, Some(0), "{}", signed.told);
 }
 
 #[test]
@@ -249,6 +276,22 @@ impl Repository {
         self.write(file, &content.replace(old, new));
     }
 
+    // The user's signature, given here on a copy no one keeps: today's
+    // contracts recorded as the image later runs are held to.
+    fn sign(&self) {
+        let signed = Command::new(arbiter())
+            .args(["ledger", "sign", "."])
+            .current_dir(&self.root)
+            .output()
+            .expect("arbiter runs");
+        let told = String::from_utf8_lossy(&signed.stdout);
+        assert!(
+            signed.status.success() && told.contains("contracts of . recorded"),
+            "the contracts are signed: {told}{}",
+            String::from_utf8_lossy(&signed.stderr)
+        );
+    }
+
     // One gate at a time: each already runs its checks side by side on
     // every core, and several at once slow every program the machine runs.
     fn gate(&self, arguments: &[&str]) -> Run {
@@ -314,6 +357,15 @@ impl Run {
         outcomes
     }
 
+    // Each check that failed, by its name and its unit.
+    fn failed(&self) -> Vec<(&str, &str)> {
+        self.outcomes()
+            .into_iter()
+            .filter(|(_, _, passed)| !passed)
+            .map(|(check, unit, _)| (check, unit))
+            .collect()
+    }
+
     // The checks a program was started for: each one not taken warm.
     fn started(&self) -> Vec<&str> {
         self.each("outcomes")
@@ -323,12 +375,20 @@ impl Run {
             .collect()
     }
 
+    // What the one unit's check of that name printed.
+    fn output(&self, check: &str) -> &str {
+        let outcome = self
+            .each("outcomes")
+            .iter()
+            .find(|outcome| outcome["check"] == check)
+            .expect("the check ran");
+        text(&outcome["output"])
+    }
+
     // The files a failed check names, one a line, each line opening with it.
     fn named(&self, check: &str) -> Vec<&str> {
-        self.each("outcomes")
-            .iter()
-            .filter(|outcome| outcome["check"] == check)
-            .flat_map(|outcome| text(&outcome["output"]).lines())
+        self.output(check)
+            .lines()
             .filter_map(|line| line.split_whitespace().next())
             .collect()
     }
