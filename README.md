@@ -30,7 +30,7 @@ tag's release carries the binary, for `x86_64` and `aarch64`, linked whole so
 it runs whatever C library the machine holds.
 
 ```
-curl -sSfL https://github.com/InductiveArt/Arbiter/releases/download/v0.0.10/arbiter-x86_64-unknown-linux-musl.tar.gz -o arbiter.tar.gz
+curl -sSfL https://github.com/InductiveArt/Arbiter/releases/download/v0.0.11/arbiter-x86_64-unknown-linux-musl.tar.gz -o arbiter.tar.gz
 echo "<the sha256 the release page shows>  arbiter.tar.gz" | sha256sum --check
 tar -xzf arbiter.tar.gz -C /usr/local/bin
 ```
