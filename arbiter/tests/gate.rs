@@ -444,7 +444,8 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          each tool of each ecosystem once in every unit of that ecosystem, except a fixture, a \
          unit whose marker only lists members, and the run of its tests in a unit the units \
          record says holds tests that are not hermetic, as the program running it there, \
-         handed the configs its words point at, the unit's input cone, and for a tool needing \
+         handed the configs its words point at, each naming the files generators wrote in \
+         the unit where it has a line for them, the unit's input cone, and for a tool needing \
          it the environment prepared for the unit, with the reader of what it prints and the \
          program printing its root when it has them, then each program a language holds a \
          unit to what it must not drift from by, and a note for each unit an ecosystem plans \

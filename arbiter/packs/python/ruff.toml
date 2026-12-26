@@ -1,6 +1,9 @@
-# Generated protobuf code answers for its contract; the .proto is the surface the laws read.
+# Generated code answers for what it was generated from, and is told by the mark
+# in its head: arbiter writes the line below once for each such file of the unit.
 # Extended, never replaced: ruff's own list keeps out .venv and every folder like it.
-extend-exclude = ["*_pb2.py", "*_pb2.pyi", "*_pb2_grpc.py"]
+extend-exclude = [
+  "{generated}",
+]
 
 line-length = 100
 output-format = "concise"

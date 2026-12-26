@@ -6,13 +6,13 @@
       "**/src/**/*.tsx",
       "!**/dist",
       "!**/node_modules",
+      // Generated code answers for what it was generated from, and is told by
+      // the mark in its head: arbiter writes the line below once for each such
+      // file of the unit.
+      "!{generated}",
       // Kept out of the scan itself: arbiter hands this file from there, and a
       // unit at the repository's root would meet it again as a nested config.
-      "!!**/.arbiter",
-      // Generated code answers for its contract; the proto file is what is judged.
-      "!**/*_pb.ts",
-      "!**/*.pb.ts",
-      "!**/gen"
+      "!!**/.arbiter"
     ]
   },
   "formatter": {

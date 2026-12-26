@@ -191,6 +191,26 @@ fn a_generated_file_no_contract_writes_any_more_is_named_and_removed() {
 }
 
 #[test]
+fn a_file_a_person_wrote_is_held_to_the_linter_wherever_it_sits_and_whatever_it_is_named() {
+    let repository = Repository::copied("by-hand");
+    repository.write(
+        "client/src/gen/orders/v1/by_hand_pb.ts",
+        "export const loose: any = 1;\n",
+    );
+    repository.write(
+        "server/src/order_server/gen/orders/v1/by_hand_pb2.py",
+        "print(\"by hand\")\n",
+    );
+    let refused = repository.gate(&[]);
+    assert_eq!(refused.exit, Some(1), "{}", refused.told);
+    assert_eq!(
+        refused.failed(),
+        [("lint_python", "server"), ("lint_typescript", "client")],
+        "a folder or a name a generator would give excuses nothing"
+    );
+}
+
+#[test]
 fn a_message_nothing_uses_is_found_dead_where_the_contract_writes_it() {
     let repository = Repository::copied("dead-message");
     let contract = repository.read(CONTRACT);
