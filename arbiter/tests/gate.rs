@@ -388,7 +388,7 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          the program staging what a unit's contracts generate now, for each drift check a \
          program repairs, unit by unit, as the gate runs the same check; a fixture is never \
          regenerated, and it starts nothing\n  \
-         reads   Folder, FoundUnits\n  \
+         reads   Folder, FoundUnits, Environments\n  \
          leaves  Vec<Subprocess>\n  \
          limits  no time limit, one attempt, computed every run\n\
          \n\
@@ -398,7 +398,7 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          the code staged for it is written again from its contracts, then each tool that can \
          repair what it finds does, unit by unit; a fixture is never repaired, and a repair \
          that does not succeed is told, as is each file a program changed\n  \
-         reads   Folder, FoundUnits, Vec<Ecosystem>, Vec<SubprocessExit>\n  \
+         reads   Folder, FoundUnits, Vec<Ecosystem>, Environments, Vec<SubprocessExit>\n  \
          leaves  Repairs\n  \
          limits  no time limit, one attempt, computed every run\n\
          \n\

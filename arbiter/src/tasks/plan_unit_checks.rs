@@ -198,7 +198,7 @@ fn plan_unit_checks(
     }
     let mut notes = unplanned(units, ecosystems);
     notes.extend(waiting);
-    for drift in crate::logic::packs::drift_checks(&folder.path, units, &mut notes) {
+    for drift in crate::logic::packs::drift_checks(&folder.path, units, environments, &mut notes) {
         checks.push(UnitCheck {
             check: drift.check.check.to_string(),
             language: drift.language.to_string(),

@@ -5,6 +5,7 @@ use task_runner::declaration::pull::In;
 use task_runner::declaration::task::Task;
 use task_runner::record::task_failure::TaskFailure;
 
+use crate::domain::environments::Environments;
 use crate::domain::folder::Folder;
 use crate::domain::found_units::FoundUnits;
 use crate::domain::subprocess::Subprocess;
@@ -13,8 +14,9 @@ use crate::domain::unit::Unit;
 pub fn list_regenerations_task() -> Task {
     Task::new(
         "list_regenerations",
-        |context: &mut TaskContext, (folder, found): (In<Folder>, In<FoundUnits>)| {
-            let staging: Vec<Subprocess> = regenerations(&folder, &found.units)
+        |context: &mut TaskContext,
+         (folder, found, environments): (In<Folder>, In<FoundUnits>, In<Environments>)| {
+            let staging: Vec<Subprocess> = regenerations(&folder, &found.units, &environments)
                 .into_iter()
                 .map(|regeneration| regeneration.staging)
                 .collect();
@@ -42,9 +44,13 @@ pub struct Regeneration {
 
 // Every drift check a program repairs, unit by unit as the units stand. A
 // check a language cannot plan yet is the gate's to tell, never a repair's.
-pub fn regenerations(folder: &Folder, units: &[Unit]) -> Vec<Regeneration> {
+pub fn regenerations(
+    folder: &Folder,
+    units: &[Unit],
+    environments: &Environments,
+) -> Vec<Regeneration> {
     let mut untold = Vec::new();
-    crate::logic::packs::drift_checks(&folder.path, units, &mut untold)
+    crate::logic::packs::drift_checks(&folder.path, units, environments, &mut untold)
         .into_iter()
         .filter_map(|drift| {
             let repair = drift.check.repair?;
@@ -66,6 +72,9 @@ mod tests {
     use std::path::PathBuf;
 
     use super::regenerations;
+    use crate::domain::check_outcome::CheckOutcome;
+    use crate::domain::environments::Environments;
+    use crate::domain::environments::Prepared;
     use crate::domain::folder::Folder;
     use crate::domain::unit::Unit;
 
@@ -93,7 +102,26 @@ mod tests {
             })
             .collect();
 
-        let found = regenerations(&Folder { path: root.clone() }, &units);
+        let environments = Environments {
+            prepared: vec![Prepared {
+                language: "python".to_string(),
+                folder: PathBuf::new(),
+                units: Vec::new(),
+                variables: [("UV_PROJECT_ENVIRONMENT".to_string(), "kept".to_string())].into(),
+                outcome: CheckOutcome {
+                    check: "prepare_python".to_string(),
+                    unit: PathBuf::new(),
+                    language: "python".to_string(),
+                    passed: true,
+                    seconds: 0.0,
+                    output: String::new(),
+                    warm: false,
+                    set_up: false,
+                },
+            }],
+        };
+
+        let found = regenerations(&Folder { path: root.clone() }, &units, &environments);
 
         assert_eq!(
             found.len(),
@@ -111,6 +139,17 @@ mod tests {
         );
         assert_eq!(found[0].repair.folder, root.join("api"));
         assert!(!found[0].repair.stages(), "the repair writes in place");
+        for program in [&found[0].staging, &found[0].repair] {
+            assert_eq!(
+                program
+                    .variables
+                    .get("UV_PROJECT_ENVIRONMENT")
+                    .map(String::as_str),
+                Some("kept"),
+                "{} starts its generators where their packages are installed",
+                program.name
+            );
+        }
         let _ = fs::remove_dir_all(&root);
     }
 }
