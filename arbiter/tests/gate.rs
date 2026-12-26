@@ -476,9 +476,10 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          passed, all it told when it did not, and its findings, their files placed from the \
          root printed for them or else from the unit; a check with no reading passes when its \
          program exits with 0, \
-         and generated code staged is held to the unit's own by the unit's language; every \
+         and generated code staged is held to the unit's own, as the folder lists it, by the \
+         unit's language; every \
          check is read even after one could not be\n  \
-         reads   Folder, PlannedChecks, Vec<SubprocessExit>\n  \
+         reads   Folder, FoundUnits, PlannedChecks, Vec<SubprocessExit>\n  \
          leaves  ReadChecks\n  \
          limits  no time limit, one attempt, computed every run\n\
          \n\

@@ -264,11 +264,12 @@ fn workspace(root: &Path, folder: &Path) -> PathBuf {
 // How the generated code a unit's generation commits differs from what its
 // contracts generate now, as staged, every file by its path from the listed
 // folder: each staged file not committed or committed with another content,
-// each committed file no contract generates any more, and each `out`
-// leaving the listed folder, where nothing is staged and nothing compared.
-// The staged files are told by digest, so a generation replayed from the
-// cache is compared as a fresh one is.
-pub fn drift(staged: &[File], root: &Path, folder: &Path) -> Drift {
+// each one on the machine that the listed folder does not list, each
+// committed file no contract generates any more, and each `out` leaving
+// the listed folder, where nothing is staged and nothing compared. The
+// staged files are told by digest, so a generation replayed from the cache
+// is compared as a fresh one is.
+pub fn drift(staged: &[File], listed: &HashSet<&Path>, root: &Path, folder: &Path) -> Drift {
     let config = fs::read_to_string(folder.join(GENERATION)).unwrap_or_default();
     let unit = folder.strip_prefix(root).unwrap_or(folder);
     let staged: Vec<&File> = staged
@@ -293,6 +294,13 @@ pub fn drift(staged: &[File], root: &Path, folder: &Path) -> Drift {
             )),
             Ok(ours) if Digest::of(&ours) != file.digest => problems.push(format!(
                 "{} drifted from what the contracts generate",
+                file.path.to_string_lossy()
+            )),
+            // What git ignores no checkout holds, and no law reads: the
+            // contract's own definitions would read as used by nobody.
+            Ok(_) if !listed.contains(file.path.as_path()) => problems.push(format!(
+                "{} is kept out of the repository, as git ignores it; generated code is \
+                 committed, or nothing here reads it",
                 file.path.to_string_lossy()
             )),
             Ok(_) => {}
@@ -325,6 +333,7 @@ fn orphans(fresh: &HashSet<&Path>, root: &Path, outputs: &[PathBuf]) -> Vec<Path
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
     use std::env;
     use std::fs;
     use std::path::Path;
@@ -338,6 +347,8 @@ mod tests {
     use crate::domain::unit::Unit;
     use crate::domain::unit_check::CheckReading;
     use crate::logic::core::digest::Digest;
+    use crate::logic::core::drift::Drift;
+    use crate::logic::core::files::files_under;
     use crate::logic::core::repository::Repo;
     use crate::logic::packs::proto::contracts::cone;
 
@@ -371,6 +382,13 @@ mod tests {
         fs::create_dir_all(path.parent().expect("a planted file has a folder"))
             .expect("the folder is writable");
         fs::write(path, content).expect("the file is writable");
+    }
+
+    // The drift of a unit in a folder listing every file it holds.
+    fn drifted(staged: &[File], root: &Path, folder: &Path) -> Drift {
+        let held = files_under(root, root);
+        let listed: HashSet<&Path> = held.iter().map(PathBuf::as_path).collect();
+        drift(staged, &listed, root, folder)
     }
 
     // A file as a program's exit tells it staged: by its path and digest.
@@ -645,7 +663,7 @@ mod tests {
             staged("web/src/gen/fresh_pb.ts", "// @generated\nfresh"),
         ];
 
-        let found = drift(&generated, &root, &root.join("web"));
+        let found = drifted(&generated, &root, &root.join("web"));
 
         assert_eq!(
             found.problems,
@@ -681,7 +699,7 @@ mod tests {
             staged("client/gen/shop_pb.ts", "// @generated\nsame"),
         ];
 
-        let found = drift(&generated, &root, &root.join("contracts"));
+        let found = drifted(&generated, &root, &root.join("contracts"));
 
         assert_eq!(
             found.problems,
@@ -702,7 +720,7 @@ mod tests {
             &writing(&["../../far", "/tmp/far", "gen"]),
         );
 
-        let found = drift(&[], &root, &root.join("api"));
+        let found = drifted(&[], &root, &root.join("api"));
 
         assert_eq!(
             found.problems,
@@ -723,7 +741,7 @@ mod tests {
         planted(&root, "src/shop/own.py", "handwritten");
         planted(&root, "src/shop/own.pyi", "class Own: ...");
 
-        let found = drift(&[], &root, &root);
+        let found = drifted(&[], &root, &root);
 
         assert_eq!(
             found.orphans,
@@ -732,6 +750,33 @@ mod tests {
                 PathBuf::from("src/shop/old_pb2.pyi"),
             ]
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn generated_code_the_repository_does_not_list_is_told_since_nothing_reads_it() {
+        let root = folder("unlisted");
+        planted(&root, "buf.gen.yaml", &writing(&["gen"]));
+        planted(&root, "gen/shop_pb.ts", "// @generated\nsame");
+        planted(&root, "gen/kept_pb.ts", "// @generated\nsame");
+        let generated = [
+            staged("gen/shop_pb.ts", "// @generated\nsame"),
+            staged("gen/kept_pb.ts", "// @generated\nsame"),
+            staged("gen/fresh_pb.ts", "// @generated\nfresh"),
+        ];
+        let listed = HashSet::from([Path::new("gen/kept_pb.ts")]);
+
+        let found = drift(&generated, &listed, &root, &root);
+
+        assert_eq!(
+            found.problems,
+            [
+                "gen/fresh_pb.ts is missing; the contracts generate it",
+                "gen/shop_pb.ts is kept out of the repository, as git ignores it; \
+                 generated code is committed, or nothing here reads it",
+            ]
+        );
+        assert!(found.orphans.is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -750,7 +795,7 @@ mod tests {
             staged("dist/shop_pb.ts", "// @generated\nbuilt"),
         ];
 
-        let found = drift(&generated, &root, &root);
+        let found = drifted(&generated, &root, &root);
 
         assert!(found.problems.is_empty(), "{:?}", found.problems);
         assert!(found.orphans.is_empty());

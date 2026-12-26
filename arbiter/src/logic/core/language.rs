@@ -124,9 +124,10 @@ pub trait Language {
 
     // How the generated code a unit's drift check holds differs from the
     // files its program staged, each by its path from the listed folder and
-    // the digest of its content; nothing is rewritten.
-    fn drift(&self, staged: &[File], root: &Path, folder: &Path) -> Drift {
-        let _ = (staged, root, folder);
+    // the digest of its content, given every file the listed folder lists;
+    // nothing is rewritten.
+    fn drift(&self, staged: &[File], listed: &HashSet<&Path>, root: &Path, folder: &Path) -> Drift {
+        let _ = (staged, listed, root, folder);
         Drift {
             problems: Vec::new(),
             orphans: Vec::new(),

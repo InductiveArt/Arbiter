@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+use std::path::Path;
+
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -10,4 +13,12 @@ use crate::domain::unit::Unit;
 pub struct FoundUnits {
     pub units: Vec<Unit>,
     pub foreign: Vec<ForeignRepository>,
+}
+
+impl FoundUnits {
+    // Every file the units hold, by its path from the listed folder.
+    pub fn listed(&self) -> HashSet<&Path> {
+        let files = self.units.iter().flat_map(|unit| &unit.files);
+        files.map(|file| file.path.as_path()).collect()
+    }
 }

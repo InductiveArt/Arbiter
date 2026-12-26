@@ -6,6 +6,7 @@ use task_runner::record::task_failure::TaskFailure;
 
 use crate::domain::check_outcome::CheckOutcome;
 use crate::domain::folder::Folder;
+use crate::domain::found_units::FoundUnits;
 use crate::domain::repairs::Repairs;
 use crate::domain::subprocess::SubprocessExit;
 use crate::tasks::list_regenerations::Regeneration;
@@ -25,6 +26,7 @@ use crate::tasks::repair_units::unrepaired;
 pub fn regenerate_code(
     context: &mut TaskContext,
     folder: &Folder,
+    found: &FoundUnits,
     regenerations: &[Regeneration],
     staged: &[SubprocessExit],
 ) -> Result<Repairs, TaskFailure> {
@@ -48,7 +50,12 @@ pub fn regenerate_code(
                 )));
             };
             let home = &folder.path;
-            let drift = language.drift(&exit.staged, home, &regeneration.staging.folder);
+            let drift = language.drift(
+                &exit.staged,
+                &found.listed(),
+                home,
+                &regeneration.staging.folder,
+            );
             if drift.problems.is_empty() {
                 continue;
             }
@@ -104,9 +111,12 @@ mod tests {
 
     use super::regenerate_code;
     use crate::domain::folder::Folder;
+    use crate::domain::found_units::FoundUnits;
     use crate::domain::subprocess::Subprocess;
     use crate::domain::subprocess::SubprocessExit;
     use crate::logic::core::digest::Digest;
+    use crate::logic::core::units::find;
+    use crate::logic::packs::languages;
     use crate::tasks::list_regenerations::Regeneration;
 
     // A place of its own per test: a listed folder whose unit `work` holds
@@ -133,6 +143,11 @@ mod tests {
         Folder {
             path: root.join("listed"),
         }
+    }
+
+    // The units of the listed folder as the repairs find them.
+    fn found(root: &Path) -> FoundUnits {
+        find(&root.join("listed"), &languages()).expect("the folder is listed")
     }
 
     fn context(root: &Path) -> TaskContext {
@@ -205,6 +220,7 @@ mod tests {
         let repairs = regenerate_code(
             &mut context,
             &listed(&root),
+            &found(&root),
             &[regeneration(&root, "printf new > gen/shop_pb.ts")],
             &[staged(0, "new")],
         )
@@ -233,6 +249,7 @@ mod tests {
         let repairs = regenerate_code(
             &mut context,
             &listed(&root),
+            &found(&root),
             &[regeneration(&root, "touch repaired")],
             &[staged(0, "same")],
         )
@@ -261,6 +278,7 @@ mod tests {
         let repairs = regenerate_code(
             &mut context(&root),
             &listed(&root),
+            &found(&root),
             &[
                 regeneration(&root, "touch repaired"),
                 regeneration(&root, "echo no plugin; exit 2"),
@@ -314,6 +332,7 @@ mod tests {
         let failed = regenerate_code(
             &mut context(&root),
             &listed(&root),
+            &found(&root),
             &[unknown],
             &[staged(0, "new")],
         )
@@ -332,6 +351,7 @@ mod tests {
         let failed = regenerate_code(
             &mut context(&root),
             &listed(&root),
+            &found(&root),
             &[regeneration(&root, "true")],
             &[],
         )
