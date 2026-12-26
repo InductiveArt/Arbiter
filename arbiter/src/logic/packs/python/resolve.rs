@@ -3,7 +3,6 @@ use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::Path;
 
-use crate::logic::core::contracts::Contracts;
 use crate::logic::core::definition::Def;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::repository::Repo;
@@ -23,7 +22,7 @@ pub fn edges(readings: &[Reading], mine: usize, defs: &[Def], repo: &Repo) -> Ve
         let key = (def.file.as_path(), def.name.as_str());
         defined.entry(key).or_default().push(index);
     }
-    let modules = Modules::of(readings, defined, Contracts::of(defs));
+    let modules = Modules::of(readings, defined);
     let mut edges = Vec::new();
     for reading in readings {
         let mut reached = |found: Vec<usize>, line: usize| {
@@ -77,21 +76,17 @@ pub struct Modules<'graph> {
     packages: HashSet<&'graph Path>,
     // Each definition, by its file and its name.
     defined: HashMap<(&'graph Path, &'graph str), Vec<usize>>,
-    // What a generated module is written from.
-    contracts: Contracts<'graph>,
 }
 
 impl<'graph> Modules<'graph> {
     pub fn of(
         readings: &'graph [Reading],
         defined: HashMap<(&'graph Path, &'graph str), Vec<usize>>,
-        contracts: Contracts<'graph>,
     ) -> Modules<'graph> {
         let mut modules = Modules {
             readings: HashMap::new(),
             packages: HashSet::new(),
             defined,
-            contracts,
         };
         for reading in readings {
             if let Some(last) = last_segment(&reading.file) {
@@ -105,9 +100,9 @@ impl<'graph> Modules<'graph> {
     }
 
     // The definitions a name reaches in a module as a file names it: the
-    // module's own, those of its contract when it writes none, or those of
-    // the modules it takes the name from. Each file is asked for a name once,
-    // since modules may take names from each other.
+    // module's own, or those of the modules it takes the name from. Each
+    // file is asked for a name once, since modules may take names from each
+    // other.
     pub fn definitions(
         &self,
         reading: &Reading,
@@ -120,17 +115,7 @@ impl<'graph> Modules<'graph> {
             if !seen.insert((&holder.file, name.to_string())) {
                 continue;
             }
-            let mut own = self
-                .defined
-                .get(&(holder.file.as_path(), name))
-                .cloned()
-                .unwrap_or_default();
-            // A generated module may write no class out and build each as it
-            // runs. Its contract is the one place such a name is written.
-            if let Some(contract) = holder.contract.as_ref().filter(|_| own.is_empty()) {
-                own = self.contracts.named(contract, name);
-            }
-            if !own.is_empty() {
+            if let Some(own) = self.defined.get(&(holder.file.as_path(), name)) {
                 found.extend(own);
                 continue;
             }

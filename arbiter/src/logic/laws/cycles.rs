@@ -107,6 +107,7 @@ mod tests {
             file: PathBuf::from("tool/main.py"),
             line: 1,
             unit: 0,
+            carried: None,
         }];
         assert!(cycles(&defs, &edges, &repo).is_empty());
 

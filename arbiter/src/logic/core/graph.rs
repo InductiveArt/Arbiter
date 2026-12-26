@@ -1,14 +1,18 @@
 use std::collections::BTreeSet;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::fs;
+use std::path::Path;
 use std::path::PathBuf;
 
 use crate::logic::core::contracts::Contracts;
 use crate::logic::core::conventions;
 use crate::logic::core::declarations::stated_uses;
 use crate::logic::core::definition::Def;
+use crate::logic::core::definition::Definition;
 use crate::logic::core::edge::Edge;
-use crate::logic::core::generated::contract;
+use crate::logic::core::generated::origin;
+use crate::logic::core::generated::Origin;
 use crate::logic::core::pack::languages;
 use crate::logic::core::pack::Pack;
 use crate::logic::core::repository::Repo;
@@ -72,7 +76,7 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
     );
     repo.roots.extend(rooted);
     let mut defs: Vec<Def> = Vec::new();
-    let mut generated: HashMap<PathBuf, String> = HashMap::new();
+    let mut generated: Vec<Generated> = Vec::new();
     for file in &repo.files {
         let Ok(source) = fs::read_to_string(root.join(file)) else {
             continue;
@@ -89,8 +93,12 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
         };
         let unit = repo.unit_of(file);
         let standing = Standing::of(file, &source, languages[index], &repo);
-        if let Some(contract) = contract(&source) {
-            generated.insert(file.clone(), contract.to_string());
+        if let Some(origin) = origin(file, &source) {
+            generated.push(Generated {
+                file: file.clone(),
+                pack: index,
+                origin,
+            });
         }
         for mut read in packs[index].scan(file, &source, standing) {
             read.self_used |= standing == Standing::Generated
@@ -98,11 +106,13 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
             defs.push(Def::placed(read, file.clone(), unit, index));
         }
     }
+    let offered = stand_ins(&defs, &generated, &repo);
+    defs.extend(offered);
     let mut edges = Vec::new();
     for (index, pack) in packs.iter().enumerate() {
         edges.extend(pack.resolve(index, &defs, &root, &repo));
     }
-    edges.extend(carried(&defs, &edges, &generated, &repo));
+    edges.extend(carried(&defs, &edges, &generated));
     Graph {
         root,
         repo,
@@ -114,31 +124,93 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
     }
 }
 
-// Each generated definition something uses, using in its turn the definitions
-// of its contract that its name stands for: a consumer is built on the
-// generated code, and the generated code from the contract. Each generated
-// file is given with the contract its head names. What the files generated
-// from one contract take from each other is no use of it: a header's own
-// implementation names every message, touched or not.
-fn carried(
-    defs: &[Def],
-    edges: &[Edge],
-    generated: &HashMap<PathBuf, String>,
-    repo: &Repo,
-) -> Vec<Edge> {
+// A file a generator wrote, as the graph holds it: the pack reading it and
+// what it was written from.
+struct Generated {
+    file: PathBuf,
+    pack: usize,
+    origin: Origin,
+}
+
+// What a generated file offers and writes nowhere. A file writing out none
+// of the names its contracts define builds each as it runs, or leaves each
+// to a file its language reads beside it, and whoever takes one takes it
+// from this file: each stands in it where the file opens, as its
+// generator's.
+fn stand_ins(defs: &[Def], generated: &[Generated], repo: &Repo) -> Vec<Def> {
     let contracts = Contracts::of(defs);
+    let mut written: HashMap<&Path, HashSet<&str>> = HashMap::new();
+    for def in defs {
+        written.entry(&def.file).or_default().insert(&def.name);
+    }
+    let mut offered = Vec::new();
+    for file in generated {
+        let own = written.get(file.file.as_path());
+        let writes = |name: &str| own.is_some_and(|own| own.contains(name));
+        let held = contracts.definitions(&file.origin);
+        if held.iter().any(|(_, def)| writes(&def.name)) {
+            continue;
+        }
+        let names: BTreeSet<&str> = held.iter().map(|(_, def)| def.name.as_str()).collect();
+        for name in names {
+            let read = Definition {
+                self_used: true,
+                ..Definition::read(name.to_string(), 1, &[])
+            };
+            let unit = repo.unit_of(&file.file);
+            offered.push(Def::placed(read, file.file.clone(), unit, file.pack));
+        }
+    }
+    offered
+}
+
+// Each generated definition something uses, using in its turn the definitions
+// of its contracts that its name stands for: a consumer is built on the
+// generated code, and the generated code from the contract. A generated file
+// answers for what it was written from, and one written from no contract of
+// the repository for what the generated code it uses was written from, as a
+// service's code is written beside its messages'. What the files answering
+// for the same contracts take from each other is no use of them: a header's
+// own implementation names every message, touched or not.
+fn carried(defs: &[Def], edges: &[Edge], generated: &[Generated]) -> Vec<Edge> {
+    let contracts = Contracts::of(defs);
+    let written: HashMap<&Path, &Origin> = generated
+        .iter()
+        .map(|file| (file.file.as_path(), &file.origin))
+        .collect();
+    let mut answers: HashMap<&Path, BTreeSet<&Origin>> = written
+        .iter()
+        .filter(|(_, origin)| !contracts.definitions(origin).is_empty())
+        .map(|(file, origin)| (*file, BTreeSet::from([*origin])))
+        .collect();
+    let named: HashMap<&Path, &Origin> = answers
+        .iter()
+        .flat_map(|(file, origins)| origins.iter().map(|origin| (*file, *origin)))
+        .collect();
+    for edge in edges {
+        let user = edge.file.as_path();
+        if written.contains_key(user) && !named.contains_key(user) {
+            if let Some(origin) = named.get(defs[edge.def].file.as_path()) {
+                answers.entry(user).or_default().insert(origin);
+            }
+        }
+    }
     let used: BTreeSet<usize> = edges
         .iter()
-        .filter(|edge| generated.get(&edge.file) != generated.get(&defs[edge.def].file))
+        .filter(|edge| {
+            answers.get(edge.file.as_path()) != answers.get(defs[edge.def].file.as_path())
+        })
         .map(|edge| edge.def)
         .collect();
     used.into_iter()
-        .map(|used| &defs[used])
-        .filter_map(|def| Some((def, contracts.named(generated.get(&def.file)?, &def.name))))
-        .flat_map(|(def, named)| {
-            named
-                .into_iter()
-                .map(|of| Edge::used(of, &def.file, def.line, repo))
+        .filter_map(|from| Some((from, answers.get(defs[from].file.as_path())?)))
+        .flat_map(|(from, origins)| {
+            let standing_for: BTreeSet<usize> = origins
+                .iter()
+                .flat_map(|origin| contracts.named(origin, &defs[from].name))
+                .collect();
+            let carried = standing_for.into_iter();
+            carried.map(move |of| Edge::carried(of, from, defs))
         })
         .collect()
 }

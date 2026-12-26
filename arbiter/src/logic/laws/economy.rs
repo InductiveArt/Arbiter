@@ -28,6 +28,15 @@ pub fn economy_law() -> Law {
     }
 }
 
+// Each use of a definition from another file than its own.
+fn users(found: &Graph, def: usize) -> Vec<&Edge> {
+    let home = &found.defs[def].file;
+    let edges = found.edges.iter();
+    edges
+        .filter(|edge| edge.def == def && edge.file != *home)
+        .collect()
+}
+
 // A public symbol no file but its own uses is named, inviting deletion.
 pub fn winnow(found: &Graph) -> Vec<Finding> {
     let units = declared(&found.root).unwrap_or_default();
@@ -47,16 +56,19 @@ pub fn winnow(found: &Graph) -> Vec<Finding> {
         if outward[def.unit] {
             continue;
         }
-        let users: Vec<&Edge> = found
-            .edges
-            .iter()
-            .filter(|edge| edge.def == index && edge.file != def.file)
-            .collect();
-        // A test keeps nothing alive, wherever it lives.
-        if users.iter().any(|edge| !is_test(&edge.file)) {
+        let using = users(found, index);
+        // A test keeps nothing alive, wherever it lives, and neither does
+        // generated code used by tests alone.
+        let kept = |edge: &&Edge| match edge.carried {
+            Some(generated) => users(found, generated)
+                .iter()
+                .any(|user| !is_test(&user.file)),
+            None => !is_test(&edge.file),
+        };
+        if using.iter().any(kept) {
             continue;
         }
-        let (name, reason) = if users.is_empty() {
+        let (name, reason) = if using.is_empty() {
             ("dead-symbol", format!("{} has no user anywhere", def.name))
         } else {
             (

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::logic::core::definition::Def;
 use crate::logic::core::repository::Repo;
 
 // One use of a definition: the definition by its place in the graph, and the
@@ -14,6 +15,11 @@ pub struct Edge {
     pub file: PathBuf,
     pub line: usize,
     pub unit: usize,
+    // The generated definition using its contract here, by its place in the
+    // graph: nobody wrote this use, so it weighs what the uses of that
+    // definition weigh.
+    #[serde(default)]
+    pub carried: Option<usize>,
 }
 
 impl Edge {
@@ -25,6 +31,20 @@ impl Edge {
             file: file.to_path_buf(),
             line,
             unit: repo.unit_of(file),
+            carried: None,
+        }
+    }
+
+    // A definition of a contract used by a generated definition standing
+    // for it, where that one stands.
+    pub fn carried(def: usize, from: usize, defs: &[Def]) -> Self {
+        let generated = &defs[from];
+        Edge {
+            def,
+            file: generated.file.clone(),
+            line: generated.line,
+            unit: generated.unit,
+            carried: Some(from),
         }
     }
 }

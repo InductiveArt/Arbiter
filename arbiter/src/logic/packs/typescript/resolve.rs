@@ -3,7 +3,6 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::logic::core::contracts::Contracts;
 use crate::logic::core::definition::Def;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::repository::Repo;
@@ -27,7 +26,7 @@ pub fn edges(
         let names = offered.entry(&def.file).or_default();
         names.push((def.name.as_str(), index));
     }
-    let modules = Modules::of(readings, &routes, offered, Contracts::of(defs));
+    let modules = Modules::of(readings, &routes, offered);
     let mut edges = Vec::new();
     for (file, from, name, line) in readings.iter().flat_map(|reading| {
         reading
@@ -53,10 +52,6 @@ pub struct Modules<'graph> {
     defaults: HashMap<&'graph Path, &'graph str>,
     // Each name a barrel forwards, with the file it takes it from.
     barrels: HashMap<&'graph Path, Vec<(&'graph Forward, PathBuf)>>,
-    // The contract each generated file was written from, by the path its head
-    // names.
-    generated: HashMap<&'graph Path, &'graph str>,
-    contracts: Contracts<'graph>,
 }
 
 impl<'graph> Modules<'graph> {
@@ -64,7 +59,6 @@ impl<'graph> Modules<'graph> {
         readings: &'graph [Reading],
         routes: &Routes,
         offered: HashMap<&'graph Path, Vec<(&'graph str, usize)>>,
-        contracts: Contracts<'graph>,
     ) -> Modules<'graph> {
         let mut barrels: HashMap<&Path, Vec<(&Forward, PathBuf)>> = HashMap::new();
         for reading in readings {
@@ -79,16 +73,10 @@ impl<'graph> Modules<'graph> {
             .iter()
             .filter_map(|reading| Some((reading.file.as_path(), reading.default.as_deref()?)))
             .collect();
-        let generated = readings
-            .iter()
-            .filter_map(|reading| Some((reading.file.as_path(), reading.contract.as_deref()?)))
-            .collect();
         Modules {
             offered,
             defaults,
             barrels,
-            generated,
-            contracts,
         }
     }
 
@@ -107,24 +95,9 @@ impl<'graph> Modules<'graph> {
                 name => Some(name),
             };
             let offered = self.offered.get(file.as_path()).into_iter().flatten();
-            let own: Vec<usize> = offered
+            let own = offered
                 .filter(|(name, _)| wanted.is_some_and(|wanted| wanted == "*" || *name == wanted))
-                .map(|(_, place)| *place)
-                .collect();
-            // A generated script may write out less than it offers: it holds no
-            // type, and may build every name as it runs. Its contract is the
-            // one place such a name is written.
-            let contract = self.generated.get(file.as_path());
-            if let Some(contract) = contract.filter(|_| own.is_empty()) {
-                match wanted {
-                    Some("*") => {
-                        let held = self.contracts.definitions(contract);
-                        found.extend(held.into_iter().map(|(place, _)| place));
-                    }
-                    Some(name) => found.extend(self.contracts.named(contract, name)),
-                    None => {}
-                }
-            }
+                .map(|(_, place)| *place);
             found.extend(own);
             for (forward, target) in self.barrels.get(file.as_path()).into_iter().flatten() {
                 if let Some(taken) = taken(forward, &name) {

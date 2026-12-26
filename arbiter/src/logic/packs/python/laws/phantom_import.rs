@@ -4,7 +4,6 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use crate::domain::finding::Finding;
-use crate::logic::core::contracts::Contracts;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::packs::python::modules::dotted;
@@ -22,7 +21,7 @@ pub fn instances(held: &[&Reading], readings: &[Reading], repo: &Repo) -> Vec<Fi
         })
         .map(|reading| reading.file.as_path())
         .collect();
-    let modules = Modules::of(readings, HashMap::new(), Contracts::default());
+    let modules = Modules::of(readings, HashMap::new());
     let mut told = BTreeSet::new();
     let mut findings = Vec::new();
     for reading in held {

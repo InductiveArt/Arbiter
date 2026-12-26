@@ -4,7 +4,6 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use crate::domain::finding::Finding;
-use crate::logic::core::contracts::Contracts;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::packs::python::reading::Asking;
@@ -142,7 +141,7 @@ impl<'graph> Names<'graph> {
             }
         }
         let defined = places.iter().map(|(key, place)| (*key, vec![*place]));
-        let modules = Modules::of(readings, defined.collect(), Contracts::default());
+        let modules = Modules::of(readings, defined.collect());
         Names {
             listed,
             places,

@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::path::Path;
-use std::path::PathBuf;
 
 use crate::logic::core::definition::Def;
 use crate::logic::core::edge::Edge;
@@ -14,8 +13,7 @@ use crate::logic::packs::rust::module_files::module_files;
 use crate::logic::packs::rust::reading::Reading;
 
 // Each use read to the definitions it reaches: in a module of its own crate,
-// in a crate of the repository its manifest takes by path, or in the contract
-// a module of generated code answers for.
+// or in a crate of the repository its manifest takes by path.
 pub fn edges(
     readings: &[Reading],
     mine: usize,
@@ -42,9 +40,6 @@ pub fn edges(
         crates: repository_crates(&declared, &packages),
         packages: &packages,
         defined,
-        contracts: contracts(readings),
-        contracted: contracted(defs),
-        defs,
         repo,
     };
     let mut edges = Vec::new();
@@ -72,9 +67,6 @@ struct Modules<'graph> {
     packages: &'graph [Package],
     crates: HashMap<usize, HashMap<&'graph str, &'graph Package>>,
     defined: HashMap<(&'graph Path, &'graph str), Vec<usize>>,
-    contracts: HashMap<&'graph Path, PathBuf>,
-    contracted: HashMap<&'graph str, Vec<usize>>,
-    defs: &'graph [Def],
     repo: &'graph Repo,
 }
 
@@ -95,8 +87,7 @@ impl<'graph> Modules<'graph> {
             if !seen.insert((&holder.file, name.to_string())) {
                 continue;
             }
-            let own = self.own(&holder.file, name);
-            if !own.is_empty() {
+            if let Some(own) = self.defined.get(&(holder.file.as_path(), name)) {
                 found.extend(own);
                 continue;
             }
@@ -145,21 +136,6 @@ impl<'graph> Modules<'graph> {
             }
         }
         found
-    }
-
-    // What a file defines under a name, itself or in the contract it answers for.
-    fn own(&self, file: &Path, name: &str) -> Vec<usize> {
-        let own = self.defined.get(&(file, name)).into_iter().flatten();
-        let contract = self.contracts.get(file).into_iter().flat_map(|package| {
-            let named = self.contracted.get(name).into_iter().flatten();
-            named.filter(move |def| {
-                self.defs[**def]
-                    .file
-                    .parent()
-                    .is_some_and(|folder| folder.ends_with(package))
-            })
-        });
-        own.chain(contract).copied().collect()
     }
 }
 
@@ -217,45 +193,4 @@ fn repository_crates<'graph>(
             )
         })
         .collect()
-}
-
-// A module taking in what a generator wrote answers for the contract it was
-// generated from when the file itself is named for the contract's package:
-// the package's definitions sit in the folder its name spells.
-fn contracts(readings: &[Reading]) -> HashMap<&Path, PathBuf> {
-    let generated: HashSet<&Path> = readings
-        .iter()
-        .filter(|reading| reading.generated)
-        .map(|reading| reading.file.as_path())
-        .collect();
-    readings
-        .iter()
-        .filter(|reading| !reading.generated)
-        .flat_map(|reading| {
-            reading
-                .includes
-                .iter()
-                .filter(|taken| generated.contains(taken.as_path()))
-                .filter_map(|taken| {
-                    let named = taken.file_name()?.to_string_lossy();
-                    let package = named.strip_suffix(".rs")?;
-                    Some((reading.file.as_path(), package.split('.').collect()))
-                })
-        })
-        .collect()
-}
-
-// Each name a contract defines, with its definitions.
-fn contracted(defs: &[Def]) -> HashMap<&str, Vec<usize>> {
-    let mut contracted: HashMap<&str, Vec<usize>> = HashMap::new();
-    for (index, def) in defs.iter().enumerate() {
-        if def
-            .file
-            .extension()
-            .is_some_and(|extension| extension == "proto")
-        {
-            contracted.entry(def.name.as_str()).or_default().push(index);
-        }
-    }
-    contracted
 }
