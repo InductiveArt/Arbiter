@@ -43,8 +43,9 @@ fn packages(name: &str, text: &str) -> Vec<Locked> {
 // scoped, any peer qualifiers in parentheses; older locks prefix a slash. A
 // package from git has its address and commit for a version, which may hold
 // an at sign of its own, so the name ends at the first one past a scope's.
-// It says only that a package installs a program, and never its name: npm's
-// own rule for one left unnamed is the package's, without the scope.
+// It says only that a package installs a program, and never its name: until
+// the package is installed and says it, the program is taken to be named as
+// the package, without the scope.
 fn pnpm_packages(text: &str) -> Vec<Locked> {
     let mut found: Vec<Locked> = Vec::new();
     let mut inside = false;

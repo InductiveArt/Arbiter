@@ -1134,6 +1134,47 @@ fn a_package_a_script_runs_is_reached_by_the_name_of_the_program_it_installs() {
 }
 
 #[test]
+fn a_program_a_pnpm_lock_leaves_unnamed_is_named_by_the_package_installed() {
+    let lock = "lockfileVersion: '9.0'\n\npackages:\n\n  \
+                '@demo/router-cli@1.0.0':\n    resolution: {integrity: sha512-a}\n    \
+                hasBin: true\n\n  \
+                '@demo/idle@1.0.0':\n    resolution: {integrity: sha512-b}\n    \
+                hasBin: true\n\n  \
+                tidy@1.0.0:\n    resolution: {integrity: sha512-c}\n    hasBin: true\n";
+    let written = Written::new(
+        "pnpm-run",
+        &[
+            (
+                "web/package.json",
+                r#"{
+                  "name": "web",
+                  "scripts": { "routes": "tsr generate", "tidy": "tidy src" },
+                  "devDependencies": {
+                    "@demo/router-cli": "1.0.0", "@demo/idle": "1.0.0", "tidy": "1.0.0"
+                  }
+                }"#,
+            ),
+            ("web/pnpm-lock.yaml", lock),
+            (
+                "web/node_modules/@demo/router-cli/package.json",
+                r#"{ "name": "@demo/router-cli", "bin": { "tsr": "bin/tsr.cjs" } }"#,
+            ),
+            (
+                "web/node_modules/@demo/idle/package.json",
+                r#"{ "name": "@demo/idle", "bin": "bin/idle.js" }"#,
+            ),
+            ("web/src/index.ts", "export const value = 1;\n"),
+        ],
+    );
+
+    assert_eq!(
+        written.told("unused-dependency"),
+        ["web/package.json @demo/idle is declared, and nothing in the unit reaches it"],
+        "tsr is the router's by its own manifest, and tidy by its name before any install"
+    );
+}
+
+#[test]
 fn a_generator_a_unit_s_generation_config_runs_is_a_use_of_the_package_installing_it() {
     let web = r#"{
       "name": "web",

@@ -3,10 +3,11 @@ use std::path::PathBuf;
 
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
+use crate::logic::packs::typescript::installed::installed;
 use crate::logic::packs::typescript::language::MANIFEST;
 
-// Each third party's license as its package installed it under the unit's
-// node_modules, by the manifest that pulled it.
+// Each third party's license as the package installed beside a manifest
+// states it, by the manifest that pulled it.
 pub fn licenses(root: &Path, repo: &Repo) -> Vec<(PathBuf, String, String)> {
     let mut found = Vec::new();
     for manifest in &repo.manifests {
@@ -19,13 +20,7 @@ pub fn licenses(root: &Path, repo: &Repo) -> Vec<(PathBuf, String, String)> {
             continue;
         }
         let folder = manifest.parent().unwrap_or(Path::new(""));
-        for dir in package_dirs(&root.join(folder).join("node_modules")) {
-            let Ok(text) = std::fs::read_to_string(dir.join("package.json")) else {
-                continue;
-            };
-            let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&text) else {
-                continue;
-            };
+        for parsed in installed(&root.join(folder)) {
             let (name, license) = manifest_license(&parsed);
             if let Some(name) = name {
                 found.push((manifest.clone(), name, license));
@@ -35,28 +30,6 @@ pub fn licenses(root: &Path, repo: &Repo) -> Vec<(PathBuf, String, String)> {
     found.sort();
     found.dedup();
     found
-}
-
-// The installed packages, one folder each; a scope folder holds its own children.
-fn package_dirs(modules: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(modules) else {
-        return Vec::new();
-    };
-    let mut dirs = Vec::new();
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') {
-            continue;
-        }
-        if name.starts_with('@') {
-            if let Ok(scoped) = std::fs::read_dir(entry.path()) {
-                dirs.extend(scoped.flatten().map(|child| child.path()));
-            }
-        } else {
-            dirs.push(entry.path());
-        }
-    }
-    dirs
 }
 
 // A manifest's license: the SPDX string, or the older object form's type field.
