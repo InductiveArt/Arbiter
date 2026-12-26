@@ -3,9 +3,7 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::Mutex;
 use std::sync::OnceLock;
-use std::sync::PoisonError;
 use std::thread;
 
 use serde_json::Value;
@@ -19,6 +17,10 @@ const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/order
 // Whatever else the repository's tools need, arbiter provides, so a machine
 // that happens to hold one of them proves nothing here.
 const SYSTEM: &str = "/usr/bin:/bin";
+
+// Where the fixture's package manager installs beside the code: the one
+// environment of a copy that lives in the copy.
+const PREPARED: &str = "node_modules";
 
 const CONTRACT: &str = "contracts/orders/v1/orders.proto";
 const SERVER_MESSAGES: &str = "server/src/order_server/gen/orders/v1/orders_pb.py";
@@ -323,11 +325,9 @@ impl Repository {
         );
     }
 
-    // One gate at a time: each already runs its checks side by side on
-    // every core, and several at once slow every program the machine runs.
+    // Each scenario gates a copy of its own, so the scenarios run side by
+    // side and the suite takes what its longest one does.
     fn gate(&self, arguments: &[&str]) -> Run {
-        static TURN: Mutex<()> = Mutex::new(());
-        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
         let ran = Command::new(arbiter())
             .arg("gate")
             .args(arguments)
@@ -356,11 +356,16 @@ impl Drop for Repository {
     }
 }
 
-// The folder with nothing left in it. The folder itself stays: removed, it
-// would take the environment arbiter keeps for it along.
+// The folder with nothing left in it but the environment arbiter prepared
+// in it, which a lock that has not moved keeps as it stands. The folder
+// itself stays: removed, it would take the environment arbiter keeps for it
+// elsewhere along.
 fn emptied(folder: &Path) {
     for held in fs::read_dir(folder).into_iter().flatten().flatten() {
         let held = held.path();
+        if held.file_name().is_some_and(|name| name == PREPARED) {
+            continue;
+        }
         let removed = match held.is_dir() && !held.is_symlink() {
             true => fs::remove_dir_all(&held),
             false => fs::remove_file(&held),
