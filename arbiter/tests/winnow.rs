@@ -325,18 +325,33 @@ fn a_contract_is_reached_through_generated_code_in_both_languages() {
         .iter()
         .position(|def| def.name == "Invoice" && def.file.to_string_lossy().ends_with(".proto"))
         .expect("the fixture declares Invoice");
-    for user in [
-        "app/src/app/rpc.py",
-        "app/src/app/deep_rpc.py",
-        "web/src/gen/invoice_pb.ts",
+    let users = |def: usize| -> Vec<String> {
+        let using = found.edges.iter().filter(|edge| edge.def == def);
+        let mut files: Vec<String> = using
+            .map(|edge| edge.file.to_string_lossy().into_owned())
+            .collect();
+        files.sort();
+        files
+    };
+    assert_eq!(
+        users(invoice),
+        [
+            "app/src/app/gen/invoice_pb2.py",
+            "app/src/billing/invoice_pb2.py",
+            "web/src/gen/invoice_pb.ts",
+        ],
+        "the contract is used by the code generated from it"
+    );
+    for (generated, user) in [
+        ("app/src/billing/invoice_pb2.py", "app/src/app/rpc.py"),
+        ("app/src/app/gen/invoice_pb2.py", "app/src/app/deep_rpc.py"),
     ] {
-        assert!(
-            found
-                .edges
-                .iter()
-                .any(|edge| edge.def == invoice && edge.file.to_string_lossy() == user),
-            "missing user {user}"
-        );
+        let offered = found
+            .defs
+            .iter()
+            .position(|def| def.name == "Invoice" && def.file.to_string_lossy() == generated)
+            .expect("a module building its names as it runs offers each");
+        assert_eq!(users(offered), [user], "{generated}");
     }
 }
 
@@ -1601,28 +1616,30 @@ fn a_rust_name_from_generated_code_reaches_the_contract_it_was_generated_from() 
     }
 
     let found = graphed(&root.to_string_lossy()).expect("the folder exists");
-    let thing = found
-        .defs
-        .iter()
-        .position(|def| def.name == "Thing" && def.file.to_string_lossy().ends_with(".proto"))
-        .expect("the contract declares Thing");
-    let mut users: Vec<String> = found
-        .edges
-        .iter()
-        .filter(|edge| edge.def == thing)
-        .map(|edge| edge.file.to_string_lossy().into_owned())
-        .collect();
-    users.sort();
-    users.dedup();
+    let users = |file: &str| -> Vec<String> {
+        let thing = found
+            .defs
+            .iter()
+            .position(|def| def.name == "Thing" && def.file.to_string_lossy() == file)
+            .unwrap_or_else(|| panic!("{file} defines Thing"));
+        let using = found.edges.iter().filter(|edge| edge.def == thing);
+        let mut files: Vec<String> = using
+            .map(|edge| edge.file.to_string_lossy().into_owned())
+            .collect();
+        files.sort();
+        files
+    };
+    let generated = "app/src/contract/app/v1/app.v1.rs";
     assert_eq!(
-        users,
+        users(generated),
         ["app/src/user.rs", "web/src/lib.rs"],
-        "a module including generated code answers for the contract's package, \
+        "a module including generated code offers what that code defines, \
          inside its crate and from another"
     );
-    assert!(
-        found.edges.iter().all(|edge| edge.def == thing),
-        "where the contract stands, the code generated from it is passed by"
+    assert_eq!(
+        users("app/proto/app/v1/thing.proto"),
+        [generated],
+        "the code is named for the package of the contract it was generated from"
     );
     let _ = fs::remove_dir_all(&root);
 }

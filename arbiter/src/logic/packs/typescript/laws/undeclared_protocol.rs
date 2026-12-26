@@ -4,7 +4,6 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use crate::domain::finding::Finding;
-use crate::logic::core::contracts::Contracts;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::packs::typescript::reading::Asking;
@@ -145,7 +144,7 @@ impl<'graph> Names<'graph> {
         Names {
             listed,
             places,
-            modules: Modules::of(readings, routes, offered, Contracts::default()),
+            modules: Modules::of(readings, routes, offered),
             routes,
         }
     }

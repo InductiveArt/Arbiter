@@ -154,6 +154,7 @@ mod tests {
             file: PathBuf::new(),
             line: 1,
             unit,
+            carried: None,
         }
     }
 

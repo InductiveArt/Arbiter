@@ -42,7 +42,7 @@ deps = [
   "src/logic/laws.rs",
   "src/logic/ledger.rs",
   "src/logic/packs.rs",
-  "//task_runner/proto",
+  "//task_runner/src/contract",
   "//task_runner/src/record",
   "//task_runner/src/context",
   "//task_runner/src/declaration",
@@ -58,7 +58,7 @@ deps = [
   "src/logic/packs.rs",
   "src/tasks.rs",
   "src/report",
-  "//task_runner/proto",
+  "//task_runner/src/contract",
   "//task_runner/src/declaration",
   "//task_runner/src/execution",
   "//task_runner/src/value",
@@ -70,7 +70,7 @@ deps = [
   "src/logic/core",
   "src/logic/ledger.rs",
   "src/logic/packs.rs",
-  "//task_runner/proto",
+  "//task_runner/src/contract",
   "//task_runner/src/value",
 ]
 
@@ -118,30 +118,33 @@ published = "the runner's public surface serves users outside this repository"
 [units."task_runner".inner."src"]
 deps = ["proto"]
 
-[units."task_runner".inner."src/kernel"]
+[units."task_runner".inner."src/contract"]
 deps = ["proto"]
+
+[units."task_runner".inner."src/kernel"]
+deps = ["src/contract"]
 
 [units."task_runner".inner."src/value"]
 deps = []
 
 [units."task_runner".inner."src/record"]
-deps = ["proto", "src/kernel", "src/value"]
+deps = ["src/contract", "src/kernel", "src/value"]
 
 [units."task_runner".inner."src/context"]
-deps = ["proto", "src/kernel", "src/record"]
+deps = ["src/contract", "src/kernel", "src/record"]
 
 [units."task_runner".inner."src/declaration"]
-deps = ["proto", "src/value", "src/record", "src/context"]
+deps = ["src/contract", "src/value", "src/record", "src/context"]
 
 [units."task_runner".inner."src/protocol"]
-deps = ["proto", "src/record", "src/declaration"]
+deps = ["src/contract", "src/record", "src/declaration"]
 
 [units."task_runner".inner."src/runtime"]
-deps = ["proto", "src/kernel", "src/record", "src/protocol"]
+deps = ["src/contract", "src/kernel", "src/record", "src/protocol"]
 
 [units."task_runner".inner."src/attempt"]
 deps = [
-  "proto",
+  "src/contract",
   "src/kernel",
   "src/value",
   "src/record",
@@ -152,7 +155,7 @@ deps = [
 
 [units."task_runner".inner."src/execution"]
 deps = [
-  "proto",
+  "src/contract",
   "src/kernel",
   "src/value",
   "src/record",
