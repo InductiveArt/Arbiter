@@ -1,25 +1,28 @@
 use std::collections::BTreeSet;
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::language::pinned;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
-use crate::logic::packs::python::distributions::distribution_of_module;
 use crate::logic::packs::python::distributions::normalized;
 use crate::logic::packs::python::distributions::standard;
 use crate::logic::packs::python::distributions::Declared;
+use crate::logic::packs::python::distributions::Installs;
 use crate::logic::packs::python::language::ADAPTER;
 use crate::logic::packs::python::modules::landing;
 use crate::logic::packs::python::reading::Reading;
 
 // A module imported from no distribution the unit declares, named once per
 // unit at the first file importing it: shipped code leans on the shipped
-// lists alone, a test on the dependency groups too.
+// lists alone, a test on the dependency groups too. A module several
+// distributions answer for is declared by any of them.
 pub fn instances(
     readings: &[&Reading],
     repo: &Repo,
     declared: &HashMap<usize, Declared>,
+    installs: &Installs,
 ) -> Vec<Finding> {
     let provided = pinned(ADAPTER);
     let mut named = BTreeSet::new();
@@ -57,13 +60,14 @@ pub fn instances(
         if standard(top) || held {
             continue;
         }
-        let distribution = distribution_of_module(top);
-        if provided.contains(&distribution) {
+        let answering = installs.of_module(module);
+        if answering.iter().any(|one| provided.contains(one)) {
             continue;
         }
+        let among = |listed: &HashSet<String>| answering.iter().any(|one| listed.contains(one));
         let manifest = declared.get(&unit);
-        let shipped = manifest.is_some_and(|entry| entry.shipped.contains(&distribution));
-        let developed = manifest.is_some_and(|entry| entry.dev.contains(&distribution));
+        let shipped = manifest.is_some_and(|entry| among(&entry.shipped));
+        let developed = manifest.is_some_and(|entry| among(&entry.dev));
         if shipped || (developed && is_test(file)) {
             continue;
         }
@@ -71,10 +75,11 @@ pub fn instances(
             let reason = if developed {
                 format!("{top} is imported by shipped code and declared only in a dependency group")
             } else {
-                let missing = if distribution == normalized(top) {
-                    "it"
+                let named: Vec<&str> = answering.iter().map(String::as_str).collect();
+                let missing = if named == [normalized(top)] {
+                    "it".to_string()
                 } else {
-                    &distribution
+                    named.join(" or ")
                 };
                 format!("{top} is imported, and the unit's manifest does not declare {missing}")
             };

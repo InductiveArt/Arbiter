@@ -8,9 +8,8 @@ use crate::logic::core::language::pinned;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::subjects;
-use crate::logic::packs::python::distributions::distribution_of_module;
-use crate::logic::packs::python::distributions::distribution_of_program;
 use crate::logic::packs::python::distributions::Declared;
+use crate::logic::packs::python::distributions::Installs;
 use crate::logic::packs::python::language::handles;
 use crate::logic::packs::python::language::ADAPTER;
 use crate::logic::packs::python::modules::landing;
@@ -28,6 +27,7 @@ pub fn instances(
     root: &Path,
     repo: &Repo,
     declared: &HashMap<usize, Declared>,
+    installs: &Installs,
 ) -> Vec<Finding> {
     let provided = pinned(ADAPTER);
     // The units some manifest declares, each by the distribution its own
@@ -48,8 +48,7 @@ pub fn instances(
             .chain(reading.plains.iter().map(|plain| (&plain.module, None)));
         let seen = reached.entry(repo.unit_of(&reading.file)).or_default();
         for (module, name) in spoken {
-            let top = module.split('.').next().unwrap_or(module);
-            seen.insert(distribution_of_module(top));
+            seen.extend(installs.of_module(module));
             if members.is_empty() {
                 continue;
             }
@@ -74,9 +73,9 @@ pub fn instances(
     }
     // A distribution is reached by a command running a program it installs.
     for (unit, words) in &repo.commands {
-        let run = words.iter().map(|word| {
+        let run = words.iter().flat_map(|word| {
             let program = word.rsplit_once(PROGRAMS).map_or(word.as_str(), |at| at.1);
-            distribution_of_program(program)
+            installs.of_program(program)
         });
         reached.entry(*unit).or_default().extend(run);
     }

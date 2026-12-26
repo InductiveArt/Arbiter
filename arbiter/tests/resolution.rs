@@ -1100,6 +1100,102 @@ fn a_python_import_is_declared_by_the_distribution_installing_it_and_never_by_it
     );
 }
 
+// The binary is started with a home of the test's own, where the environment
+// of the lock is written as its preparation would leave it.
+#[test]
+fn a_python_import_is_declared_by_the_distribution_the_environment_says_installs_it() {
+    let made = std::env::temp_dir().join(format!("arbiter-installed-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&made);
+    let manifest = |name: &str, dependencies: &str| {
+        format!("[project]\nname = \"{name}\"\nversion = \"0\"\ndependencies = [{dependencies}]\n")
+    };
+    for (file, content) in [
+        ("repo/uv.lock", "version = 1\n".to_string()),
+        (
+            "repo/held/pyproject.toml",
+            manifest("held", "\"tokens-kit==2.0\", \"wire\""),
+        ),
+        (
+            "repo/held/src/held_app/run.py",
+            "import tok\nfrom wirelib import Message\n".to_string(),
+        ),
+        (
+            "repo/loose/pyproject.toml",
+            manifest("loose", "\"tok\", \"idle-kit\""),
+        ),
+        (
+            "repo/loose/src/loose_app/run.py",
+            "from tok.reading import header\n".to_string(),
+        ),
+    ] {
+        let at = made.join(file);
+        fs::create_dir_all(at.parent().expect("a file sits in a folder")).expect("writable");
+        fs::write(at, content).expect("writable");
+    }
+    let root = made
+        .join("repo")
+        .canonicalize()
+        .expect("the folder resolves");
+    let home = made.join("home");
+    let site = arbiter::logic::core::home::environment(&home, "python", &root)
+        .join("lib/python3.13/site-packages");
+    for (account, record, metadata) in [
+        (
+            "tokens_kit-2.0.dist-info",
+            "tok/__init__.py,,\ntok/reading.py,,\n",
+            "Name: tokens-kit\n",
+        ),
+        (
+            "wire-3.0.dist-info",
+            "wire-3.0.dist-info/RECORD,,\n",
+            "Name: wire\nRequires-Dist: wire-pure\n",
+        ),
+        (
+            "wire_pure-3.0.dist-info",
+            "wirelib/__init__.py,,\n",
+            "Name: wire-pure\n",
+        ),
+    ] {
+        fs::create_dir_all(site.join(account)).expect("writable");
+        fs::write(site.join(account).join("RECORD"), record).expect("writable");
+        fs::write(site.join(account).join("METADATA"), metadata).expect("writable");
+    }
+    let told = |rule: &str| -> Vec<String> {
+        let found = std::process::Command::new(env!("CARGO_BIN_EXE_arbiter"))
+            .args(["find", rule])
+            .arg(&root)
+            .env("ARBITER_HOME", &home)
+            .output()
+            .expect("arbiter starts");
+        String::from_utf8_lossy(&found.stdout)
+            .lines()
+            .map(|line| {
+                let finding: serde_json::Value = serde_json::from_str(line).expect("a finding");
+                format!(
+                    "{} {}",
+                    finding["file"].as_str().unwrap_or_default(),
+                    finding["reason"].as_str().unwrap_or_default()
+                )
+            })
+            .collect()
+    };
+
+    assert_eq!(
+        told("undeclared-dependency"),
+        ["loose/src/loose_app/run.py tok is imported, \
+          and the unit's manifest does not declare tokens-kit"],
+        "tok is tokens-kit's by its own account, and wirelib is answered for by the wire pulling it"
+    );
+    assert_eq!(
+        told("unused-dependency"),
+        [
+            "loose/pyproject.toml idle-kit is declared, and nothing in the unit reaches it",
+            "loose/pyproject.toml tok is declared, and nothing in the unit reaches it"
+        ]
+    );
+    let _ = fs::remove_dir_all(&made);
+}
+
 #[test]
 fn a_package_a_script_runs_is_reached_by_the_name_of_the_program_it_installs() {
     let written = Written::new(
