@@ -55,6 +55,21 @@ impl Subprocess {
     pub fn stages(&self) -> bool {
         self.arguments.iter().any(|word| word.contains(STAGED))
     }
+
+    // The program with each config handed to it naming the files generators
+    // wrote under its folder, given by their absolute paths. They are asked
+    // for only when a config holds a line for them.
+    pub fn naming(mut self, generated: &dyn Fn() -> Vec<PathBuf>) -> Subprocess {
+        if self.configs.iter().any(Config::names_generated) {
+            let generated = generated();
+            self.configs = self
+                .configs
+                .iter()
+                .map(|config| config.naming(&generated))
+                .collect();
+        }
+        self
+    }
 }
 
 // How one program ended, all it printed, held as text so the value reads
