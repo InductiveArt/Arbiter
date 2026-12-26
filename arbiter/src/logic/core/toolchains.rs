@@ -109,6 +109,26 @@ pub fn command(program: &str) -> Result<Command, String> {
     }
 }
 
+// The command handed each program named that a toolchain carries, for what
+// it starts in turn: a program a config of the repository names is then the
+// one arbiter provides, on every machine, and never one the machine happens
+// to hold. A program no toolchain carries stays the machine's own.
+pub fn lend(command: &mut Command, programs: &[String]) -> Result<(), String> {
+    let home = home();
+    for program in programs {
+        if let Some(toolchain) = provider(program)? {
+            toolchain.lent(&home, command)?;
+        }
+    }
+    Ok(())
+}
+
+// A word of the record with the home and its empty folder written in.
+fn at_home(home: &Path, word: &str) -> String {
+    word.replace("{empty}", &home.join("empty").to_string_lossy())
+        .replace("{home}", &home.to_string_lossy())
+}
+
 impl Toolchain {
     // One of its programs ready to start: the toolchain unpacked into the
     // home first when it is not yet, the program led by the words the
@@ -117,25 +137,35 @@ impl Toolchain {
     // and its variables set.
     pub fn started(&self, home: &Path, program: &str) -> Result<Command, String> {
         let empty = home.join("empty");
-        let at_home = |word: &String| {
-            word.replace("{empty}", &empty.to_string_lossy())
-                .replace("{home}", &home.to_string_lossy())
-        };
         let bin = self.provided(home)?;
         fs::create_dir_all(&empty)
             .map_err(|error| format!("{} could not be made: {error}", empty.display()))?;
         let mut command = apart(bin.join(program))?;
         if let Some(leading) = self.arguments.get(program) {
-            command.args(leading.iter().map(at_home));
+            command.args(leading.iter().map(|word| at_home(home, word)));
         }
-        let inherited = env::var_os("PATH").unwrap_or_default();
-        let path = env::join_paths(iter::once(bin).chain(env::split_paths(&inherited)))
-            .map_err(|error| format!("the PATH for {program} could not be joined: {error}"))?;
+        self.lent(home, &mut command)?;
+        Ok(command)
+    }
+
+    // The toolchain handed to a command: unpacked into the home first when
+    // it is not yet, its folder ahead on the PATH the command and its
+    // children see, and its variables set.
+    pub fn lent(&self, home: &Path, command: &mut Command) -> Result<(), String> {
+        let bin = self.provided(home)?;
+        let seen = command
+            .get_envs()
+            .find(|(name, _)| *name == "PATH")
+            .and_then(|(_, value)| value)
+            .map(OsStr::to_os_string)
+            .unwrap_or_default();
+        let path = env::join_paths(iter::once(bin).chain(env::split_paths(&seen)))
+            .map_err(|error| format!("the PATH for {} could not be joined: {error}", self.name))?;
         command.env("PATH", path);
         for (name, value) in &self.variables {
-            command.env(name, at_home(value));
+            command.env(name, at_home(home, value));
         }
-        Ok(command)
+        Ok(())
     }
 
     // Whether the toolchain is already unpacked in the home.
@@ -447,6 +477,28 @@ mod tests {
         assert!(envs["PATH"]
             .as_deref()
             .is_some_and(|path| path.starts_with(&bin.to_string_lossy().to_string())));
+
+        let mut other = Command::new("other");
+        other.env("PATH", "/machine");
+        dressed
+            .lent(&home, &mut other)
+            .expect("the toolchain is present");
+        let handed = |name: &str| -> Option<String> {
+            other
+                .get_envs()
+                .find(|(variable, _)| *variable == name)
+                .and_then(|(_, value)| value)
+                .map(|value| value.to_string_lossy().to_string())
+        };
+        assert_eq!(
+            handed("PATH"),
+            Some(format!("{}:/machine", bin.display())),
+            "what the command starts in turn finds the toolchain's programs first"
+        );
+        assert_eq!(
+            handed("HELLO_CACHE"),
+            Some(format!("{}/cache", home.display()))
+        );
         let _ = fs::remove_dir_all(&made);
     }
 }

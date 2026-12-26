@@ -58,15 +58,19 @@ pub fn check(root: &Path, folder: &Path, own_cone: &str) -> Option<DriftCheck> {
         digest.hex()
     };
     let staging = Path::new(STAGED).join(unit);
+    let generating = |words: &[&str], cone: Option<&str>| {
+        let mut generating = buf(words).subprocess(name.clone(), folder, cone);
+        generating.starts = programs(&config);
+        generating
+    };
     Some(DriftCheck {
         check: CHECK,
-        subprocess: buf(&["generate", "--output", &staging.to_string_lossy()]).subprocess(
-            name.clone(),
-            folder,
+        subprocess: generating(
+            &["generate", "--output", &staging.to_string_lossy()],
             Some(&cone),
         ),
         reading: Some(CheckReading::GeneratedCode),
-        repair: Some(buf(&["generate"]).subprocess(name, folder, None)),
+        repair: Some(generating(&["generate"], None)),
     })
 }
 
@@ -118,11 +122,42 @@ pub fn plugins(config: &str) -> Vec<Plugin> {
         .collect()
 }
 
+// The words of the command the config starts a plugin by, in the order
+// written: beside the plugin's key, or in the lines under it up to the next
+// key, the dash of a list dropped.
+fn command<'config>(
+    config: &'config str,
+    plugin: &'config Plugin,
+) -> impl Iterator<Item = &'config str> {
+    let under = config
+        .lines()
+        .skip(plugin.line)
+        .take_while(|line| !line.contains(": ") && !line.trim_end().ends_with(':'));
+    once(plugin.named.as_str()).chain(under).flat_map(|line| {
+        line.split([' ', ',', '[', ']', '"', '\''])
+            .filter(|word| !word.is_empty() && *word != "-")
+            .take_while(|word| !word.starts_with('#'))
+    })
+}
+
+// The program starting each plugin the config runs here, each once, in the
+// order written: what a generation starts in turn.
+fn programs(config: &str) -> Vec<String> {
+    let mut programs: Vec<String> = Vec::new();
+    for plugin in plugins(config).iter().filter(|plugin| !plugin.remote) {
+        if let Some(program) = command(config, plugin).next() {
+            if !programs.iter().any(|known| known == program) {
+                programs.push(program.to_string());
+            }
+        }
+    }
+    programs
+}
+
 // Every word of the commands each unit's generation config starts a plugin
 // by here: the config is the unit's holding it, and the unit runs a plugin
-// as it runs a script of its own. A command stands beside its key, or in
-// the lines under it up to the next one. A config on a test path is data
-// for some test, and nothing runs it.
+// as it runs a script of its own. A config on a test path is data for some
+// test, and nothing runs it.
 pub fn commands(root: &Path, repo: &Repo) -> BTreeMap<usize, BTreeSet<String>> {
     let mut commands: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
     for file in &repo.files {
@@ -134,17 +169,7 @@ pub fn commands(root: &Path, repo: &Repo) -> BTreeMap<usize, BTreeSet<String>> {
         };
         let words = commands.entry(repo.unit_of(file)).or_default();
         for plugin in plugins(&config).iter().filter(|plugin| !plugin.remote) {
-            let under = config
-                .lines()
-                .skip(plugin.line)
-                .take_while(|line| !line.contains(": ") && !line.trim_end().ends_with(':'));
-            for line in once(plugin.named.as_str()).chain(under) {
-                let written = line
-                    .split([' ', ',', '[', ']', '"', '\''])
-                    .filter(|word| !word.is_empty())
-                    .take_while(|word| !word.starts_with('#'));
-                words.extend(written.map(str::to_string));
-            }
+            words.extend(command(&config, plugin).map(str::to_string));
         }
     }
     commands
@@ -292,6 +317,17 @@ mod tests {
     const LOCAL: &str =
         "version: v2\nplugins:\n  - remote: buf.build/bufbuild/es\n    out: gen\n  \
                          - local: [\"cargo\", \"run\", \"--bin\", \"generate\"]\n    out: src\n";
+
+    // A plugin run here written each way a config may write one, one of them
+    // twice, and one run on a registry's servers.
+    const EVERY_WAY: &str = "version: v2\nplugins:\n  \
+        - local: node_modules/.bin/protoc-gen-es # never protoc-gen-ts\n    out: a\n  \
+        - local: [\"uv\", \"run\", \"protoc-gen-py\"]\n    out: b\n  \
+        - local:\n    - npx\n    # never protoc-gen-js\n    - \"protoc-gen-listed\"\n    \
+        out: c\n  \
+        - out: d\n    local: [\n      protoc-gen-wrapped,\n    ]\n  \
+        - local: [\"uv\", \"run\", \"protoc-gen-other\"]\n    out: e\n  \
+        - remote: buf.build/bufbuild/es\n    out: f\n";
 
     fn folder(name: &str) -> PathBuf {
         let base =
@@ -458,14 +494,7 @@ mod tests {
     #[test]
     fn a_plugin_run_here_is_a_command_of_the_unit_holding_the_config_however_it_is_written() {
         let root = folder("commands");
-        let config = "version: v2\nplugins:\n  \
-                      - local: node_modules/.bin/protoc-gen-es # never protoc-gen-ts\n    out: a\n  \
-                      - local: [\"uv\", \"run\", \"protoc-gen-py\"]\n    out: b\n  \
-                      - local:\n    - npx\n    # never protoc-gen-js\n    - \"protoc-gen-listed\"\n    \
-                      out: c\n  \
-                      - out: d\n    local: [\n      protoc-gen-wrapped,\n    ]\n  \
-                      - remote: buf.build/bufbuild/es\n    out: e\n";
-        planted(&root, "api/gen/buf.gen.yaml", config);
+        planted(&root, "api/gen/buf.gen.yaml", EVERY_WAY);
         planted(&root, "web/buf.gen.yaml", REMOTE);
         planted(&root, "tests/data/buf.gen.yaml", LOCAL);
         let unit = |path: &str| Unit {
@@ -497,12 +526,35 @@ mod tests {
             [
                 "node_modules/.bin/protoc-gen-es",
                 "protoc-gen-listed",
+                "protoc-gen-other",
                 "protoc-gen-py",
                 "protoc-gen-wrapped",
             ]
         );
         assert!(found[&2].is_empty(), "a registry runs its own plugins");
         assert!(!found.contains_key(&0), "nothing runs a test's data");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_generation_names_the_program_starting_each_plugin_run_here_once_to_stage_and_to_repair() {
+        let root = folder("starts");
+        planted(&root, "api/buf.yaml", "version: v2\n");
+        planted(&root, "api/buf.gen.yaml", EVERY_WAY);
+
+        let held = check(&root, &root.join("api"), "own").expect("the unit generates");
+
+        let programs = [
+            "node_modules/.bin/protoc-gen-es",
+            "uv",
+            "npx",
+            "protoc-gen-wrapped",
+        ];
+        assert_eq!(held.subprocess.starts, programs);
+        assert_eq!(
+            held.repair.expect("a generation is repaired").starts,
+            programs
+        );
         let _ = fs::remove_dir_all(&root);
     }
 

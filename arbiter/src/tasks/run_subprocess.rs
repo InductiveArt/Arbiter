@@ -21,6 +21,7 @@ use crate::domain::subprocess::STAGED;
 use crate::logic::core::digest::Digest;
 use crate::logic::core::home::home;
 use crate::logic::core::toolchains::command;
+use crate::logic::core::toolchains::lend;
 
 pub fn run_subprocess_task() -> Task {
     Task::new(
@@ -104,6 +105,7 @@ pub fn run_subprocess_in(
         Some(_) => None,
         None => {
             let mut command = command(&subprocess.program).map_err(TaskFailure::from)?;
+            lend(&mut command, &subprocess.starts).map_err(TaskFailure::from)?;
             command
                 .args(&arguments)
                 .current_dir(&subprocess.folder)
@@ -390,6 +392,7 @@ mod tests {
             configs: Vec::new(),
             cone: None,
             variables: BTreeMap::new(),
+            starts: Vec::new(),
             setup: Vec::new(),
             teardown: Vec::new(),
         }

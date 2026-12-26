@@ -48,6 +48,7 @@ mod tests {
             configs: Vec::new(),
             cone: None,
             variables: BTreeMap::new(),
+            starts: Vec::new(),
             setup: Vec::new(),
             teardown: Vec::new(),
         }
