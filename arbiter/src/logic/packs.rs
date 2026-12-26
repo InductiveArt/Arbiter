@@ -7,6 +7,7 @@ pub mod typescript;
 
 use std::path::Path;
 
+use crate::domain::environments::Environments;
 use crate::domain::found_units::FoundUnits;
 use crate::domain::unit::Unit;
 use crate::logic::core::cone::cones;
@@ -67,9 +68,16 @@ pub fn language(name: &str) -> Option<&'static dyn Language> {
 // stand and language by language. A unit on a test path is a fixture: data
 // for some test, never held to anything. Each unit's own cone is its input
 // cone before the graph is read: its own files and every lockfile, which a
-// fixing run knows before it repairs anything. Each note tells a check a
-// language cannot plan yet.
-pub fn drift_checks(root: &Path, units: &[Unit], notes: &mut Vec<String>) -> Vec<UnitDrift> {
+// fixing run knows before it repairs anything. A check's programs start the
+// programs of other languages, a generator among them, so each is handed
+// the variables of the environments prepared around its unit. Each note
+// tells a check a language cannot plan yet.
+pub fn drift_checks(
+    root: &Path,
+    units: &[Unit],
+    environments: &Environments,
+    notes: &mut Vec<String>,
+) -> Vec<UnitDrift> {
     let languages = languages();
     let found_units = FoundUnits {
         units: units.to_vec(),
@@ -83,7 +91,12 @@ pub fn drift_checks(root: &Path, units: &[Unit], notes: &mut Vec<String>) -> Vec
         }
         let folder = root.join(&unit.path);
         for language in &languages {
-            for check in language.drift_checks(root, &folder, &own_cone.digest, notes) {
+            for mut check in language.drift_checks(root, &folder, &own_cone.digest, notes) {
+                let around = environments.around(&unit.path);
+                if let Some(repair) = &mut check.repair {
+                    repair.variables.extend(around.clone());
+                }
+                check.subprocess.variables.extend(around);
                 found.push(UnitDrift {
                     unit: unit.path.clone(),
                     language: language.label(),

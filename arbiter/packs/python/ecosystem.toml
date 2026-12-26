@@ -52,11 +52,13 @@ prepared = true
 runs_tests = true
 
 # A unit's environment, prepared from its lock or its workspace's before the
-# unit is judged: every package the lock names, the dev group included, in a
-# folder of arbiter's home, so the unit's own .venv is never touched. A lock
-# its manifests have outgrown is refused, never rewritten.
+# unit is judged: every package the lock names, every group included, in a
+# folder of arbiter's home, so the unit's own .venv is never touched. A
+# program the repository runs from a group, a generator among them, is then
+# installed before anything starts it. A lock its manifests have outgrown is
+# refused, never rewritten.
 [[environment]]
 lock = "uv.lock"
-prepare = ["uv", "sync", "--locked", "--all-packages"]
+prepare = ["uv", "sync", "--locked", "--all-packages", "--all-groups"]
 folder = "{environment}"
 variables = { UV_PROJECT_ENVIRONMENT = "{environment}" }
