@@ -19,7 +19,7 @@ pub fn told(command: &str, run: &GateRun) -> Vec<String> {
     } else {
         let named: Vec<String> = foreign
             .iter()
-            .map(|place| place.to_string_lossy().to_string())
+            .map(|place| place.path.to_string_lossy().to_string())
             .collect();
         format!(" (foreign: {})", named.join(", "))
     };

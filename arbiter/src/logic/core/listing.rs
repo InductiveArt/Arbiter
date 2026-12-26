@@ -5,11 +5,13 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::io::Read;
+use std::mem;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::path::PathBuf;
 
 use crate::domain::file::File;
+use crate::domain::foreign_repository::ForeignRepository;
 use crate::logic::core::digest::Digest;
 use crate::logic::core::listing::gitignore::Gitignore;
 
@@ -18,7 +20,7 @@ use crate::logic::core::listing::gitignore::Gitignore;
 // the walk passed by and why.
 pub struct Listing {
     pub files: Vec<File>,
-    pub foreign: Vec<PathBuf>,
+    pub foreign: Vec<ForeignRepository>,
     pub bytes: u64,
     pub ignored: u64,
     pub skipped: u64,
@@ -49,6 +51,7 @@ pub fn list(
         root,
         outputs,
         committed,
+        data: false,
         rules: Vec::new(),
         buffer: vec![0; 64 * 1024],
         files: Vec::new(),
@@ -69,7 +72,7 @@ pub fn list(
         ..
     } = walk;
     files.sort_by(|one, other| one.path.cmp(&other.path));
-    foreign.sort();
+    foreign.sort_by(|one, other| one.path.cmp(&other.path));
     Ok(Listing {
         files,
         foreign,
@@ -84,6 +87,9 @@ struct Walk<'root> {
     root: &'root Path,
     outputs: &'root [&'root str],
     committed: &'root BTreeSet<PathBuf>,
+    // Whether the walk is under a repository of its own, whose files are
+    // data to digest and never source to judge.
+    data: bool,
     // Each `.gitignore` met on the way down to the folder being read, with
     // how many names deep its own folder is.
     rules: Vec<(usize, Gitignore)>,
@@ -92,16 +98,18 @@ struct Walk<'root> {
     bytes: u64,
     ignored: u64,
     skipped: u64,
-    foreign: Vec<PathBuf>,
+    foreign: Vec<ForeignRepository>,
     links: u64,
 }
 
 impl Walk<'_> {
     // A link is never followed, so nothing outside the folder is read through
     // one and nothing inside it twice. A folder named `third_party` or by a
-    // leading dot is never read, nor an ecosystem's build output, nor one
-    // holding a `.arbiter` of its own, whatever a rule says or git carries. Anything that is not a plain file is never
-    // opened: reading a pipe would wait for ever.
+    // leading dot is never read, nor an ecosystem's build output, whatever a
+    // rule says or git carries; as data, what git carries in one is read.
+    // A folder holding a `.arbiter` of its own is read as data. Anything
+    // that is not a plain file is never opened: reading a pipe would wait
+    // for ever.
     fn folder(
         &mut self,
         checkpoint: &mut dyn FnMut() -> Result<(), String>,
@@ -121,26 +129,30 @@ impl Walk<'_> {
                 continue;
             }
             let name = entry.file_name();
-            if kind.is_dir()
-                && (name == "third_party"
-                    || name.as_bytes().starts_with(b".")
-                    || name
-                        .to_str()
-                        .is_some_and(|name| self.outputs.contains(&name)))
-            {
-                self.skipped += 1;
-                continue;
-            }
             let relative = path
                 .strip_prefix(self.root)
                 .map_err(|_| format!("{} is not under the folder", path.display()))?
                 .to_path_buf();
-            if kind.is_dir() && own_repository(&path)? {
-                self.foreign.push(relative);
+            let never_read = kind.is_dir()
+                && (name == "third_party"
+                    || name.as_bytes().starts_with(b".")
+                    || name
+                        .to_str()
+                        .is_some_and(|name| self.outputs.contains(&name)));
+            if never_read && !(self.data && self.carried(&relative, true)) {
+                self.skipped += 1;
                 continue;
             }
             // Inside a folder a rule keeps out, only what git carries is in.
-            let kept_out = shut || self.ignores(&relative, kind.is_dir());
+            let kept_out = shut || never_read || self.ignores(&relative, kind.is_dir());
+            if kind.is_dir() && !self.data && own_repository(&path)? {
+                let digest = self.digested(checkpoint, &path, depth + 1, kept_out)?;
+                self.foreign.push(ForeignRepository {
+                    path: relative,
+                    digest,
+                });
+                continue;
+            }
             if kept_out && !self.carried(&relative, kind.is_dir()) {
                 self.ignored += 1;
                 continue;
@@ -155,6 +167,45 @@ impl Walk<'_> {
             self.rules.pop();
         }
         Ok(())
+    }
+
+    // One digest over a repository of its own: each file under it by its
+    // path and its content, in the order of the paths. It is walked apart,
+    // under the rules met on the way down to it, so nothing it holds is
+    // listed or counted here.
+    fn digested(
+        &mut self,
+        checkpoint: &mut dyn FnMut() -> Result<(), String>,
+        at: &Path,
+        depth: usize,
+        shut: bool,
+    ) -> Result<String, String> {
+        let mut walk = Walk {
+            root: self.root,
+            outputs: self.outputs,
+            committed: self.committed,
+            data: true,
+            rules: mem::take(&mut self.rules),
+            buffer: mem::take(&mut self.buffer),
+            files: Vec::new(),
+            bytes: 0,
+            ignored: 0,
+            skipped: 0,
+            foreign: Vec::new(),
+            links: 0,
+        };
+        let walked = walk.folder(checkpoint, at, depth, shut);
+        self.rules = walk.rules;
+        self.buffer = walk.buffer;
+        walked?;
+        walk.files.sort_by(|one, other| one.path.cmp(&other.path));
+        let mut digest = Digest::new();
+        for file in &walk.files {
+            digest.eat(file.path.as_os_str().as_bytes());
+            digest.eat(&[0]);
+            digest.eat(file.digest.as_bytes());
+        }
+        Ok(digest.hex())
     }
 
     // The folder's own `.gitignore`, when it holds one as a plain file, joins
@@ -228,7 +279,7 @@ impl Walk<'_> {
 }
 
 // A folder holding a `.arbiter` folder of its own is a repository of its
-// own, gated from its own root: this run names it and reads nothing under
+// own, gated from its own root: this run names it and judges nothing under
 // it. A link of that name counts for nothing, as any link does.
 fn own_repository(folder: &Path) -> Result<bool, String> {
     let own = folder.join(".arbiter");
@@ -342,6 +393,86 @@ mod tests {
             [".gitignore", "built/shipped.txt", "kept.log"],
             "git carries what the index holds, and nothing else it was shown"
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // The digest of the one repository of its own under the folder.
+    fn foreign(root: &Path, outputs: &[&str]) -> String {
+        let listing =
+            list(root, outputs, &committed(root), &mut || Ok(())).expect("the folder is read");
+        assert_eq!(listing.foreign.len(), 1, "one repository of its own");
+        assert_eq!(listing.foreign[0].path, Path::new("fixtures/demo"));
+        listing.foreign[0].digest.clone()
+    }
+
+    #[test]
+    fn a_repository_of_its_own_is_digested_by_what_it_holds_and_what_git_carries_in_it() {
+        let root = folder(
+            "foreign",
+            &[
+                ("src/a.rs", "a"),
+                ("fixtures/demo/.arbiter/units.toml", "declared"),
+                ("fixtures/demo/x.rs", "x"),
+                ("fixtures/demo/node_modules/dep/index.js", "shipped"),
+                ("fixtures/demo/inner/.arbiter/units.toml", ""),
+                ("fixtures/demo/inner/y.rs", "y"),
+            ],
+        );
+        let git = |args: &[&str]| {
+            Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .output()
+                .expect("git runs")
+        };
+        assert!(git(&["init", "-q"]).status.success());
+        assert!(git(&["add", "-f", "."]).status.success());
+        let outputs = ["node_modules"];
+        assert_eq!(
+            listed(&root, &outputs, &committed(&root)),
+            ["src/a.rs"],
+            "nothing under it is listed"
+        );
+        let mut held = foreign(&root, &outputs);
+        for (written, moves, why) in [
+            ("fixtures/demo/x.rs", true, "a file of its own"),
+            (
+                "fixtures/demo/new.rs",
+                true,
+                "a file git does not carry yet",
+            ),
+            (
+                "fixtures/demo/.arbiter/units.toml",
+                true,
+                "a record git carries",
+            ),
+            (
+                "fixtures/demo/node_modules/dep/index.js",
+                true,
+                "a build output git carries",
+            ),
+            ("fixtures/demo/inner/y.rs", true, "a repository inside it"),
+            (
+                "fixtures/demo/.arbiter/last/report.md",
+                false,
+                "what a run left",
+            ),
+            (
+                "fixtures/demo/node_modules/other/index.js",
+                false,
+                "what an install left",
+            ),
+            ("src/a.rs", false, "a file outside it"),
+        ] {
+            let file = root.join(written);
+            fs::create_dir_all(file.parent().expect("a file sits in a folder"))
+                .expect("the folder is made");
+            fs::write(file, "written anew").expect("the file is written");
+            let now = foreign(&root, &outputs);
+            assert_eq!(now != held, moves, "{why}: {written}");
+            held = now;
+        }
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -7,6 +7,7 @@ pub mod environments;
 pub mod file;
 pub mod finding;
 pub mod folder;
+pub mod foreign_repository;
 pub mod found_units;
 pub mod github_annotations;
 pub mod law;

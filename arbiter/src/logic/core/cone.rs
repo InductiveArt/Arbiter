@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::domain::unit::Unit;
 use crate::domain::unit_cone::UnitCone;
 use crate::logic::core::definition::Def;
 use crate::logic::core::digest::Digest;
@@ -12,8 +11,10 @@ use crate::logic::core::repository::Repo;
 
 // Each unit's input cone, in the order the units stand: its own files, the
 // files of every unit it stands on through the graph, however far, and every
-// lockfile, each file by its path and the digest of its content. Nothing is
-// read from disk: the listing already holds each file's digest.
+// lockfile, each file by its path and the digest of its content. A
+// repository of its own counts as one file of the unit holding its folder:
+// data the unit's checks may read. Nothing is read from disk: the listing
+// already holds each digest.
 pub fn cones(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitCone> {
     let listed: BTreeMap<&Path, &str> = repo
         .units
@@ -33,7 +34,7 @@ pub fn cones(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitCone> {
         );
     }
     let locks = locks.hex();
-    let own: Vec<String> = repo.units.iter().map(own).collect();
+    let own: Vec<String> = (0..repo.units.len()).map(|at| own(repo, at)).collect();
     let reach = stands_on(repo, defs, edges);
     repo.units
         .iter()
@@ -53,14 +54,22 @@ pub fn cones(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitCone> {
         .collect()
 }
 
-// The unit's own files, in the order of their paths.
-fn own(unit: &Unit) -> String {
+// The unit's own files, in the order of their paths, then each repository
+// of its own whose folder the unit holds and no unit below it does.
+fn own(repo: &Repo, at: usize) -> String {
+    let unit = &repo.units[at];
     let mut files: Vec<_> = unit.files.iter().collect();
     files.sort_by(|a, b| a.path.cmp(&b.path));
     let mut digest = Digest::new();
     for file in files {
         digest.eat(file.path.to_string_lossy().as_bytes());
         digest.eat(file.digest.as_bytes());
+    }
+    for foreign in &repo.foreign {
+        if foreign.path.starts_with(&unit.path) && repo.unit_of(&foreign.path) == at {
+            digest.eat(foreign.path.to_string_lossy().as_bytes());
+            digest.eat(foreign.digest.as_bytes());
+        }
     }
     digest.hex()
 }
@@ -93,6 +102,7 @@ mod tests {
 
     use super::cones;
     use crate::domain::file::File;
+    use crate::domain::foreign_repository::ForeignRepository;
     use crate::domain::unit::Unit;
     use crate::logic::core::definition::Def;
     use crate::logic::core::definition::Definition;
@@ -176,6 +186,37 @@ mod tests {
             .zip(digests(&after))
             .map(|(was, now)| *was != now)
             .collect()
+    }
+
+    // Each unit's digest with one repository of its own at the path.
+    fn holding(path: &str, digest: &str) -> Vec<String> {
+        let mut repo = repo(&FILES);
+        repo.foreign = vec![ForeignRepository {
+            path: PathBuf::from(path),
+            digest: digest.to_string(),
+        }];
+        cones(&repo, &[def(1), def(2)], &[edge(0, 0), edge(1, 1)])
+            .into_iter()
+            .map(|cone| cone.digest)
+            .collect()
+    }
+
+    #[test]
+    fn a_repository_of_its_own_moves_the_unit_holding_it_and_each_unit_standing_on_that_one() {
+        let moved = |path: &str| -> Vec<bool> {
+            holding(path, "f1")
+                .iter()
+                .zip(holding(path, "f2"))
+                .map(|(was, now)| *was != now)
+                .collect()
+        };
+        assert_eq!(
+            moved("a/deep/tests/fixtures/demo"),
+            [true, true, true, false],
+            "the deepest unit holds it, and the graph carries it up"
+        );
+        assert_eq!(moved("b/tests/fixtures/demo"), [false, false, false, true]);
+        assert_eq!(moved("fixtures/demo"), [true, false, false, false]);
     }
 
     #[test]
