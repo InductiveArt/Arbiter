@@ -1,6 +1,7 @@
 mod aliases;
 mod compiler_paths;
 mod import_shape;
+mod installed;
 mod language;
 mod laws;
 mod licenses;
