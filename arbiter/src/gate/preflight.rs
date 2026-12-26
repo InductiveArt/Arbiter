@@ -3,7 +3,9 @@ use crate::domain::ecosystem::Pin;
 use crate::gate::pins::fetch;
 use crate::logic::core::declarations::declared;
 use crate::logic::core::home::home;
+use crate::logic::core::language::Language;
 use crate::logic::core::repository::is_test;
+use crate::logic::core::repository::Repo;
 use crate::logic::core::toolchains::provider;
 use std::env;
 use std::path::Path;
@@ -11,8 +13,9 @@ use std::process::Command;
 
 // The machine's own gaps: every axiom a present pack stands on that arbiter
 // could not provide or the machine does not answer, every program a unit's
-// entry starts around its tests that the machine does not hold, then every
-// program a present pack pins that could not be fetched. A toolchain arbiter
+// entry starts around its tests or a drift check of its starts in turn that
+// the machine does not hold, then every program a present pack pins that
+// could not be fetched. A toolchain arbiter
 // provides is unpacked into its home now, once, and a pin fetched now, once,
 // so no run waits on either. A gap is a broken machine, so the caller stops
 // before running anything.
@@ -95,6 +98,17 @@ pub fn preflight(root: &Path) -> Vec<String> {
             }
         }
     }
+    for (program, check) in started(root, &repo, &languages) {
+        let gap = match provider(&program) {
+            Err(reason) => Some(reason),
+            Ok(Some(toolchain)) => toolchain.provided(&home).err(),
+            Ok(None) if held(&program, root) => None,
+            Ok(None) => Some(format!("{program} is not on this machine")),
+        };
+        if let Some(gap) = gap {
+            missing.push(format!("{gap}, and {check} stands on it"));
+        }
+    }
     missing.dedup();
     // A pin is fetched by a toolchain: with one missing, its gap is the gap.
     if missing.is_empty() {
@@ -109,6 +123,26 @@ pub fn preflight(root: &Path) -> Vec<String> {
         }
     }
     missing
+}
+
+// Each program a drift check of a unit starts in turn by a bare name, with
+// the check starting it: the machine's own, or a toolchain's. One named by
+// a path is the tree's, there once the unit's environment is prepared, and
+// its absence is the check's to tell. A unit on a test path is a fixture,
+// held to nothing.
+fn started(root: &Path, repo: &Repo, languages: &[&dyn Language]) -> Vec<(String, String)> {
+    let mut started = Vec::new();
+    for unit in repo.units.iter().filter(|unit| !is_test(&unit.path)) {
+        let folder = root.join(&unit.path);
+        for language in languages {
+            for check in language.drift_checks(root, &folder, "", &mut Vec::new()) {
+                let named = check.subprocess.starts.into_iter();
+                let bare = named.filter(|program| !program.contains('/'));
+                started.extend(bare.map(|program| (program, check.subprocess.name.clone())));
+            }
+        }
+    }
+    started
 }
 
 // Whether the machine holds the program: on its PATH by a bare name, else at
@@ -135,6 +169,45 @@ mod tests {
 
     use super::answers;
     use super::held;
+    use super::started;
+    use crate::logic::core::units::scan;
+    use crate::logic::packs::languages;
+
+    #[test]
+    fn a_program_a_generation_starts_by_a_bare_name_is_the_machine_s_to_hold_before_any_run() {
+        let made = std::env::temp_dir().join(format!("arbiter-started-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&made);
+        let config = "version: v2\nplugins:\n  \
+                      - local: [\"uv\", \"run\", \"protoc-gen-py\"]\n    out: gen\n  \
+                      - local: protoc-gen-absent\n    out: gen\n  \
+                      - local: node_modules/.bin/protoc-gen-es\n    out: gen\n  \
+                      - remote: buf.build/bufbuild/es\n    out: gen\n";
+        for (file, content) in [
+            ("api/buf.yaml", "version: v2\n"),
+            ("api/buf.gen.yaml", config),
+            ("api/tests/fixtures/shop/buf.yaml", "version: v2\n"),
+            ("api/tests/fixtures/shop/buf.gen.yaml", config),
+            ("plain/buf.yaml", "version: v2\n"),
+        ] {
+            let at = made.join(file);
+            fs::create_dir_all(at.parent().expect("a file sits in a folder")).expect("writable");
+            fs::write(at, content).expect("writable");
+        }
+        let root = made.canonicalize().expect("the folder resolves");
+        let languages = languages();
+        let repo = scan(&root, &languages).expect("the folder is read");
+
+        let check = "stale-generated in api".to_string();
+        assert_eq!(
+            started(&root, &repo, &languages),
+            [
+                ("uv".to_string(), check.clone()),
+                ("protoc-gen-absent".to_string(), check)
+            ],
+            "a program named by a path is the tree's, and a fixture's generation is run by nobody"
+        );
+        let _ = fs::remove_dir_all(&made);
+    }
 
     #[test]
     fn a_program_is_held_on_the_path_or_by_its_path_from_the_folder_it_is_started_in() {
