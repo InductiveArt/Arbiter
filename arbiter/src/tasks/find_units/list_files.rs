@@ -184,10 +184,10 @@ mod tests {
             &[
                 (".arbiter/units.toml", ""),
                 ("src/a.rs", "a\n"),
-                ("exhibits/cinema/.arbiter/units.toml", ""),
-                ("exhibits/cinema/app.py", "x = 1\n"),
-                ("exhibits/cinema/inner/.arbiter/units.toml", ""),
-                ("exhibits/cinema/inner/b.py", "y = 1\n"),
+                ("samples/shop/.arbiter/units.toml", ""),
+                ("samples/shop/app.py", "x = 1\n"),
+                ("samples/shop/inner/.arbiter/units.toml", ""),
+                ("samples/shop/inner/b.py", "y = 1\n"),
                 ("tests/fixtures/demo/.arbiter/units.toml", ""),
                 ("tests/fixtures/demo/x.rs", "x\n"),
                 ("tests/fixtures/plain/y.rs", "y\n"),
@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(attempt.measures.get("skipped"), Some(&1.0));
         assert_eq!(
             attempt.evidence,
-            ["foreign: exhibits/cinema", "foreign: tests/fixtures/demo"]
+            ["foreign: samples/shop", "foreign: tests/fixtures/demo"]
         );
         let _ = fs::remove_dir_all(&root);
     }
