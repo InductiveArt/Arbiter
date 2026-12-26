@@ -12,8 +12,10 @@ use std::fs;
 use std::path::Path;
 
 use crate::domain::finding::Finding;
+use crate::logic::core::home::home;
 use crate::logic::core::repository::Repo;
 use crate::logic::packs::python::distributions::declared_distributions;
+use crate::logic::packs::python::distributions::Installs;
 use crate::logic::packs::python::language::MANIFEST;
 use crate::logic::packs::python::reading::Reading;
 
@@ -26,10 +28,13 @@ pub fn instances(readings: &[Reading], root: &Path, repo: &Repo) -> Vec<Finding>
     let mut findings = reexport::instances(readings);
     findings.extend(private_import::instances(&held, repo));
     let declared = declared_distributions(root, repo);
-    findings.extend(undeclared_dependency::instances(&held, repo, &declared));
+    let installs = Installs::read(&home(), root, repo);
+    findings.extend(undeclared_dependency::instances(
+        &held, repo, &declared, &installs,
+    ));
     findings.extend(phantom_import::instances(&held, readings, repo));
     findings.extend(unused_dependency::instances(
-        readings, root, repo, &declared,
+        readings, root, repo, &declared, &installs,
     ));
     findings.extend(undeclared_protocol::instances(readings, repo));
     findings

@@ -3,13 +3,12 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::logic::core::home::environment;
 use crate::logic::core::home::home;
 use crate::logic::core::home::locked_by;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::packs::python::distributions::normalized_name;
-use crate::logic::packs::python::language::LABEL;
+use crate::logic::packs::python::installed::installed;
 use crate::logic::packs::python::language::LOCKFILES;
 use crate::logic::packs::python::language::MANIFEST;
 
@@ -56,29 +55,15 @@ pub fn licenses(root: &Path, repo: &Repo) -> Vec<(PathBuf, String, String)> {
     }
     let mut found = Vec::new();
     for (locked, manifest) in pulled {
-        let locked = locked.canonicalize().unwrap_or(locked);
-        let lib = environment(&home, LABEL, &locked).join("lib");
-        let Ok(pythons) = std::fs::read_dir(&lib) else {
-            continue;
-        };
-        for python in pythons.flatten() {
-            let site = python.path().join("site-packages");
-            let Ok(entries) = std::fs::read_dir(&site) else {
+        for account in installed(&home, &locked) {
+            let Ok(text) = std::fs::read_to_string(account.join("METADATA")) else {
                 continue;
             };
-            for entry in entries.flatten() {
-                if !entry.file_name().to_string_lossy().ends_with(".dist-info") {
+            if let Some((name, license)) = metadata_license(&text) {
+                if own.contains(&normalized_name(&name)) {
                     continue;
                 }
-                let Ok(text) = std::fs::read_to_string(entry.path().join("METADATA")) else {
-                    continue;
-                };
-                if let Some((name, license)) = metadata_license(&text) {
-                    if own.contains(&normalized_name(&name)) {
-                        continue;
-                    }
-                    found.push((manifest.clone(), name, license));
-                }
+                found.push((manifest.clone(), name, license));
             }
         }
     }

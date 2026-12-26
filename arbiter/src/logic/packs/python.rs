@@ -1,4 +1,5 @@
 mod distributions;
+mod installed;
 mod language;
 mod laws;
 mod licenses;

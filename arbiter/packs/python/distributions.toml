@@ -1,6 +1,8 @@
 # What a distribution installs under another name than its own, so the
-# manifest can be matched. A lock names distributions alone, and one may
-# install its module through another it pulls, so no file of a unit says it.
+# manifest can be matched before any environment is prepared: once one is,
+# each distribution installed there says what it installs. A lock names
+# distributions alone, and one may install its module through another it
+# pulls, so no file of a unit says it.
 
 # Modules, by the first name an import gives.
 [imports]
@@ -9,6 +11,7 @@ bs4 = "beautifulsoup4"
 cv2 = "opencv-python"
 dotenv = "python-dotenv"
 google = "protobuf"
+jwt = "pyjwt"
 protobuf = "protobuf-py"
 sklearn = "scikit-learn"
 yaml = "pyyaml"
