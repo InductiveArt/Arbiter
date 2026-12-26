@@ -1,0 +1,136 @@
+{
+  "packages": [
+    "rust:acceptance",
+    "rust:aho-corasick",
+    "rust:anyhow",
+    "rust:arbiter",
+    "rust:base64",
+    "rust:bitflags",
+    "rust:bytes",
+    "rust:cc",
+    "rust:cfg-if",
+    "rust:either",
+    "rust:equivalent",
+    "rust:errno",
+    "rust:fastrand",
+    "rust:find-msvc-tools",
+    "rust:fixedbitset",
+    "rust:foldhash",
+    "rust:getrandom",
+    "rust:hashbrown",
+    "rust:heck",
+    "rust:indexmap",
+    "rust:itertools",
+    "rust:itoa",
+    "rust:libc",
+    "rust:linux-raw-sys",
+    "rust:log",
+    "rust:memchr",
+    "rust:multimap",
+    "rust:once_cell",
+    "rust:pbjson",
+    "rust:pbjson-build",
+    "rust:petgraph",
+    "rust:proc-macro2",
+    "rust:prost",
+    "rust:prost-build",
+    "rust:prost-derive",
+    "rust:prost-types",
+    "rust:protoc-gen-prost",
+    "rust:protoc-gen-prost-serde",
+    "rust:quote",
+    "rust:r-efi",
+    "rust:regex",
+    "rust:regex-automata",
+    "rust:regex-syntax",
+    "rust:rustix",
+    "rust:serde",
+    "rust:serde_core",
+    "rust:serde_derive",
+    "rust:serde_json",
+    "rust:serde_spanned",
+    "rust:shlex",
+    "rust:streaming-iterator",
+    "rust:syn",
+    "rust:task_runner",
+    "rust:tempfile",
+    "rust:toml",
+    "rust:toml_datetime",
+    "rust:toml_edit",
+    "rust:toml_write",
+    "rust:tree-sitter",
+    "rust:tree-sitter-cpp",
+    "rust:tree-sitter-language",
+    "rust:tree-sitter-proto",
+    "rust:tree-sitter-python",
+    "rust:tree-sitter-rust",
+    "rust:tree-sitter-typescript",
+    "rust:unicode-ident",
+    "rust:windows-link",
+    "rust:windows-sys",
+    "rust:winnow",
+    "rust:zmij"
+  ],
+  "suppressions": [
+    {
+      "file": ".arbiter/units.toml",
+      "text": "invokes acceptance arbiter"
+    },
+    {
+      "file": ".arbiter/units.toml",
+      "text": "published task_runner the runner's public surface serves users outside this repository"
+    },
+    {
+      "file": "arbiter/src/main.rs",
+      "text": "unsafe"
+    },
+    {
+      "file": "arbiter/src/main.rs",
+      "text": "unsafe fn"
+    },
+    {
+      "file": "task_runner/src/kernel/child.rs",
+      "text": "unsafe"
+    },
+    {
+      "file": "task_runner/src/kernel/child.rs",
+      "text": "unsafe"
+    },
+    {
+      "file": "task_runner/src/kernel/child.rs",
+      "text": "unsafe"
+    },
+    {
+      "file": "task_runner/src/kernel/child.rs",
+      "text": "unsafe"
+    },
+    {
+      "file": "task_runner/src/kernel/child.rs",
+      "text": "unsafe"
+    },
+    {
+      "file": "task_runner/src/kernel/child.rs",
+      "text": "unsafe"
+    },
+    {
+      "file": "task_runner/src/kernel/child.rs",
+      "text": "unsafe"
+    },
+    {
+      "file": "task_runner/src/kernel/clock.rs",
+      "text": "unsafe"
+    },
+    {
+      "file": "task_runner/src/kernel/clock.rs",
+      "text": "unsafe"
+    },
+    {
+      "file": "task_runner/src/kernel/signal.rs",
+      "text": "unsafe"
+    },
+    {
+      "file": "task_runner/src/lib.rs",
+      "text": "#[allow(clippy::useless_borrows_in_formatting)]"
+    }
+  ]
+}
