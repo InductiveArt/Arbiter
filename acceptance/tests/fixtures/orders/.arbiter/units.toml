@@ -1,0 +1,51 @@
+# The unit graph, declared. The gate holds the resolved imports to this file
+# one unit at a time: a unit absent here is unchecked, so adopt at your pace.
+# `arbiter find deps <folder>` prints the entries today's imports satisfy;
+# what is left to decide is what to take away.
+#
+# [units."libs/example"]
+# # Who may import this unit: exact paths, a folder and below as "apps/*", or "*".
+# visibility = ["apps/*"]
+# # The units this one uses, held both ways: using an undeclared unit is a
+# # finding, and so is declaring one never used.
+# deps = ["libs/other"]
+# # Its surface serves users the repository cannot see, named here: no
+# # symbol of the unit is dead for want of a user inside, and the ledger
+# # counts the entry.
+# published = "the SDK our customers install"
+# # Its tests are not hermetic: they need what is named here, outside the
+# # tree. The gate holds their code to the bar and runs none of the unit's
+# # tests, so the unit holds tests alone, and the ledger counts the entry.
+# non_hermetic_tests = "the platform as its compose file brings it up"
+# # The units this one runs as programs, which no import shows. Running a
+# # unit is using it: visibility, deps, the order of the units and what a
+# # change reaches all hold the use, and the ledger counts the entry.
+# invokes = ["apps/tool"]
+#
+# [units."libs/example".tests]
+# # Its tests need a system the tree brings up. The setup is started before
+# # them and the teardown after, whatever happened, each in the unit's
+# # folder; the three are given the variables named here, and those the
+# # setup writes as NAME=value lines to the file its
+# # ARBITER_ENVIRONMENT_VARIABLES names; of the shell's own, only what
+# # every program inherits reaches them. The tests stay warm over an
+# # unchanged cone, so what the system is built from belongs in a unit this
+# # one imports or invokes, and the ledger counts each entry.
+# setup = ["docker", "compose", "up", "--build", "--wait"]
+# teardown = ["docker", "compose", "down", "--volumes"]
+# environment_variables = { PLATFORM_URL = "http://localhost:8080" }
+#
+# [units."libs/example".inner."src/api"]
+# # Inside the unit the same two consents apply to a folder or a file, and a
+# # child only tightens what the unit allows. A path reads from the unit's
+# # folder; `//` reaches from the repo root.
+# visibility = ["src/app/*"]
+# deps = ["src/domain", "//libs/other"]
+#
+# [units."libs/example".inner."src/services/*"]
+# # A key ending in /* declares each child of the folder on its own: one
+# # service entering another crosses a border like any outsider.
+# visibility = ["src/app"]
+#
+# # A grant or dep nothing uses is a finding, except a pattern holding *:
+# # it speaks for users still to come.
