@@ -245,14 +245,14 @@ struct Repository {
 impl Repository {
     // The copy is made outside every other repository, so no tool reads a
     // rule of one above it, and git is shown its files as a user's would be.
-    // The folder keeps its name from run to run: arbiter prepares an
-    // environment per folder in its home, and a name of the run's own would
-    // leave one there each time.
+    // The folder keeps its name from run to run: arbiter keeps the
+    // environment it prepared for a folder for as long as the folder
+    // stands, and the next run finds it prepared.
     fn copied(scenario: &str) -> Self {
         let root = env::temp_dir().join(format!("arbiter-acceptance-{scenario}"));
-        let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("the folder is made");
         let root = fs::canonicalize(root).expect("the folder resolves");
+        emptied(&root);
         let copied = Command::new("cp")
             .arg("-R")
             .arg(format!("{FIXTURE}/."))
@@ -326,13 +326,26 @@ impl Repository {
     }
 }
 
-// A passing test leaves nothing behind; a failing one leaves the copy, whose
-// `.arbiter/last/report.md` holds what every tool printed.
+// A passing test leaves its folder and nothing in it; a failing one leaves
+// the copy, whose `.arbiter/last/report.md` holds what every tool printed.
 impl Drop for Repository {
     fn drop(&mut self) {
         if !thread::panicking() {
-            let _ = fs::remove_dir_all(&self.root);
+            emptied(&self.root);
         }
+    }
+}
+
+// The folder with nothing left in it. The folder itself stays: removed, it
+// would take the environment arbiter keeps for it along.
+fn emptied(folder: &Path) {
+    for held in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let held = held.path();
+        let removed = match held.is_dir() && !held.is_symlink() {
+            true => fs::remove_dir_all(&held),
+            false => fs::remove_file(&held),
+        };
+        removed.unwrap_or_else(|error| panic!("{} is removed: {error}", held.display()));
     }
 }
 

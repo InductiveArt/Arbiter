@@ -36,6 +36,11 @@ pub fn prepared(root: &Path) -> Result<Environments, String> {
     ))
 }
 
+// What the file stamping an environment is named by, beside the
+// environment: it says what the environment was prepared from, then the
+// folder it was prepared for.
+const STAMP: &str = "prepared";
+
 // One environment to prepare: its language, the folder holding its lock,
 // the lock, how its record prepares it, the units it serves, and the
 // manifests naming what it holds: theirs and the lock folder's own.
@@ -48,11 +53,13 @@ struct Wanted<'record> {
     manifests: Vec<PathBuf>,
 }
 
-// Each lock prepared once for every unit it serves, the locks side by side.
+// Each lock prepared once for every unit it serves, the locks side by side,
+// once the home is swept of what serves no folder any more.
 // A unit its language would prepare and no lock holds is told as a
 // preparation that failed: without a lock there is no environment to judge
 // it in that another machine would rebuild the same.
 pub fn prepare(root: &Path, home: &Path, units: &[Unit], ecosystems: &[Ecosystem]) -> Environments {
+    sweep(home);
     let mut wanted: Vec<Wanted> = Vec::new();
     let mut prepared = Vec::new();
     for ecosystem in ecosystems
@@ -128,8 +135,8 @@ pub fn prepare(root: &Path, home: &Path, units: &[Unit], ecosystems: &[Ecosystem
 }
 
 // The environment made ready: left as it is when it stands and its stamp
-// names the inputs it would be prepared from now, else prepared again and
-// stamped once its preparation passes. A stamp that cannot be written only
+// names the inputs it would be prepared from now and its folder, else
+// prepared again and stamped once its preparation passes. A stamp that cannot be written only
 // costs the next run a preparation.
 fn made(root: &Path, home: &Path, wanted: &Wanted) -> Prepared {
     let kept = environment(home, &wanted.language, &wanted.folder);
@@ -144,8 +151,8 @@ fn made(root: &Path, home: &Path, wanted: &Wanted) -> Prepared {
         .map(|(name, value)| (name.clone(), given(value)))
         .collect();
     let lives = wanted.folder.join(given(&wanted.record.folder));
-    let stamp_file = kept.with_extension("prepared");
-    let stamp = stamp(root, wanted);
+    let stamp_file = kept.with_extension(STAMP);
+    let stamp = format!("{}\n{}\n", stamp(root, wanted), wanted.folder.display());
     if lives.is_dir() && fs::read_to_string(&stamp_file).ok().as_deref() == Some(stamp.as_str()) {
         let mut warm = told(root, wanted, variables, true, "");
         warm.outcome.warm = true;
@@ -187,6 +194,28 @@ fn made(root: &Path, home: &Path, wanted: &Wanted) -> Prepared {
     };
     prepared.outcome.seconds = started.elapsed().as_secs_f64();
     prepared
+}
+
+// The home swept of every environment whose stamp names a folder that is
+// gone: a repository removed would leave its environments for good, one
+// for each copy or worktree ever gated. A stamp naming no folder is an
+// older arbiter's, which may be standing on it now, and is left to it.
+fn sweep(home: &Path) {
+    let kept = home.join("environments");
+    let stamps = fs::read_dir(&kept).into_iter().flatten().flatten();
+    for stamp in stamps.map(|entry| entry.path()) {
+        if stamp.extension().is_none_or(|extension| extension != STAMP) {
+            continue;
+        }
+        let written = fs::read_to_string(&stamp).unwrap_or_default();
+        let Some(folder) = written.lines().nth(1) else {
+            continue;
+        };
+        if !Path::new(folder).exists() {
+            let _ = fs::remove_dir_all(stamp.with_extension(""));
+            let _ = fs::remove_file(&stamp);
+        }
+    }
 }
 
 // What an environment stands for: the words preparing it, the toolchain they
@@ -397,6 +426,70 @@ mod tests {
             !retried.prepared[1].outcome.warm,
             "a refused preparation leaves no stamp to stand on"
         );
+        let _ = fs::remove_dir_all(&made);
+    }
+
+    #[test]
+    fn an_environment_kept_in_the_home_goes_once_the_folder_it_was_prepared_for_is_gone() {
+        let made = std::env::temp_dir().join(format!("arbiter-swept-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&made);
+        let home = made.join("home");
+        let kept_in_home = Ecosystem {
+            name: "x".to_string(),
+            marker: "unit.toml".to_string(),
+            environments: vec![Environment {
+                lock: "x.lock".to_string(),
+                prepare: ["sh", "-c", "mkdir -p \"$X_ENV\""]
+                    .map(str::to_string)
+                    .into(),
+                folder: "{environment}".to_string(),
+                variables: [("X_ENV".to_string(), "{environment}".to_string())].into(),
+            }],
+            ..Ecosystem::default()
+        };
+        let repository = |name: &str| {
+            let root = made.join(name);
+            fs::create_dir_all(root.join("a")).expect("the folder is writable");
+            fs::write(root.join("a/unit.toml"), "").expect("the folder is writable");
+            fs::write(root.join("a/x.lock"), "one").expect("the folder is writable");
+            root
+        };
+        let kept = || {
+            let mut kept: Vec<String> = fs::read_dir(home.join("environments"))
+                .expect("the home keeps environments")
+                .flatten()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect();
+            kept.sort();
+            kept
+        };
+        let (passing, staying) = (repository("passing"), repository("staying"));
+        let ecosystems = [kept_in_home];
+        prepare(&passing, &home, &[unit("a")], &ecosystems);
+        prepare(&staying, &home, &[unit("a")], &ecosystems);
+        let both = kept();
+        assert_eq!(both.len(), 4, "each environment and its stamp: {both:?}");
+        fs::write(
+            home.join("environments/older.prepared"),
+            "a stamp naming no folder",
+        )
+        .expect("the home is writable");
+
+        fs::remove_dir_all(&passing).expect("the repository is removable");
+        let again = prepare(&staying, &home, &[unit("a")], &ecosystems);
+
+        assert!(
+            again.prepared[0].outcome.warm,
+            "the one still served is kept"
+        );
+        let left = kept();
+        assert_eq!(
+            left.len(),
+            3,
+            "the environment of the folder that is gone went with its stamp, and one \
+             an older arbiter stamped is left to it: {left:?}"
+        );
+        assert!(left.contains(&"older.prepared".to_string()));
         let _ = fs::remove_dir_all(&made);
     }
 }
