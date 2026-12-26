@@ -133,6 +133,15 @@ pub trait Language {
         }
     }
 
+    // The folders the language's drift checks hold the generated code of,
+    // by their paths from the root: a file a generator wrote there is held
+    // to what is generated now, and one written anywhere else is a
+    // generator's on its mark's word alone.
+    fn generated_into(&self, root: &Path, repo: &Repo) -> Vec<PathBuf> {
+        let _ = (root, repo);
+        Vec::new()
+    }
+
     // The references `arbiter ledger sign` records through a program, one for
     // each unit the language keeps one of. Nothing is run here.
     fn references(&self, root: &Path, repo: &Repo) -> Vec<Reference> {

@@ -8,7 +8,10 @@
   improvement: carve the axes, move the generator never the output, and
   execute the improvement whole. A feature done as a patch is refused.
 - Fix a finding; never silence it. Rewording code or a comment so a check
-  stops matching it is silencing it too. A suppression in any language
+  stops matching it is silencing it too, and so is a generator's mark
+  (`@generated`, `DO NOT EDIT`) on a file a person wrote: the gate holds a
+  marked file to nothing, and the ledger counts the mark. A suppression in
+  any language
   (`biome-ignore`, `@ts-expect-error`, `noqa`, `pyright: ignore`, `#[allow]`,
   a skipped test) is the user's decision: ask before adding one, and say why.
   `arbiter ledger sign` and a unit's `published`, `non_hermetic_tests`,

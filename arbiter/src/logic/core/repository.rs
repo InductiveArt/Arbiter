@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::domain::foreign_repository::ForeignRepository;
 use crate::domain::unit::Unit;
+use crate::logic::core::generated::Mark;
 use crate::logic::core::unit_use::UnitUse;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -28,6 +29,9 @@ pub struct Repo {
     // languages say them: a program run is a use of the package installing
     // it, whichever language declares that package.
     pub commands: BTreeMap<usize, BTreeSet<String>>,
+    // Each file a language reads whose head says a generator wrote it, with
+    // the mark saying so.
+    pub marked: BTreeMap<PathBuf, Mark>,
 }
 
 impl Repo {
