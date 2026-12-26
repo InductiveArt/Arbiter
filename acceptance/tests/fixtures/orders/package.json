@@ -1,0 +1,15 @@
+{
+  "name": "contract-first",
+  "private": true,
+  "workspaces": [
+    "client"
+  ],
+  "scripts": {
+    "generate": "buf generate"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "1.74.0",
+    "@bufbuild/protoc-gen-es": "2.17.0",
+    "typescript": "7.0.2"
+  }
+}

@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package orders.v1;
+
+// Takes orders and tells how they stand.
+service OrderService {
+  // Tells one order; not_found when no order has the id.
+  rpc GetOrder(GetOrderRequest) returns (GetOrderResponse);
+  // Records an order; invalid_argument when it has no line.
+  rpc CreateOrder(CreateOrderRequest) returns (CreateOrderResponse);
+}
+
+enum OrderStatus {
+  ORDER_STATUS_UNSPECIFIED = 0;
+  ORDER_STATUS_OPEN = 1;
+  ORDER_STATUS_SHIPPED = 2;
+}
+
+// One product of an order and how many of it.
+message OrderLine {
+  string sku = 1;
+  int32 quantity = 2;
+  int64 unit_price_cents = 3;
+}
+
+message Order {
+  string id = 1;
+  string customer = 2;
+  OrderStatus status = 3;
+  repeated OrderLine lines = 4;
+  int64 total_cents = 5;
+}
+
+message GetOrderRequest {
+  string id = 1;
+}
+
+message GetOrderResponse {
+  Order order = 1;
+}
+
+message CreateOrderRequest {
+  string customer = 1;
+  repeated OrderLine lines = 2;
+}
+
+message CreateOrderResponse {
+  Order order = 1;
+}

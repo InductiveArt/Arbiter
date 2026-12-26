@@ -1,0 +1,8 @@
+[tool.uv.workspace]
+members = ["server"]
+
+[dependency-groups]
+generators = [
+  "protoc-gen-connectrpc==0.14.0",
+  "protoc-gen-py==0.7.0",
+]
