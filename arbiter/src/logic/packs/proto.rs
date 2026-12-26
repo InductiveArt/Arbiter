@@ -11,6 +11,7 @@ mod resolve;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::path::PathBuf;
 
 use crate::domain::file::File;
 use crate::domain::finding::Finding;
@@ -76,6 +77,10 @@ impl Language for Proto {
 
     fn drift(&self, staged: &[File], root: &Path, folder: &Path) -> Drift {
         generation::drift(staged, root, folder)
+    }
+
+    fn generated_into(&self, root: &Path, repo: &Repo) -> Vec<PathBuf> {
+        generation::generated_into(root, repo)
     }
 
     fn references(&self, root: &Path, repo: &Repo) -> Vec<Reference> {

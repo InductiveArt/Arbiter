@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -11,6 +12,7 @@ use crate::logic::core::declarations::stated_uses;
 use crate::logic::core::definition::Def;
 use crate::logic::core::definition::Definition;
 use crate::logic::core::edge::Edge;
+use crate::logic::core::generated::mark;
 use crate::logic::core::generated::origin;
 use crate::logic::core::generated::Origin;
 use crate::logic::core::pack::languages;
@@ -77,6 +79,7 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
     repo.roots.extend(rooted);
     let mut defs: Vec<Def> = Vec::new();
     let mut generated: Vec<Generated> = Vec::new();
+    let mut marked = BTreeMap::new();
     for file in &repo.files {
         let Ok(source) = fs::read_to_string(root.join(file)) else {
             continue;
@@ -100,12 +103,14 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
                 origin,
             });
         }
+        marked.extend(mark(&source).map(|mark| (file.clone(), mark)));
         for mut read in packs[index].scan(file, &source, standing) {
             read.self_used |= standing == Standing::Generated
                 || conventions::taken(&held, index, unit, &read.marks);
             defs.push(Def::placed(read, file.clone(), unit, index));
         }
     }
+    repo.marked = marked;
     let offered = stand_ins(&defs, &generated, &repo);
     defs.extend(offered);
     let mut edges = Vec::new();

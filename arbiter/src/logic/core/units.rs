@@ -72,6 +72,7 @@ pub fn repo(found: FoundUnits, languages: &[&dyn Language]) -> Repo {
         foreign: found.foreign,
         stated: Vec::new(),
         commands: BTreeMap::new(),
+        marked: BTreeMap::new(),
         files,
     }
 }

@@ -154,25 +154,54 @@ fn programs(config: &str) -> Vec<String> {
     programs
 }
 
+// Each generation config of the repository something runs, with the unit
+// holding it. A config on a test path is data for some test, and nothing
+// runs it.
+fn generations<'repo>(
+    root: &'repo Path,
+    repo: &'repo Repo,
+) -> impl Iterator<Item = (usize, String)> + 'repo {
+    let named = |file: &&PathBuf| file.file_name().is_some_and(|name| name == GENERATION);
+    let run = repo
+        .files
+        .iter()
+        .filter(|file| !is_test(file))
+        .filter(named);
+    run.filter_map(move |file| {
+        Some((
+            repo.unit_of(file),
+            fs::read_to_string(root.join(file)).ok()?,
+        ))
+    })
+}
+
 // Every word of the commands each unit's generation config starts a plugin
 // by here: the config is the unit's holding it, and the unit runs a plugin
-// as it runs a script of its own. A config on a test path is data for some
-// test, and nothing runs it.
+// as it runs a script of its own.
 pub fn commands(root: &Path, repo: &Repo) -> BTreeMap<usize, BTreeSet<String>> {
     let mut commands: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
-    for file in &repo.files {
-        if is_test(file) || file.file_name().is_none_or(|name| name != GENERATION) {
-            continue;
-        }
-        let Ok(config) = fs::read_to_string(root.join(file)) else {
-            continue;
-        };
-        let words = commands.entry(repo.unit_of(file)).or_default();
+    for (unit, config) in generations(root, repo) {
+        let words = commands.entry(unit).or_default();
         for plugin in plugins(&config).iter().filter(|plugin| !plugin.remote) {
             words.extend(command(&config, plugin).map(str::to_string));
         }
     }
     commands
+}
+
+// Every folder a generation of the repository writes into, by its path from
+// the listed folder: where the check holds each generated file to what the
+// contracts generate now.
+pub fn generated_into(root: &Path, repo: &Repo) -> Vec<PathBuf> {
+    generations(root, repo)
+        .flat_map(|(unit, config)| {
+            let outputs = values(&config, "out");
+            let landed: Vec<PathBuf> = outputs
+                .filter_map(|out| landed(&repo.units[unit].path, out))
+                .collect();
+            landed
+        })
+        .collect()
 }
 
 // Whether every plugin the config names runs on a registry's servers; a

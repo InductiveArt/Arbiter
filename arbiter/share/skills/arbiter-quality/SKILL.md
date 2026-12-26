@@ -171,6 +171,7 @@ Each finding has one expected fix. A suppression is never one of them.
 ## What only the user decides
 
 - Any suppression, in any language. Ask, with the why.
+- A generator's mark (`@generated`, `DO NOT EDIT`) opening a file no generation of the repository writes. The gate holds a marked file to no law on that word alone, so the ledger counts each: never write one on a file a person wrote, and say so when a new generator's output arrives.
 - `arbiter ledger sign .` - recording suppressions and third parties.
 - Entries in `.arbiter/units.toml` (visibility, deps, `published`: a unit whose unused surface serves users outside the repository, named in the entry, and `non_hermetic_tests`: a unit whose tests need a system outside the tree, named in the entry, which the gate then leaves unrun, and `invokes`: the units this one runs as programs, which no import shows and the gate then holds as uses, and under `tests` the `setup`, `teardown` and `environment_variables` its tests are run with - the ledger counts each), `suppressions.toml` (each quiets one rule for named packages in stated units), `conventions.toml` (each names what one declared library uses unnamed: files by place, definitions by mark) and `licenses.toml` - agents draft; the user signs by committing.
 - Deleting a test, skipping a test, or mocking away a service a test needs. A skip form (`it.skip`, `it.only`, `test.todo`, `#[ignore]`, `@pytest.mark.skip`) is a counted suppression, and a focused test fails the run.

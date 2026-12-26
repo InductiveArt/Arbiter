@@ -301,7 +301,15 @@ fn the_ledger_counts_a_named_suppression_and_refuses_a_blanket() {
         .iter()
         .map(|suppression| suppression.text.as_str())
         .collect();
-    assert_eq!(counted.len(), 5);
+    let marks = texts
+        .iter()
+        .filter(|text| text.contains("DO NOT EDIT") || text.contains("@generated"));
+    assert_eq!(
+        marks.count(),
+        5,
+        "each generated file no generation of the fixture writes is one on its mark's word"
+    );
+    assert_eq!(counted.len(), 10);
     assert!(texts.iter().any(|text| text.contains("noqa: PLR2004")));
     assert!(texts.contains(&"@pytest.mark.skip(reason=\"a rogue skip\")"));
     assert!(texts.contains(&"#[ignore]"));
@@ -1401,12 +1409,16 @@ fn a_rust_file_marked_generated_is_read_for_what_it_uses_and_holds_no_finding() 
     let found = graphed(&root.to_string_lossy()).expect("the folder exists");
     let counted: Vec<String> = arbiter::logic::ledger::counted(&found)
         .iter()
-        .map(|suppression| suppression.file.to_string_lossy().into_owned())
+        .map(|entry| format!("{} {}", entry.file.to_string_lossy(), entry.text))
         .collect();
     assert_eq!(
         counted,
-        ["app/src/lib.rs"],
-        "a generated file's suppressions are its generator's, never counted"
+        [
+            "app/src/contract/app.v1.rs // @generated",
+            "app/src/lib.rs #[allow(clippy::too_many_arguments)]",
+        ],
+        "a generated file's suppressions are its generator's, never counted: \
+         its mark alone is, where no generation of the repository writes the file"
     );
     let about_generated: Vec<String> = laws::findings(&found)
         .iter()

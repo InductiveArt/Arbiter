@@ -51,9 +51,10 @@ pub fn account(found: &Graph) -> LedgerAccount {
 }
 
 // Every word the user wrote that the gate takes: each directive naming one
-// rule in the repository's own units, then what the three records say. Each
-// states a fact no file shows, or leaves a finding unmade or a check unrun.
-// A fixture's belong to some test.
+// rule in the repository's own units, each generator's mark no drift check
+// answers for, then what the three records say. Each states a fact no file
+// shows, or leaves a finding unmade or a check unrun. A fixture's belong to
+// some test.
 pub fn counted(found: &Graph) -> Vec<LedgerEntry> {
     let directives = kept(found)
         .into_iter()
@@ -67,6 +68,7 @@ pub fn counted(found: &Graph) -> Vec<LedgerEntry> {
             )
         });
     let mut all: Vec<LedgerEntry> = directives
+        .chain(marks(found))
         .chain(subject_words(&found.root))
         // A record that does not read is named by the law of the unit graph.
         .chain(unit_words(&found.root).unwrap_or_default())
@@ -74,6 +76,25 @@ pub fn counted(found: &Graph) -> Vec<LedgerEntry> {
         .collect();
     all.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
     all
+}
+
+// Each mark saying a generator wrote a file of the repository's own units
+// that no drift check holds to what is generated now: the file is held to
+// no law on that word alone, which a person can write as a generator does.
+fn marks(found: &Graph) -> Vec<LedgerEntry> {
+    let languages = languages(&found.packs);
+    let held: Vec<PathBuf> = languages
+        .iter()
+        .flat_map(|language| language.generated_into(&found.root, &found.repo))
+        .collect();
+    let marked = found.repo.marked.iter();
+    marked
+        .filter(|(file, _)| !held.iter().any(|folder| file.starts_with(folder)))
+        .filter(|(file, _)| !is_test(&found.repo.units[found.repo.unit_of(file)].path))
+        .map(|(file, mark)| {
+            LedgerEntry::written(Word::GeneratorMark, file, mark.line, mark.text.clone())
+        })
+        .collect()
 }
 
 pub fn blankets(found: &Graph) -> Vec<Suppression> {
