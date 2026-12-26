@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 
 use arbiter::logic::packs::graphed;
@@ -79,9 +80,15 @@ fn a_folder_with_its_own_arbiter_is_another_repository() {
             .any(|manifest| manifest.starts_with("exhibit")),
         "a foreign manifest declares no unit here"
     );
+    let foreign: Vec<&Path> = graph
+        .repo
+        .foreign
+        .iter()
+        .map(|foreign| foreign.path.as_path())
+        .collect();
     assert_eq!(
-        graph.repo.foreign,
-        [std::path::PathBuf::from("exhibit")],
+        foreign,
+        [Path::new("exhibit")],
         "the run names the jurisdiction it passed by"
     );
 

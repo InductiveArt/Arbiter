@@ -160,7 +160,7 @@ fn snapshot(run: &GateRun) -> serde_json::Value {
         "units": run.units(),
         "files": run.files(),
         "foreign": found.repo.foreign.iter().map(|place| {
-            serde_json::Value::String(place.to_string_lossy().to_string())
+            serde_json::Value::String(place.path.to_string_lossy().to_string())
         }).collect::<Vec<serde_json::Value>>(),
         "outcomes": outcomes,
         "unrun": run.unrun.iter().map(|unrun| {

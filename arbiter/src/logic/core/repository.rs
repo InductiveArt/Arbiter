@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::domain::foreign_repository::ForeignRepository;
 use crate::domain::unit::Unit;
 use crate::logic::core::unit_use::UnitUse;
 
@@ -18,8 +19,8 @@ pub struct Repo {
     pub manifests: Vec<PathBuf>,
     pub lockfiles: Vec<PathBuf>,
     // Folders holding their own .arbiter: other repositories, gated from
-    // their own root. The scan names each one and never crosses its border.
-    pub foreign: Vec<PathBuf>,
+    // their own root. The scan names each one and judges nothing in it.
+    pub foreign: Vec<ForeignRepository>,
     // Each use of one unit by another that no import shows and the user
     // states: the unit runs the other as a program.
     pub stated: Vec<UnitUse>,

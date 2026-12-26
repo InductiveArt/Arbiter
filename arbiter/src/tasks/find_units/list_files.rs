@@ -17,7 +17,7 @@ pub fn list_files(context: &mut TaskContext, folder: &Folder) -> Result<Listing,
     })
     .map_err(TaskFailure::from)?;
     for foreign in &listing.foreign {
-        context.note(format!("foreign: {}", foreign.display()));
+        context.note(format!("foreign: {}", foreign.path.display()));
     }
     context.measure("files", listing.files.len() as f64);
     context.measure("bytes", listing.bytes as f64);
