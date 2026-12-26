@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
-use std::iter;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -78,8 +77,9 @@ fn let_through(names: &[String], variable: &str) -> bool {
 }
 
 // The program to start with nothing of the machine's environment but what
-// the record and the machine let through.
-fn apart(program: impl AsRef<OsStr>) -> Result<Command, String> {
+// the record and the machine let through, and the folders given ahead of
+// the machine's own on its PATH.
+fn apart(program: impl AsRef<OsStr>, ahead: &[PathBuf]) -> Result<Command, String> {
     let mut names = record()?.inherited;
     names.extend(machine_inherits());
     let mut command = Command::new(program);
@@ -90,7 +90,26 @@ fn apart(program: impl AsRef<OsStr>) -> Result<Command, String> {
                 .to_str()
                 .is_some_and(|variable| let_through(&names, variable))
         }));
+    put_ahead(&mut command, ahead)?;
     Ok(command)
+}
+
+// The folders put ahead of what the command sees on its PATH, where it is
+// found when named bare and where its children find theirs.
+fn put_ahead(command: &mut Command, folders: &[PathBuf]) -> Result<(), String> {
+    if folders.is_empty() {
+        return Ok(());
+    }
+    let seen = command
+        .get_envs()
+        .find(|(name, _)| *name == "PATH")
+        .and_then(|(_, value)| value)
+        .map(OsStr::to_os_string)
+        .unwrap_or_default();
+    let path = env::join_paths(folders.iter().cloned().chain(env::split_paths(&seen)))
+        .map_err(|error| format!("{folders:?} cannot stand on a PATH: {error}"))?;
+    command.env("PATH", path);
+    Ok(())
 }
 
 // The toolchain carrying the program, when arbiter provides it.
@@ -101,11 +120,13 @@ pub fn provider(program: &str) -> Result<Option<Toolchain>, String> {
 }
 
 // The program ready to start: from the toolchain carrying it, in arbiter's
-// home; else the machine's own.
-pub fn command(program: &str) -> Result<Command, String> {
+// home; else the first of its name in the folders given, where the
+// environments around the unit it runs for link their programs; else the
+// machine's own. What it starts in turn finds programs in the same order.
+pub fn command(program: &str, ahead: &[PathBuf]) -> Result<Command, String> {
     match provider(program)? {
-        Some(toolchain) => toolchain.started(&home(), program),
-        None => apart(program),
+        Some(toolchain) => toolchain.started(&home(), program, ahead),
+        None => apart(program, ahead),
     }
 }
 
@@ -133,14 +154,19 @@ impl Toolchain {
     // One of its programs ready to start: the toolchain unpacked into the
     // home first when it is not yet, the program led by the words the
     // toolchain gives it, an empty folder of the home made for a word naming
-    // it, its folder ahead of the machine's on the PATH its children see,
-    // and its variables set.
-    pub fn started(&self, home: &Path, program: &str) -> Result<Command, String> {
+    // it, its folder ahead of the folders given and those ahead of the
+    // machine's on the PATH its children see, and its variables set.
+    pub fn started(
+        &self,
+        home: &Path,
+        program: &str,
+        ahead: &[PathBuf],
+    ) -> Result<Command, String> {
         let empty = home.join("empty");
         let bin = self.provided(home)?;
         fs::create_dir_all(&empty)
             .map_err(|error| format!("{} could not be made: {error}", empty.display()))?;
-        let mut command = apart(bin.join(program))?;
+        let mut command = apart(bin.join(program), ahead)?;
         if let Some(leading) = self.arguments.get(program) {
             command.args(leading.iter().map(|word| at_home(home, word)));
         }
@@ -152,16 +178,7 @@ impl Toolchain {
     // it is not yet, its folder ahead on the PATH the command and its
     // children see, and its variables set.
     pub fn lent(&self, home: &Path, command: &mut Command) -> Result<(), String> {
-        let bin = self.provided(home)?;
-        let seen = command
-            .get_envs()
-            .find(|(name, _)| *name == "PATH")
-            .and_then(|(_, value)| value)
-            .map(OsStr::to_os_string)
-            .unwrap_or_default();
-        let path = env::join_paths(iter::once(bin).chain(env::split_paths(&seen)))
-            .map_err(|error| format!("the PATH for {} could not be joined: {error}", self.name))?;
-        command.env("PATH", path);
+        put_ahead(command, &[self.provided(home)?])?;
         for (name, value) in &self.variables {
             command.env(name, at_home(home, value));
         }
@@ -348,7 +365,7 @@ mod tests {
     // name the record never lets through, and with the machine's HOME.
     #[test]
     fn a_program_is_started_with_what_the_record_lets_through_of_the_machine_and_nothing_else() {
-        let printed = command("sh")
+        let printed = command("sh", &[])
             .expect("the record reads")
             .args(["-c", "echo \"${CARGO_PKG_NAME-gone} ${HOME-gone}\""])
             .output()
@@ -449,8 +466,9 @@ mod tests {
         )]);
         dressed.variables =
             BTreeMap::from([("HELLO_CACHE".to_string(), "{home}/cache".to_string())]);
+        let linked = made.join("linked");
         let started = dressed
-            .started(&home, "hello")
+            .started(&home, "hello", std::slice::from_ref(&linked))
             .expect("the toolchain is present");
         assert_eq!(started.get_program(), bin.join("hello"));
         assert_eq!(
@@ -474,9 +492,16 @@ mod tests {
             envs["HELLO_CACHE"],
             Some(format!("{}/cache", home.display()))
         );
-        assert!(envs["PATH"]
-            .as_deref()
-            .is_some_and(|path| path.starts_with(&bin.to_string_lossy().to_string())));
+        assert!(
+            envs["PATH"]
+                .as_deref()
+                .is_some_and(|path| path.starts_with(&format!(
+                    "{}:{}:",
+                    bin.display(),
+                    linked.display()
+                ))),
+            "the toolchain's programs first, then those the folders given hold, then the machine's"
+        );
 
         let mut other = Command::new("other");
         other.env("PATH", "/machine");

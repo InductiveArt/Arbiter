@@ -119,15 +119,11 @@ pub fn prepare(root: &Path, home: &Path, units: &[Unit], ecosystems: &[Ecosystem
             .map(|wanted| scope.spawn(|| made(root, home, wanted)))
             .collect();
         for (one, wanted) in running.into_iter().zip(&wanted) {
-            prepared.push(one.join().unwrap_or_else(|_| {
-                told(
-                    root,
-                    wanted,
-                    BTreeMap::new(),
-                    false,
-                    "its preparation panicked",
-                )
-            }));
+            prepared.push(
+                one.join().unwrap_or_else(|_| {
+                    told(root, home, wanted, false, "its preparation panicked")
+                }),
+            );
         }
     });
     prepared.sort_by(|a, b| (&a.language, &a.folder).cmp(&(&b.language, &b.folder)));
@@ -140,36 +136,23 @@ pub fn prepare(root: &Path, home: &Path, units: &[Unit], ecosystems: &[Ecosystem
 // costs the next run a preparation.
 fn made(root: &Path, home: &Path, wanted: &Wanted) -> Prepared {
     let kept = environment(home, &wanted.language, &wanted.folder);
-    let given = |text: &str| {
-        text.replace("{environment}", &kept.to_string_lossy())
-            .replace("{home}", &home.to_string_lossy())
-    };
-    let variables: BTreeMap<String, String> = wanted
-        .record
-        .variables
-        .iter()
-        .map(|(name, value)| (name.clone(), given(value)))
-        .collect();
+    let given = |text: &str| given(home, wanted, text);
+    let variables = variables(home, wanted);
+    let told = |passed: bool, output: &str| told(root, home, wanted, passed, output);
     let lives = wanted.folder.join(given(&wanted.record.folder));
     let stamp_file = kept.with_extension(STAMP);
     let stamp = format!("{}\n{}\n", stamp(root, wanted), wanted.folder.display());
     if lives.is_dir() && fs::read_to_string(&stamp_file).ok().as_deref() == Some(stamp.as_str()) {
-        let mut warm = told(root, wanted, variables, true, "");
+        let mut warm = told(true, "");
         warm.outcome.warm = true;
         return warm;
     }
     let _ = fs::remove_file(&stamp_file);
     let started = Instant::now();
     let Some((program, arguments)) = wanted.record.prepare.split_first() else {
-        return told(
-            root,
-            wanted,
-            variables,
-            false,
-            "its record names no program preparing it",
-        );
+        return told(false, "its record names no program preparing it");
     };
-    let finished = command(program).and_then(|mut command| {
+    let finished = command(program, &[]).and_then(|mut command| {
         command
             .args(arguments.iter().map(|word| given(word)))
             .current_dir(&wanted.folder)
@@ -178,7 +161,7 @@ fn made(root: &Path, home: &Path, wanted: &Wanted) -> Prepared {
             .map_err(|error| format!("{program} did not start: {error}"))
     });
     let mut prepared = match finished {
-        Err(reason) => told(root, wanted, variables, false, &reason),
+        Err(reason) => told(false, &reason),
         Ok(output) => {
             let printed = format!(
                 "{}{}",
@@ -189,7 +172,7 @@ fn made(root: &Path, home: &Path, wanted: &Wanted) -> Prepared {
             if passed && fs::create_dir_all(home.join("environments")).is_ok() {
                 let _ = fs::write(&stamp_file, &stamp);
             }
-            told(root, wanted, variables, passed, &printed)
+            told(passed, &printed)
         }
     };
     prepared.outcome.seconds = started.elapsed().as_secs_f64();
@@ -270,17 +253,30 @@ fn unlocked(language: &str, unit: &Unit, locks: &[String]) -> Prepared {
         folder: unit.path.clone(),
         units: vec![unit.path.clone()],
         variables: BTreeMap::new(),
+        programs: None,
         outcome: outcome(language, &unit.path, false, &output),
     }
 }
 
-fn told(
-    root: &Path,
-    wanted: &Wanted,
-    variables: BTreeMap<String, String>,
-    passed: bool,
-    output: &str,
-) -> Prepared {
+// A word of the environment's record with the folder the home keeps for it
+// and the home written in.
+fn given(home: &Path, wanted: &Wanted, word: &str) -> String {
+    let kept = environment(home, &wanted.language, &wanted.folder);
+    word.replace("{environment}", &kept.to_string_lossy())
+        .replace("{home}", &home.to_string_lossy())
+}
+
+// The variables a program run in the environment is handed.
+fn variables(home: &Path, wanted: &Wanted) -> BTreeMap<String, String> {
+    let handed = wanted.record.variables.iter();
+    handed
+        .map(|(name, value)| (name.clone(), given(home, wanted, value)))
+        .collect()
+}
+
+// How the environment's preparation ended, with what a program started
+// around a unit it serves is handed of it.
+fn told(root: &Path, home: &Path, wanted: &Wanted, passed: bool, output: &str) -> Prepared {
     let folder = wanted
         .folder
         .strip_prefix(root)
@@ -291,7 +287,8 @@ fn told(
         outcome: outcome(&wanted.language, &folder, passed, output),
         folder,
         units: wanted.units.clone(),
-        variables,
+        variables: variables(home, wanted),
+        programs: Some(PathBuf::from(given(home, wanted, &wanted.record.programs))),
     }
 }
 
@@ -351,6 +348,7 @@ mod tests {
                 lock: "x.lock".to_string(),
                 prepare: vec!["sh".to_string(), "-c".to_string(), script],
                 folder: "env".to_string(),
+                programs: "env/bin".to_string(),
                 variables: [("X_ENV".to_string(), "{environment}".to_string())].into(),
             }],
             ..Ecosystem::default()
@@ -396,6 +394,8 @@ mod tests {
         assert_eq!(served.units, [PathBuf::from("ws/a"), PathBuf::from("ws/b")]);
         assert_eq!(served.outcome.check, "prepare_x");
         assert!(served.variables["X_ENV"].starts_with(&home.to_string_lossy().to_string()));
+        assert_eq!(served.programs, Some(PathBuf::from("env/bin")));
+        assert_eq!(first.prepared[0].programs, None, "no lock, nothing linked");
         assert_eq!(preparations(), 1, "one lock, one preparation");
 
         let again = prepare(&root, &home, &units, &ecosystems);
@@ -443,6 +443,7 @@ mod tests {
                     .map(str::to_string)
                     .into(),
                 folder: "{environment}".to_string(),
+                programs: "{environment}/bin".to_string(),
                 variables: [("X_ENV".to_string(), "{environment}".to_string())].into(),
             }],
             ..Ecosystem::default()

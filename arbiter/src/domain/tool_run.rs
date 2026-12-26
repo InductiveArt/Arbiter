@@ -42,6 +42,7 @@ impl ToolRun {
             configs: self.configs.clone(),
             cone: cone.map(str::to_string),
             variables: BTreeMap::new(),
+            ahead: Vec::new(),
             starts: Vec::new(),
             setup: Vec::new(),
             teardown: Vec::new(),

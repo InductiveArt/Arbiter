@@ -14,14 +14,17 @@ pub struct Environments {
 }
 
 // One environment as a lock prepared it: the language, the folder holding the
-// lock, each unit it serves, the variables a program run in it is handed, and
-// how its preparation ended, told like any check.
+// lock, each unit it serves, the variables a program run in it is handed,
+// where it links the programs of the packages it holds, by a path from a
+// folder it serves or one of the machine's own, and how its preparation
+// ended, told like any check. A unit no lock holds has no such place.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Prepared {
     pub language: String,
     pub folder: PathBuf,
     pub units: Vec<PathBuf>,
     pub variables: BTreeMap<String, String>,
+    pub programs: Option<PathBuf>,
     pub outcome: CheckOutcome,
 }
 
@@ -38,6 +41,48 @@ impl Environments {
     // there is handed when it starts programs of other languages, which
     // then run where their packages are already installed.
     pub fn around(&self, folder: &Path) -> BTreeMap<String, String> {
+        self.above(folder)
+            .into_iter()
+            .flat_map(|prepared| prepared.variables.clone())
+            .collect()
+    }
+
+    // The folders a program started in the folder finds programs in ahead
+    // of the machine's own, by their paths on the machine: where each
+    // environment prepared from a lock in the folder or above it links the
+    // programs of its packages, at every folder from the one given up to
+    // the lock's, the nearest first and each once. A package manager
+    // installing beside the code links a program beside the unit standing
+    // on its package or beside the lock, as it sees fit.
+    pub fn ahead(&self, root: &Path, folder: &Path) -> Vec<PathBuf> {
+        let mut ahead = Vec::new();
+        for prepared in self.above(folder).into_iter().rev() {
+            let Some(programs) = &prepared.programs else {
+                continue;
+            };
+            let served = folder
+                .ancestors()
+                .take_while(|at| at.starts_with(&prepared.folder));
+            for linked in served.map(|at| root.join(at).join(programs)) {
+                if !ahead.contains(&linked) {
+                    ahead.push(linked);
+                }
+            }
+        }
+        ahead
+    }
+
+    // Whether every environment a lock in the folder or above it prepares
+    // stands: where one does not, what it would hold is not there to find,
+    // and its preparation says why.
+    pub fn stand(&self, folder: &Path) -> bool {
+        let above = self.above(folder);
+        above.iter().all(|prepared| prepared.outcome.passed)
+    }
+
+    // Each environment prepared from a lock in the folder or above it, the
+    // farthest lock first.
+    fn above(&self, folder: &Path) -> Vec<&Prepared> {
         let mut above: Vec<&Prepared> = self
             .prepared
             .iter()
@@ -45,9 +90,6 @@ impl Environments {
             .collect();
         above.sort_by_key(|prepared| prepared.folder.components().count());
         above
-            .into_iter()
-            .flat_map(|prepared| prepared.variables.clone())
-            .collect()
     }
 }
 
@@ -70,6 +112,7 @@ mod tests {
                 .iter()
                 .map(|(name, value)| (name.to_string(), value.to_string()))
                 .collect(),
+            programs: None,
             outcome: CheckOutcome {
                 check: format!("prepare_{language}"),
                 unit: PathBuf::from(folder),
@@ -115,6 +158,44 @@ mod tests {
         assert_eq!(
             around(""),
             handed(&[("ENVIRONMENT", "root"), ("INDEX", "kept")])
+        );
+    }
+
+    #[test]
+    fn a_folder_finds_the_programs_of_each_environment_above_it_from_itself_up_to_the_lock() {
+        let linking = |language: &str, folder: &str, programs: &str| Prepared {
+            programs: Some(PathBuf::from(programs)),
+            ..prepared(language, folder, &[])
+        };
+        let environments = Environments {
+            prepared: vec![
+                linking("python", "", "/home/environments/one/bin"),
+                linking("typescript", "web", "modules/.bin"),
+                prepared("typescript", "web/loose", &[]),
+            ],
+        };
+        let ahead = |folder: &str| environments.ahead(Path::new("/repo"), Path::new(folder));
+        let folders =
+            |folders: &[&str]| -> Vec<PathBuf> { folders.iter().map(PathBuf::from).collect() };
+        assert_eq!(
+            ahead("web/app/admin"),
+            folders(&[
+                "/repo/web/app/admin/modules/.bin",
+                "/repo/web/app/modules/.bin",
+                "/repo/web/modules/.bin",
+                "/home/environments/one/bin",
+            ]),
+            "the nearest first, and one of the machine's own once whatever the folder"
+        );
+        assert_eq!(ahead("services"), folders(&["/home/environments/one/bin"]));
+        assert_eq!(
+            ahead("web/loose"),
+            folders(&[
+                "/repo/web/loose/modules/.bin",
+                "/repo/web/modules/.bin",
+                "/home/environments/one/bin",
+            ]),
+            "a unit no lock holds links nothing of its own"
         );
     }
 }

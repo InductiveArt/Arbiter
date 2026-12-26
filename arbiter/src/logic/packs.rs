@@ -70,8 +70,9 @@ pub fn language(name: &str) -> Option<&'static dyn Language> {
 // cone before the graph is read: its own files and every lockfile, which a
 // fixing run knows before it repairs anything. A check's programs start the
 // programs of other languages, a generator among them, so each is handed
-// the variables of the environments prepared around its unit. Each note
-// tells a check a language cannot plan yet.
+// the variables of the environments prepared around its unit, and finds
+// the programs they link ahead of the machine's own. Each note tells a
+// check a language cannot plan yet.
 pub fn drift_checks(
     root: &Path,
     units: &[Unit],
@@ -93,10 +94,13 @@ pub fn drift_checks(
         for language in &languages {
             for mut check in language.drift_checks(root, &folder, &own_cone.digest, notes) {
                 let around = environments.around(&unit.path);
+                let ahead = environments.ahead(root, &unit.path);
                 if let Some(repair) = &mut check.repair {
                     repair.variables.extend(around.clone());
+                    repair.ahead.clone_from(&ahead);
                 }
                 check.subprocess.variables.extend(around);
+                check.subprocess.ahead = ahead;
                 found.push(UnitDrift {
                     unit: unit.path.clone(),
                     language: language.label(),

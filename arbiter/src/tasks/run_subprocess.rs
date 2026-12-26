@@ -104,7 +104,8 @@ pub fn run_subprocess_in(
     let finished = match failed {
         Some(_) => None,
         None => {
-            let mut command = command(&subprocess.program).map_err(TaskFailure::from)?;
+            let mut command =
+                command(&subprocess.program, &subprocess.ahead).map_err(TaskFailure::from)?;
             lend(&mut command, &subprocess.starts).map_err(TaskFailure::from)?;
             command
                 .args(&arguments)
@@ -171,7 +172,7 @@ fn phase(
     words: &[String],
     variables: &BTreeMap<String, String>,
 ) -> Result<SubprocessExit, TaskFailure> {
-    let mut command = command(program).map_err(TaskFailure::from)?;
+    let mut command = command(program, &subprocess.ahead).map_err(TaskFailure::from)?;
     command
         .args(words)
         .current_dir(&subprocess.folder)
@@ -191,7 +192,7 @@ fn phase(
 // outlive the run. How it ends is not told: the run has failed already.
 fn torn_down_unheld(subprocess: &Subprocess, variables: &BTreeMap<String, String>) {
     if let Some((program, words)) = subprocess.teardown.split_first() {
-        if let Ok(mut command) = command(program) {
+        if let Ok(mut command) = command(program, &subprocess.ahead) {
             let _ = command
                 .args(words)
                 .current_dir(&subprocess.folder)
@@ -392,6 +393,7 @@ mod tests {
             configs: Vec::new(),
             cone: None,
             variables: BTreeMap::new(),
+            ahead: Vec::new(),
             starts: Vec::new(),
             setup: Vec::new(),
             teardown: Vec::new(),
@@ -447,6 +449,43 @@ mod tests {
             attempt.resources().processes.len(),
             3,
             "each of the three has its account"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // The machine's own uname runs no script; the one linked is a shell,
+    // which goes by any name.
+    #[test]
+    fn a_program_and_each_it_starts_are_found_in_the_folders_ahead_before_the_machine_s_own() {
+        let root = ground("ahead", &[("a/x", "")]);
+        let linked = root.join("linked");
+        fs::create_dir_all(&linked).expect("the folder is made");
+        std::os::unix::fs::symlink("/bin/sh", linked.join("uname")).expect("a link is made");
+        let mut context = context(&root, StopToken::new());
+        let mut named = subprocess(&root, "a", &["uname", "-c", "echo named bare"]);
+        named.ahead = vec![linked.clone()];
+        named.setup = ["uname", "-c", "echo set up >> log"]
+            .map(str::to_string)
+            .to_vec();
+        let mut starting = subprocess(&root, "a", &["sh", "-c", "uname -c 'echo in turn'"]);
+        starting.ahead = vec![linked];
+
+        let named = run_subprocess(&mut context, &named).expect("the program ran");
+        let starting = run_subprocess(&mut context, &starting).expect("the program ran");
+
+        assert_eq!(
+            (named.code, named.stdout.as_str()),
+            (Some(0), "named bare\n"),
+            "{}",
+            named.stderr
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("work/a/log")).expect("the setup wrote"),
+            "set up\n"
+        );
+        assert_eq!(
+            (starting.code, starting.stdout.as_str()),
+            (Some(0), "in turn\n")
         );
         let _ = fs::remove_dir_all(&root);
     }

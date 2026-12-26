@@ -22,14 +22,16 @@ pub const STAGED: &str = "{staged}";
 // points once it starts, and, when its run stands for a fact about files, the
 // digest of those files, so a run over other files is another value: a
 // unit's input cone for a tool run in it; and the variables it is started
-// with, such as the environment it runs in; and the programs its run starts
+// with, such as the environment it runs in; the folders it and what it
+// starts find programs in ahead of the machine's own, where the environments
+// around it link theirs; and the programs its run starts
 // in turn, each handed to it as arbiter's own runs are handed theirs. A word
 // holding `{staged}` is given an empty folder of the run's own, and every
 // file the program leaves there is told with how it ended. Where the program
 // needs a system brought up first, the words setting it up and the words
 // tearing it down: the setup is started before the program and the teardown
 // after it, whatever happened, each in the same folder with the same
-// variables, and the setup hands the two that follow more variables by
+// variables, found as the program is, and the setup hands the two that follow more variables by
 // writing `NAME=value` lines to the file `ARBITER_ENVIRONMENT_VARIABLES`
 // names.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -42,6 +44,8 @@ pub struct Subprocess {
     pub cone: Option<String>,
     #[serde(default)]
     pub variables: BTreeMap<String, String>,
+    #[serde(default)]
+    pub ahead: Vec<PathBuf>,
     #[serde(default)]
     pub starts: Vec<String>,
     #[serde(default)]

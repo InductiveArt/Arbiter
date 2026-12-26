@@ -337,6 +337,7 @@ fn the_dials_are_read_unit_by_unit_and_fixtures_never() {
                 folder: PathBuf::from("lowered"),
                 units: vec![PathBuf::from("lowered")],
                 variables: BTreeMap::new(),
+                programs: None,
                 outcome: failed,
             }],
         })

@@ -4,6 +4,8 @@ use std::process::ExitCode;
 use task_runner::execution::runner::Runner;
 
 use crate::gate;
+use crate::gate::preflight::preflight;
+use crate::gate::preflight::unheld;
 use crate::gate::seeds;
 use crate::logic::core::toolchains::machine_inherits;
 use crate::report::dashboard;
@@ -21,10 +23,7 @@ pub fn run(arguments: &[String]) -> ExitCode {
             .unwrap_or_else(|| ".".to_string());
         let root = match gate::run::root(&asked) {
             Ok(root) => root,
-            Err(reason) => {
-                eprintln!("{command}: {reason}");
-                return ExitCode::from(2);
-            }
+            Err(reason) => return told(command, &reason),
         };
         if Path::new(&asked).canonicalize().ok().as_deref() != Some(root.as_path()) {
             println!(
@@ -39,22 +38,24 @@ pub fn run(arguments: &[String]) -> ExitCode {
                 more.join(", ")
             );
         }
-        let gaps = crate::gate::preflight::preflight(&root);
-        if !gaps.is_empty() {
-            for gap in &gaps {
-                eprintln!("{command}: {gap}");
-            }
-            eprintln!("{command}: a machine gap is no finding; close it, then run the gate again");
-            return ExitCode::from(2);
-        }
+        // Its environments are prepared between the two: a program a lock
+        // installs is held only once its environment stands.
+        let prepared = refused(command, &preflight(&root))
+            .and_then(|()| {
+                gate::environments::prepared(&root).map_err(|reason| told(command, &reason))
+            })
+            .and_then(|environments| {
+                refused(command, &unheld(&root, &environments)).map(|()| environments)
+            });
+        let environments = match prepared {
+            Ok(environments) => environments,
+            Err(exit) => return exit,
+        };
         // This binary performs every attempt of the gate's plans.
         let runner = Runner::new().task_arguments(&["attempt"]);
-        let run = match gate::run::run(&root, fixing, cold, runner) {
+        let run = match gate::run::run(&root, &environments, fixing, cold, runner) {
             Ok(run) => run,
-            Err(reason) => {
-                eprintln!("{command}: {reason}");
-                return ExitCode::from(2);
-            }
+            Err(reason) => return told(command, &reason),
         };
         for line in dashboard::told(command, &run) {
             println!("{line}");
@@ -75,4 +76,25 @@ pub fn run(arguments: &[String]) -> ExitCode {
     }
     // Dispatched only for this command, so the guard always holds.
     ExitCode::from(2)
+}
+
+// Why the command leaves no result, told.
+fn told(command: &str, reason: &str) -> ExitCode {
+    eprintln!("{command}: {reason}");
+    ExitCode::from(2)
+}
+
+// The gaps of the machine told, when it has any: nothing runs on a machine
+// with one.
+fn refused(command: &str, gaps: &[String]) -> Result<(), ExitCode> {
+    if gaps.is_empty() {
+        return Ok(());
+    }
+    for gap in gaps {
+        eprintln!("{command}: {gap}");
+    }
+    Err(told(
+        command,
+        "a machine gap is no finding; close it, then run the gate again",
+    ))
 }
