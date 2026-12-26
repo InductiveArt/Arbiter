@@ -18,12 +18,13 @@ pub fn home() -> PathBuf {
 
 // What one language's environment, prepared from the lock in the folder, is
 // known by in the home: the folder it lives in when arbiter holds it, and the
-// stamp telling what it was last prepared from.
+// stamp telling what it was last prepared from. The folder is known by its
+// steps, so one name stands for it however its path is written.
 pub fn environment(home: &Path, language: &str, folder: &Path) -> PathBuf {
     let mut key = Digest::new();
     key.eat(language.as_bytes());
     key.eat(b"\0");
-    key.eat(folder.to_string_lossy().as_bytes());
+    key.eat(folder.components().as_path().to_string_lossy().as_bytes());
     home.join("environments").join(key.hex())
 }
 
@@ -88,6 +89,11 @@ mod tests {
         let home = Path::new("/home");
         let one = environment(home, "python", Path::new("/repo/system"));
         assert_eq!(one, environment(home, "python", Path::new("/repo/system")));
+        assert_eq!(
+            one,
+            environment(home, "python", &Path::new("/repo/system").join("")),
+            "a folder is one however its path is written"
+        );
         assert_ne!(one, environment(home, "python", Path::new("/repo/web")));
         assert_ne!(
             one,
