@@ -46,6 +46,7 @@ pub fn check(root: &Path, folder: &Path, own_cone: &str) -> Option<DriftCheck> {
     let unit = folder.strip_prefix(root).unwrap_or(folder);
     let workspaces = workspaces(root, unit, &config);
     let read = cone(
+        root,
         &workspaces.iter().map(PathBuf::as_path).collect::<Vec<_>>(),
         &generation,
     );
@@ -59,7 +60,7 @@ pub fn check(root: &Path, folder: &Path, own_cone: &str) -> Option<DriftCheck> {
     };
     let staging = Path::new(STAGED).join(unit);
     let generating = |words: &[&str], cone: Option<&str>| {
-        let mut generating = buf(words).subprocess(name.clone(), folder, cone);
+        let mut generating = buf(words).subprocess(name.clone(), unit, cone);
         generating.starts = programs(&config);
         generating
     };
@@ -409,7 +410,7 @@ mod tests {
 
         assert_eq!(held.check, "stale-generated");
         assert_eq!(held.subprocess.name, "stale-generated in api");
-        assert_eq!(held.subprocess.folder, unit);
+        assert_eq!(held.subprocess.folder, Path::new("api"));
         assert_eq!(
             held.subprocess.arguments[2..],
             ["generate", "--output", "{staged}/api"],
@@ -418,13 +419,13 @@ mod tests {
         assert!(held.subprocess.stages());
         assert_eq!(
             held.subprocess.cone,
-            Some(cone(&[&unit], &unit.join("buf.gen.yaml"))),
+            Some(cone(&root, &[&unit], &unit.join("buf.gen.yaml"))),
             "the cone of a remote generation is the contracts and config it reads"
         );
         assert_eq!(held.reading, Some(CheckReading::GeneratedCode));
         let repair = held.repair.expect("a generation is repaired in place");
         assert_eq!(repair.name, "stale-generated in api");
-        assert_eq!(repair.folder, unit);
+        assert_eq!(repair.folder, Path::new("api"));
         assert_eq!(repair.arguments[2..], ["generate"]);
         assert!(
             repair.cone.is_none(),

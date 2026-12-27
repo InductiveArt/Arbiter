@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use task_runner::context::task_context::TaskContext;
+use task_runner::declaration::pull::At;
 use task_runner::declaration::pull::In;
 use task_runner::declaration::task::Task;
 use task_runner::record::task_failure::TaskFailure;
@@ -17,6 +18,7 @@ use crate::domain::environments::Environments;
 use crate::domain::file::File;
 use crate::domain::folder::Folder;
 use crate::domain::found_units::FoundUnits;
+use crate::domain::place::Place;
 use crate::domain::repairs::Repairs;
 use crate::domain::subprocess::Subprocess;
 use crate::domain::subprocess::SubprocessExit;
@@ -24,17 +26,20 @@ use crate::domain::unit::Unit;
 use crate::logic::core::listing::list;
 use crate::logic::core::repository::is_test;
 use crate::logic::packs::outputs;
+use crate::logic::packs::settings;
 use crate::tasks::list_regenerations::regenerations;
 use crate::tasks::repair_units::fix_tools::fix_tools;
 use crate::tasks::repair_units::mend_files::mend_files;
 use crate::tasks::repair_units::regenerate_code::regenerate_code;
 use crate::tasks::run_subprocess::run_subprocess_in;
 
-// What repairing reads: the listed folder, the units found in it, the
-// ecosystems with their tools, the environments prepared, and how each
-// program staging a unit's generated code ended.
+// What repairing reads: the listed folder, where the repository stands on
+// this machine, the units found in it, the ecosystems with their tools, the
+// environments prepared, and how each program staging a unit's generated
+// code ended.
 type RepairReads = (
     In<Folder>,
+    At<Place>,
     In<FoundUnits>,
     In<Vec<Ecosystem>>,
     In<Environments>,
@@ -45,10 +50,11 @@ pub fn repair_units_task() -> Task {
     Task::new(
         "repair_units",
         |context: &mut TaskContext,
-         (folder, found, ecosystems, environments, staged): RepairReads| {
+         (folder, place, found, ecosystems, environments, staged): RepairReads| {
             repair_units(
                 context,
                 &folder,
+                &place,
                 &found,
                 &ecosystems,
                 &environments,
@@ -70,11 +76,12 @@ pub fn repair_units_task() -> Task {
 // configs and all it printed are kept in the folder given.
 fn unrepaired(
     context: &mut TaskContext,
+    place: &Place,
     repair: &Subprocess,
     kept: &Path,
 ) -> Option<(String, f64)> {
     let started = Instant::now();
-    let told = match run_subprocess_in(context, repair, kept) {
+    let told = match run_subprocess_in(context, repair, place, kept) {
         Ok(exit) if exit.exited_with_zero() => None,
         Ok(exit) => Some(exit.printed()),
         Err(failure) => Some(failure.reason),
@@ -85,9 +92,13 @@ fn unrepaired(
 // The files of the folder a repair runs in, as a listing reads them, so what
 // the repair changed is told by digest.
 fn listed(context: &mut TaskContext, folder: &Path) -> Result<Vec<File>, TaskFailure> {
-    let listing = list(folder, &outputs(), &BTreeSet::new(), &mut || {
-        context.checkpoint().map_err(|failure| failure.reason)
-    })
+    let listing = list(
+        folder,
+        &outputs(),
+        &settings(),
+        &BTreeSet::new(),
+        &mut || context.checkpoint().map_err(|failure| failure.reason),
+    )
     .map_err(TaskFailure::from)?;
     Ok(listing.files)
 }
@@ -138,6 +149,7 @@ fn repaired(found: &FoundUnits) -> Vec<&Unit> {
 fn repair_units(
     context: &mut TaskContext,
     folder: &Folder,
+    place: &Place,
     found: &FoundUnits,
     ecosystems: &[Ecosystem],
     environments: &Environments,
@@ -146,11 +158,11 @@ fn repair_units(
     let mut notes = context.substep("mend_files", |substep| mend_files(substep, folder, found))?;
     let regenerations = regenerations(folder, &found.units, environments);
     let regenerated = context.substep("regenerate_code", |substep| {
-        regenerate_code(substep, folder, found, &regenerations, staged)
+        regenerate_code(substep, folder, place, found, &regenerations, staged)
     })?;
     let units = repaired(found);
     let fixed = context.substep("fix_tools", |substep| {
-        fix_tools(substep, folder, &units, ecosystems)
+        fix_tools(substep, folder, place, &units, ecosystems)
     })?;
     notes.extend(regenerated.notes);
     notes.extend(fixed.notes);

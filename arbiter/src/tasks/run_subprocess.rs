@@ -5,14 +5,17 @@ use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::path::PathBuf;
+use std::process::Command;
 use std::time::Duration;
 
 use task_runner::context::task_context::TaskContext;
+use task_runner::declaration::pull::At;
 use task_runner::declaration::pull::In;
 use task_runner::declaration::task::Task;
 use task_runner::record::task_failure::TaskFailure;
 
 use crate::domain::file::File;
+use crate::domain::place::Place;
 use crate::domain::subprocess::Subprocess;
 use crate::domain::subprocess::SubprocessExit;
 use crate::domain::subprocess::HANDED;
@@ -26,17 +29,18 @@ use crate::logic::core::toolchains::lend;
 pub fn run_subprocess_task() -> Task {
     Task::new(
         "run_subprocess",
-        |context: &mut TaskContext, subprocess: In<Subprocess>| {
-            run_subprocess(context, &subprocess)
+        |context: &mut TaskContext, (subprocess, place): (In<Subprocess>, At<Place>)| {
+            run_subprocess(context, &subprocess, &place)
         },
     )
     .within(Duration::from_secs(30 * 60))
     .cached_when(SubprocessExit::exited_with_zero)
     .line(
-        "starts one program in its folder, the configs it is handed written in its own folder, \
-         keeps all it prints and tells how it ended, with every file it left in the staging \
-         folder it was handed; an exit other than 0 is told, never failed, and only an exit \
-         with 0 is taken from the cache",
+        "starts one program in its folder where the repository stands, the configs it is \
+         handed written in its own folder, keeps all it prints and tells how it ended, with \
+         every file it left in the staging folder it was handed; an exit other than 0 is told, \
+         never failed, and only an exit with 0 is taken from the cache, wherever the \
+         repository stood when the program ran",
     )
 }
 
@@ -45,28 +49,56 @@ pub fn run_subprocess_task() -> Task {
 fn run_subprocess(
     context: &mut TaskContext,
     subprocess: &Subprocess,
+    place: &Place,
 ) -> Result<SubprocessExit, TaskFailure> {
     let kept = context.dir().to_path_buf();
-    run_subprocess_in(context, subprocess, &kept)
+    run_subprocess_in(context, subprocess, place, &kept)
+}
+
+// Where a program and what runs around it start on this machine: the folder,
+// the folders programs are found in ahead of the machine's own, and the
+// repository holding the folder, as the disk resolves it.
+struct Stand {
+    folder: PathBuf,
+    ahead: Vec<PathBuf>,
+    repository: PathBuf,
+}
+
+impl Stand {
+    // The program ready to start there, found as the folders ahead have it.
+    fn command(&self, program: &str) -> Result<Command, String> {
+        let mut command = command(program, &self.ahead)?;
+        command.current_dir(&self.folder);
+        Ok(command)
+    }
 }
 
 // How the program ended is told as it ended: only a program that could not
-// be run fails the task. Its configs, all it prints and what it stages are
-// kept in the folder given, so nothing changes in the folder the program runs
-// in unless the program itself writes there.
+// be run fails the task. The place gives each folder the program is told
+// with its path on this machine. Its configs, all it prints and what it
+// stages are kept in the folder given, so nothing changes in the folder the
+// program runs in unless the program itself writes there.
 pub fn run_subprocess_in(
     context: &mut TaskContext,
     subprocess: &Subprocess,
+    place: &Place,
     kept: &Path,
 ) -> Result<SubprocessExit, TaskFailure> {
-    context.note(format!("folder: {}", subprocess.folder.display()));
-    if !subprocess.folder.is_dir() {
+    let folder = place.at(&subprocess.folder);
+    context.note(format!("folder: {}", folder.display()));
+    if !folder.is_dir() {
         return Err(TaskFailure::from(format!(
             "no folder at {}",
-            subprocess.folder.display()
+            folder.display()
         )));
     }
-    let arguments = handed(context, subprocess, kept)?;
+    let stand = Stand {
+        folder,
+        ahead: place.folders(&subprocess.ahead),
+        repository: fs::canonicalize(&place.repository)
+            .map_err(|error| unread(&place.repository, &error))?,
+    };
+    let arguments = handed(context, subprocess, place, kept)?;
     // One system stands on a machine at a time: two set up at once would
     // meet on its ports. The lock is let go when the run ends.
     let _alone = if subprocess.setup.is_empty() {
@@ -74,15 +106,19 @@ pub fn run_subprocess_in(
     } else {
         Some(alone()?)
     };
-    let mut variables = subprocess.variables.clone();
+    let mut variables: BTreeMap<String, String> = subprocess
+        .variables
+        .iter()
+        .map(|(name, value)| (name.clone(), place.given(value)))
+        .collect();
     let mut beside = Vec::new();
     let mut failed = None;
     if let Some((program, words)) = subprocess.setup.split_first() {
         let file = kept.join("handed");
         fs::write(&file, "").map_err(|error| unwritten(&file, &error))?;
         variables.insert(HANDED.to_string(), file.to_string_lossy().to_string());
-        let ended = phase(context, subprocess, program, words, &variables)
-            .inspect_err(|_| torn_down_unheld(subprocess, &variables))?;
+        let ended = phase(context, &stand, program, words, &variables)
+            .inspect_err(|_| torn_down_unheld(&stand, &subprocess.teardown, &variables))?;
         variables.remove(HANDED);
         let written = fs::read_to_string(&file).map_err(|error| unread(&file, &error))?;
         fs::remove_file(&file).map_err(|error| unwritten(&file, &error))?;
@@ -104,21 +140,19 @@ pub fn run_subprocess_in(
     let finished = match failed {
         Some(_) => None,
         None => {
-            let mut command =
-                command(&subprocess.program, &subprocess.ahead).map_err(TaskFailure::from)?;
+            let mut command = stand
+                .command(&subprocess.program)
+                .map_err(TaskFailure::from)?;
             lend(&mut command, &subprocess.starts).map_err(TaskFailure::from)?;
-            command
-                .args(&arguments)
-                .current_dir(&subprocess.folder)
-                .envs(&variables);
-            let finished = context
-                .command(&mut command)
-                .inspect_err(|_| torn_down_unheld(subprocess, &variables))?;
+            command.args(&arguments).envs(&variables);
+            let finished = context.command(&mut command).inspect_err(|_| {
+                torn_down_unheld(&stand, &subprocess.teardown, &variables);
+            })?;
             Some(finished)
         }
     };
     if let Some((program, words)) = subprocess.teardown.split_first() {
-        let ended = phase(context, subprocess, program, words, &variables)?;
+        let ended = phase(context, &stand, program, words, &variables)?;
         if !ended.exited_with_zero() {
             beside.push(told("teardown", program, &ended));
             failed = failed.or(Some((ended.code, ended.signal)));
@@ -158,6 +192,7 @@ pub fn run_subprocess_in(
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
         staged,
+        repository: stand.repository,
     };
     context.note(format!("ended: {}", exit.ended(&subprocess.program)));
     Ok(exit)
@@ -167,16 +202,13 @@ pub fn run_subprocess_in(
 // variables given, and how it ended with all it printed.
 fn phase(
     context: &mut TaskContext,
-    subprocess: &Subprocess,
+    stand: &Stand,
     program: &str,
     words: &[String],
     variables: &BTreeMap<String, String>,
 ) -> Result<SubprocessExit, TaskFailure> {
-    let mut command = command(program, &subprocess.ahead).map_err(TaskFailure::from)?;
-    command
-        .args(words)
-        .current_dir(&subprocess.folder)
-        .envs(variables);
+    let mut command = stand.command(program).map_err(TaskFailure::from)?;
+    command.args(words).envs(variables);
     let finished = context.command(&mut command)?;
     Ok(SubprocessExit {
         code: finished.status.code(),
@@ -184,20 +216,17 @@ fn phase(
         stdout: String::from_utf8_lossy(&finished.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&finished.stderr).into_owned(),
         staged: Vec::new(),
+        repository: stand.repository.clone(),
     })
 }
 
 // The teardown of a run that was stopped: started outside the attempt, which
 // would kill it at once, so what the setup may have brought up does not
 // outlive the run. How it ends is not told: the run has failed already.
-fn torn_down_unheld(subprocess: &Subprocess, variables: &BTreeMap<String, String>) {
-    if let Some((program, words)) = subprocess.teardown.split_first() {
-        if let Ok(mut command) = command(program, &subprocess.ahead) {
-            let _ = command
-                .args(words)
-                .current_dir(&subprocess.folder)
-                .envs(variables)
-                .output();
+fn torn_down_unheld(stand: &Stand, teardown: &[String], variables: &BTreeMap<String, String>) {
+    if let Some((program, words)) = teardown.split_first() {
+        if let Ok(mut command) = stand.command(program) {
+            let _ = command.args(words).envs(variables).output();
         }
     }
 }
@@ -238,18 +267,30 @@ fn alone() -> Result<fs::File, TaskFailure> {
     Ok(held)
 }
 
-// The words handed to the program: the configs written in the folder given
-// and `{pack}` given where they were written, then the staging folder made
-// empty in the folder given and handed where a word asks for it.
+// The words handed to the program, each folder a word of the place stands
+// for given: the configs written in the folder given, each naming the
+// generated files where the place has them, and `{pack}` given where they
+// were written, then the staging folder made empty in the folder given and
+// handed where a word asks for it.
 fn handed(
     context: &mut TaskContext,
     subprocess: &Subprocess,
+    place: &Place,
     kept: &Path,
 ) -> Result<Vec<String>, TaskFailure> {
-    let mut words = subprocess.arguments.clone();
+    let mut words: Vec<String> = subprocess
+        .arguments
+        .iter()
+        .map(|word| place.given(word))
+        .collect();
     if !subprocess.configs.is_empty() {
         let folder = kept.join("config");
         fs::create_dir_all(&folder).map_err(|error| unwritten(&folder, &error))?;
+        let generated: Vec<PathBuf> = subprocess
+            .generated
+            .iter()
+            .map(|file| place.at(file))
+            .collect();
         for config in &subprocess.configs {
             if !plain(&config.name) {
                 return Err(TaskFailure::from(format!(
@@ -258,7 +299,8 @@ fn handed(
                 )));
             }
             let file = folder.join(&config.name);
-            fs::write(&file, &config.content).map_err(|error| unwritten(&file, &error))?;
+            fs::write(&file, config.naming(&generated).content)
+                .map_err(|error| unwritten(&file, &error))?;
         }
         context.note(format!("configs: {}", folder.display()));
         words = pointed(&words, PACK, &folder);
@@ -349,9 +391,10 @@ mod tests {
     use task_runner::contract::RunId;
     use task_runner::contract::RunRecord;
     use task_runner::contract::TaskAttemptId;
+    use task_runner::record::task_failure::TaskFailure;
 
-    use super::run_subprocess;
     use crate::domain::ecosystem::Config;
+    use crate::domain::place::Place;
     use crate::domain::subprocess::Subprocess;
     use crate::domain::subprocess::SubprocessExit;
     use crate::logic::core::digest::Digest;
@@ -383,14 +426,28 @@ mod tests {
         )
     }
 
+    // The program run where the test's files are written: `work`, beside the
+    // attempt's folder, is the repository.
+    fn run_subprocess(
+        context: &mut TaskContext,
+        subprocess: &Subprocess,
+    ) -> Result<SubprocessExit, TaskFailure> {
+        let place = Place {
+            repository: context.dir().with_file_name("work"),
+            ..Place::default()
+        };
+        super::run_subprocess(context, subprocess, &place)
+    }
+
     // A program started in a folder under `work`, by its words.
-    fn subprocess(root: &Path, folder: &str, words: &[&str]) -> Subprocess {
+    fn subprocess(folder: &str, words: &[&str]) -> Subprocess {
         Subprocess {
             name: "probe".to_string(),
             program: words[0].to_string(),
             arguments: words[1..].iter().map(|word| word.to_string()).collect(),
-            folder: root.join("work").join(folder),
+            folder: PathBuf::from(folder),
             configs: Vec::new(),
+            generated: Vec::new(),
             cone: None,
             variables: BTreeMap::new(),
             ahead: Vec::new(),
@@ -409,11 +466,7 @@ mod tests {
     ) {
         let root = ground("around", &[("a/x", "")]);
         let mut context = context(&root, StopToken::new());
-        let mut told = subprocess(
-            &root,
-            "a",
-            &["sh", "-c", "echo $URL $TOKEN; echo ran >> log"],
-        );
+        let mut told = subprocess("a", &["sh", "-c", "echo $URL $TOKEN; echo ran >> log"]);
         told.variables = BTreeMap::from([("URL".to_string(), "http://local".to_string())]);
         told.setup =
             script("echo up $URL >> log; echo TOKEN=minted >> \"$ARBITER_ENVIRONMENT_VARIABLES\"");
@@ -458,16 +511,17 @@ mod tests {
     #[test]
     fn a_program_and_each_it_starts_are_found_in_the_folders_ahead_before_the_machine_s_own() {
         let root = ground("ahead", &[("a/x", "")]);
-        let linked = root.join("linked");
+        let linked = root.join("work/linked");
         fs::create_dir_all(&linked).expect("the folder is made");
         std::os::unix::fs::symlink("/bin/sh", linked.join("uname")).expect("a link is made");
+        let linked = "{repository}/linked".to_string();
         let mut context = context(&root, StopToken::new());
-        let mut named = subprocess(&root, "a", &["uname", "-c", "echo named bare"]);
+        let mut named = subprocess("a", &["uname", "-c", "echo named bare"]);
         named.ahead = vec![linked.clone()];
         named.setup = ["uname", "-c", "echo set up >> log"]
             .map(str::to_string)
             .to_vec();
-        let mut starting = subprocess(&root, "a", &["sh", "-c", "uname -c 'echo in turn'"]);
+        let mut starting = subprocess("a", &["sh", "-c", "uname -c 'echo in turn'"]);
         starting.ahead = vec![linked];
 
         let named = run_subprocess(&mut context, &named).expect("the program ran");
@@ -491,10 +545,45 @@ mod tests {
     }
 
     #[test]
+    fn a_program_told_apart_from_the_machine_is_started_where_the_place_has_each_folder() {
+        let root = ground("placed", &[("a/x", "")]);
+        let kept = Place::environment("python", Path::new("a"));
+        let place = Place {
+            repository: root.join("work"),
+            home: root.join("home"),
+            environments: [(kept.clone(), root.join("home/environments/7"))].into(),
+        };
+        let mut context = context(&root, StopToken::new());
+        let mut told = subprocess(
+            "a",
+            &["sh", "-c", "ls; echo $ENVIRONMENT; cat {pack}/tool.toml"],
+        );
+        told.variables = BTreeMap::from([("ENVIRONMENT".to_string(), format!("{kept}/bin"))]);
+        told.configs = vec![Config {
+            name: "tool.toml".to_string(),
+            content: "\"{generated}\"\n".to_string(),
+        }];
+        told.generated = vec![PathBuf::from("a/made.py")];
+
+        let exit = super::run_subprocess(&mut context, &told, &place).expect("the program ran");
+
+        assert_eq!(
+            exit.stdout,
+            format!(
+                "x\n{}\n\"{}\"\n",
+                root.join("home/environments/7/bin").display(),
+                root.join("work/a/made.py").display()
+            ),
+            "the folder, a variable's word and a generated file are each where the place has them"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_setup_that_fails_starts_no_program_and_is_told_as_its_own_and_the_teardown_still_runs() {
         let root = ground("no-setup", &[("a/x", "")]);
         let mut context = context(&root, StopToken::new());
-        let mut told = subprocess(&root, "a", &["sh", "-c", "echo ran >> log"]);
+        let mut told = subprocess("a", &["sh", "-c", "echo ran >> log"]);
         told.setup = script("echo the port is taken >&2; exit 4");
         told.teardown = script("echo down >> log");
 
@@ -519,7 +608,7 @@ mod tests {
     fn a_teardown_that_fails_fails_a_program_that_passed() {
         let root = ground("no-teardown", &[("a/x", "")]);
         let mut context = context(&root, StopToken::new());
-        let mut told = subprocess(&root, "a", &["true"]);
+        let mut told = subprocess("a", &["true"]);
         told.teardown = script("echo still up >&2; exit 5");
 
         let exit = run_subprocess(&mut context, &told).expect("the program ran");
@@ -538,7 +627,7 @@ mod tests {
     fn a_line_the_setup_hands_that_names_no_variable_fails_the_run() {
         let root = ground("mishanded", &[("a/x", "")]);
         let mut context = context(&root, StopToken::new());
-        let mut told = subprocess(&root, "a", &["true"]);
+        let mut told = subprocess("a", &["true"]);
         told.setup = script("echo minted >> \"$ARBITER_ENVIRONMENT_VARIABLES\"");
 
         let exit = run_subprocess(&mut context, &told).expect("the setup ran");
@@ -558,7 +647,7 @@ mod tests {
     ) {
         let root = ground("printed", &[("a/name", "first\n")]);
         let mut context = context(&root, StopToken::new());
-        let told = subprocess(&root, "a", &["sh", "-c", "cat name; echo warned >&2"]);
+        let told = subprocess("a", &["sh", "-c", "cat name; echo warned >&2"]);
         let exit = run_subprocess(&mut context, &told).expect("the program ran");
         let output = root.join("attempt").join("output");
         assert_eq!(
@@ -569,7 +658,9 @@ mod tests {
                 stdout: "first\n".to_string(),
                 stderr: "warned\n".to_string(),
                 staged: Vec::new(),
-            }
+                repository: fs::canonicalize(root.join("work")).expect("the folder resolves"),
+            },
+            "with where the repository stood, as the disk resolves it"
         );
         assert_eq!(
             fs::read_to_string(output.join("stdout")).expect("kept"),
@@ -601,11 +692,8 @@ mod tests {
     fn an_exit_other_than_0_is_told_and_never_fails_the_task() {
         let root = ground("non-zero", &[("a/x", "")]);
         let mut context = context(&root, StopToken::new());
-        let exit = run_subprocess(
-            &mut context,
-            &subprocess(&root, "a", &["sh", "-c", "exit 3"]),
-        )
-        .expect("the program ran");
+        let exit = run_subprocess(&mut context, &subprocess("a", &["sh", "-c", "exit 3"]))
+            .expect("the program ran");
         assert_eq!((exit.code, exit.signal), (Some(3), None));
         let attempt = context.finished(RunRecord::passed());
         assert_eq!(
@@ -619,7 +707,7 @@ mod tests {
     fn the_configs_handed_are_written_in_the_attempt_s_folder_where_a_word_holding_pack_points() {
         let root = ground("configs", &[("a/x", "")]);
         let mut context = context(&root, StopToken::new());
-        let mut told = subprocess(&root, "a", &["cat", "{pack}/ruff.toml"]);
+        let mut told = subprocess("a", &["cat", "{pack}/ruff.toml"]);
         told.configs = vec![Config {
             name: "ruff.toml".to_string(),
             content: "line-length = 100\n".to_string(),
@@ -643,7 +731,6 @@ mod tests {
         let root = ground("staged", &[("a/x", "")]);
         let mut context = context(&root, StopToken::new());
         let told = subprocess(
-            &root,
             "a",
             &[
                 "sh",
@@ -677,8 +764,8 @@ mod tests {
     fn a_program_handed_no_staging_folder_is_given_none_and_tells_no_file() {
         let root = ground("unstaged", &[("a/x", "")]);
         let mut context = context(&root, StopToken::new());
-        let exit = run_subprocess(&mut context, &subprocess(&root, "a", &["true"]))
-            .expect("the program ran");
+        let exit =
+            run_subprocess(&mut context, &subprocess("a", &["true"])).expect("the program ran");
         assert!(exit.staged.is_empty());
         assert!(!root.join("attempt").join("staged").exists());
         let _ = fs::remove_dir_all(&root);
@@ -687,7 +774,7 @@ mod tests {
     #[test]
     fn a_config_named_as_a_path_is_refused_and_nothing_runs() {
         let root = ground("escape", &[("a/x", "")]);
-        let mut told = subprocess(&root, "a", &["touch", "ran"]);
+        let mut told = subprocess("a", &["touch", "ran"]);
         told.configs = vec![Config {
             name: "../escape.toml".to_string(),
             content: "x".to_string(),
@@ -707,11 +794,8 @@ mod tests {
     fn a_program_ended_by_a_signal_is_told_with_the_signal() {
         let root = ground("signal", &[("a/x", "")]);
         let mut context = context(&root, StopToken::new());
-        let exit = run_subprocess(
-            &mut context,
-            &subprocess(&root, "a", &["sh", "-c", "kill -9 $$"]),
-        )
-        .expect("the program ran");
+        let exit = run_subprocess(&mut context, &subprocess("a", &["sh", "-c", "kill -9 $$"]))
+            .expect("the program ran");
         assert_eq!((exit.code, exit.signal), (None, Some(9)));
         assert_eq!(exit.ended("sh"), "sh was ended by signal 9");
         let _ = fs::remove_dir_all(&root);
@@ -722,7 +806,7 @@ mod tests {
         let root = ground("absent", &[("a/x", "")]);
         let failed = run_subprocess(
             &mut context(&root, StopToken::new()),
-            &subprocess(&root, "a", &["arbiter-no-such-program"]),
+            &subprocess("a", &["arbiter-no-such-program"]),
         )
         .expect_err("nothing ran");
         assert!(
@@ -740,7 +824,7 @@ mod tests {
         let root = ground("nowhere", &[("a/x", "")]);
         let failed = run_subprocess(
             &mut context(&root, StopToken::new()),
-            &subprocess(&root, "missing", &["cat", "x"]),
+            &subprocess("missing", &["cat", "x"]),
         )
         .expect_err("nothing ran");
         assert_eq!(
@@ -759,7 +843,7 @@ mod tests {
         let token = StopToken::new();
         token.stop();
         let mut context = context(&root, token);
-        let mut told = subprocess(&root, "a", &["sleep", "5"]);
+        let mut told = subprocess("a", &["sleep", "5"]);
         told.setup = script("sleep 5");
         told.teardown = script("echo down >> log");
         let failed = run_subprocess(&mut context, &told).expect_err("the attempt was stopped");
@@ -777,7 +861,7 @@ mod tests {
         let token = StopToken::new();
         token.stop();
         let mut context = context(&root, token);
-        let failed = run_subprocess(&mut context, &subprocess(&root, "a", &["sleep", "5"]))
+        let failed = run_subprocess(&mut context, &subprocess("a", &["sleep", "5"]))
             .expect_err("the attempt was told to stop");
         assert_eq!(failed.reason, "cancelled");
         let attempt = context.finished(RunRecord::cancelled());

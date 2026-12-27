@@ -108,7 +108,7 @@ mod tests {
                 folder: PathBuf::new(),
                 units: Vec::new(),
                 variables: [("UV_PROJECT_ENVIRONMENT".to_string(), "kept".to_string())].into(),
-                programs: Some(PathBuf::from("/kept/bin")),
+                programs: Some("{environment python }/bin".to_string()),
                 outcome: CheckOutcome {
                     check: "prepare_python".to_string(),
                     unit: PathBuf::new(),
@@ -138,7 +138,7 @@ mod tests {
             found[0].staging.cone.is_some(),
             "the gate replays the staging"
         );
-        assert_eq!(found[0].repair.folder, root.join("api"));
+        assert_eq!(found[0].repair.folder, PathBuf::from("api"));
         assert!(!found[0].repair.stages(), "the repair writes in place");
         for program in [&found[0].staging, &found[0].repair] {
             assert_eq!(
@@ -152,7 +152,7 @@ mod tests {
             );
             assert_eq!(
                 program.ahead,
-                [PathBuf::from("/kept/bin")],
+                ["{environment python }/bin"],
                 "{} finds a generator named bare where its environment links it",
                 program.name
             );

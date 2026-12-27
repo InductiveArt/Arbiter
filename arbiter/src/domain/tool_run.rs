@@ -31,8 +31,9 @@ impl ToolRun {
         })
     }
 
-    // The tool started in the folder under the name, over the cone when its
-    // run stands for a fact about the cone's files.
+    // The tool started in the folder, told from the repository, under the
+    // name, over the cone when its run stands for a fact about the cone's
+    // files.
     pub fn subprocess(&self, name: String, folder: &Path, cone: Option<&str>) -> Subprocess {
         Subprocess {
             name,
@@ -40,6 +41,7 @@ impl ToolRun {
             arguments: self.arguments.clone(),
             folder: folder.to_path_buf(),
             configs: self.configs.clone(),
+            generated: Vec::new(),
             cone: cone.map(str::to_string),
             variables: BTreeMap::new(),
             ahead: Vec::new(),

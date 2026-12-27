@@ -57,6 +57,15 @@ pub fn outputs() -> Vec<&'static str> {
         .collect()
 }
 
+// Every folder name a language keeps settings under, which a listing reads
+// though a dot leads it.
+pub fn settings() -> Vec<&'static str> {
+    languages()
+        .iter()
+        .flat_map(|language| language.settings().iter().copied())
+        .collect()
+}
+
 // The language going by the name, when arbiter reads one.
 pub fn language(name: &str) -> Option<&'static dyn Language> {
     languages()
@@ -67,8 +76,8 @@ pub fn language(name: &str) -> Option<&'static dyn Language> {
 // Every language's drift checks in every unit, unit by unit as the units
 // stand and language by language. A unit on a test path is a fixture: data
 // for some test, never held to anything. Each unit's own cone is its input
-// cone before the graph is read: its own files and every lockfile, which a
-// fixing run knows before it repairs anything. A check's programs start the
+// cone before the graph is read: its own files, each file in a folder above
+// it and every lockfile, which a fixing run knows before it repairs anything. A check's programs start the
 // programs of other languages, a generator among them, so each is handed
 // the variables of the environments prepared around its unit, and finds
 // the programs they link ahead of the machine's own. Each note tells a
@@ -94,7 +103,7 @@ pub fn drift_checks(
         for language in &languages {
             for mut check in language.drift_checks(root, &folder, &own_cone.digest, notes) {
                 let around = environments.around(&unit.path);
-                let ahead = environments.ahead(root, &unit.path);
+                let ahead = environments.ahead(&unit.path);
                 if let Some(repair) = &mut check.repair {
                     repair.variables.extend(around.clone());
                     repair.ahead.clone_from(&ahead);

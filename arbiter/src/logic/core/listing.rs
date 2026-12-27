@@ -31,10 +31,12 @@ pub struct Listing {
 // folder, and a digest stands for a file's content, so two listings differ
 // exactly when the files do. What a .gitignore keeps out is out unless git
 // carries it; a folder of an ecosystem's build output is out whatever git
-// carries in it. The checkpoint is asked before each folder is read.
+// carries in it, and a folder an ecosystem keeps settings in is read though a
+// dot leads its name. The checkpoint is asked before each folder is read.
 pub fn list(
     root: &Path,
     outputs: &[&str],
+    settings: &[&str],
     committed: &BTreeSet<PathBuf>,
     checkpoint: &mut dyn FnMut() -> Result<(), String>,
 ) -> Result<Listing, String> {
@@ -50,6 +52,7 @@ pub fn list(
     let mut walk = Walk {
         root,
         outputs,
+        settings,
         committed,
         data: false,
         rules: Vec::new(),
@@ -86,6 +89,7 @@ pub fn list(
 struct Walk<'root> {
     root: &'root Path,
     outputs: &'root [&'root str],
+    settings: &'root [&'root str],
     committed: &'root BTreeSet<PathBuf>,
     // Whether the walk is under a repository of its own, whose files are
     // data to digest and never source to judge.
@@ -107,6 +111,9 @@ impl Walk<'_> {
     // one and nothing inside it twice. A folder named `third_party` or by a
     // leading dot is never read, nor an ecosystem's build output, whatever a
     // rule says or git carries; as data, what git carries in one is read.
+    // A folder an ecosystem keeps settings in is read as any other.
+    // Where git keeps the repository is never read, a folder or the file a
+    // linked working tree has in its place.
     // A folder holding a `.arbiter` of its own is read as data. Anything
     // that is not a plain file is never opened: reading a pipe would wait
     // for ever.
@@ -133,12 +140,13 @@ impl Walk<'_> {
                 .strip_prefix(self.root)
                 .map_err(|_| format!("{} is not under the folder", path.display()))?
                 .to_path_buf();
-            let never_read = kind.is_dir()
-                && (name == "third_party"
-                    || name.as_bytes().starts_with(b".")
-                    || name
-                        .to_str()
-                        .is_some_and(|name| self.outputs.contains(&name)));
+            let named = |names: &[&str]| name.to_str().is_some_and(|name| names.contains(&name));
+            let never_read = name == ".git"
+                || kind.is_dir()
+                    && !named(self.settings)
+                    && (name == "third_party"
+                        || name.as_bytes().starts_with(b".")
+                        || named(self.outputs));
             if never_read && !(self.data && self.carried(&relative, true)) {
                 self.skipped += 1;
                 continue;
@@ -183,6 +191,7 @@ impl Walk<'_> {
         let mut walk = Walk {
             root: self.root,
             outputs: self.outputs,
+            settings: self.settings,
             committed: self.committed,
             data: true,
             rules: mem::take(&mut self.rules),
@@ -319,7 +328,7 @@ mod tests {
     }
 
     fn listed(root: &Path, outputs: &[&str], committed: &BTreeSet<PathBuf>) -> Vec<String> {
-        list(root, outputs, committed, &mut || Ok(()))
+        list(root, outputs, &[".cargo"], committed, &mut || Ok(()))
             .expect("the folder is read")
             .files
             .iter()
@@ -345,9 +354,46 @@ mod tests {
     }
 
     #[test]
+    fn where_git_keeps_a_working_tree_s_repository_is_never_listed_folder_or_file() {
+        let root = folder(
+            "worktree",
+            &[
+                (".git", "gitdir: /elsewhere/.git/worktrees/copy\n"),
+                ("kept.rs", ""),
+            ],
+        );
+        assert_eq!(
+            listed(&root, &[], &BTreeSet::new()),
+            ["kept.rs"],
+            "a linked working tree names its repository by a path of the machine, in a file"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_folder_an_ecosystem_keeps_settings_in_is_read_though_a_dot_leads_its_name() {
+        let root = folder(
+            "settings",
+            &[
+                (".cargo/config.toml", "[build]\n"),
+                ("unit/.cargo/config.toml", "[build]\n"),
+                (".cache/kept", ""),
+                ("kept.rs", ""),
+            ],
+        );
+        assert_eq!(
+            listed(&root, &[], &BTreeSet::new()),
+            [".cargo/config.toml", "kept.rs", "unit/.cargo/config.toml"],
+            "a program started below reads the settings, so a check's result stands on them"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_build_output_folder_is_out_whatever_a_rule_says() {
         let root = folder("output", &[("src/lib.rs", ""), ("target/debug/built", "")]);
-        let listing = list(&root, &["target"], &BTreeSet::new(), &mut || Ok(())).expect("read");
+        let listing =
+            list(&root, &["target"], &[], &BTreeSet::new(), &mut || Ok(())).expect("read");
         let paths: Vec<String> = listing
             .files
             .iter()
@@ -399,7 +445,7 @@ mod tests {
     // The digest of the one repository of its own under the folder.
     fn foreign(root: &Path, outputs: &[&str]) -> String {
         let listing =
-            list(root, outputs, &committed(root), &mut || Ok(())).expect("the folder is read");
+            list(root, outputs, &[], &committed(root), &mut || Ok(())).expect("the folder is read");
         assert_eq!(listing.foreign.len(), 1, "one repository of its own");
         assert_eq!(listing.foreign[0].path, Path::new("fixtures/demo"));
         listing.foreign[0].digest.clone()

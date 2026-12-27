@@ -46,6 +46,7 @@ mod tests {
             arguments: Vec::new(),
             folder: PathBuf::from("/repository"),
             configs: Vec::new(),
+            generated: Vec::new(),
             cone: None,
             variables: BTreeMap::new(),
             ahead: Vec::new(),

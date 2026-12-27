@@ -64,6 +64,8 @@ pub const LOCKFILES: &[&str] = &["Cargo.lock"];
 
 pub const OUTPUTS: &[&str] = &["target"];
 
+pub const SETTINGS: &[&str] = &[".cargo"];
+
 pub const AXIOMS: &[&str] = &["cargo"];
 
 pub const ADAPTER: &str = include_str!("../../../../packs/rust/ecosystem.toml");

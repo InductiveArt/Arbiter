@@ -98,6 +98,13 @@ pub trait Language {
         &[]
     }
 
+    // Folders named by a leading dot that the ecosystem's programs read
+    // settings from, wherever one stands at or above the folder a program is
+    // started in: read as any other folder.
+    fn settings(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     // Whether a file of this name is read for what it uses and judged by
     // nothing, whoever wrote it.
     fn unjudged(&self, name: &str) -> bool {

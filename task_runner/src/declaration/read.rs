@@ -15,11 +15,15 @@ pub enum When {
     Finished,
 }
 
-// One read a task declares: the type, and when the read fires.
+// One read a task declares: the type, when the read fires, and whether what
+// is read is part of what the task's output is cached under. A read that
+// only places the work is not: the same work placed elsewhere leaves the
+// same output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Read {
     pub value_type: ValueType,
     pub when: When,
+    pub keyed: bool,
 }
 
 impl Read {
@@ -27,6 +31,17 @@ impl Read {
         Read {
             value_type: ValueType::of::<T>(),
             when,
+            keyed: true,
+        }
+    }
+
+    // The read of a value that places the work, fired when its producer
+    // passed.
+    pub fn placing<T: Any>() -> Read {
+        Read {
+            value_type: ValueType::of::<T>(),
+            when: When::Passed,
+            keyed: false,
         }
     }
 }

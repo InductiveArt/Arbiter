@@ -221,7 +221,7 @@ fn fanned(tasks: &[Task], fan_outs: &[FanOut]) -> Result<Vec<Option<FanOut>>, In
         if fanned[at].is_some() {
             return Err(refused("the task is fanned out twice"));
         }
-        if items.len() != 1 || items[0].when != When::Passed {
+        if items.len() != 1 || items[0].when != When::Passed || !items[0].keyed {
             return Err(refused("the task does not read the item once, as passed"));
         }
         if task.produces != fan_out.output || task.leaves_nothing() {
@@ -240,7 +240,7 @@ fn run_reads(task: &Task, fan_out: Option<&FanOut>) -> Vec<Read> {
         .map(|read| match fan_out {
             Some(fan_out) if read.value_type == fan_out.item => Read {
                 value_type: fan_out.list,
-                when: read.when,
+                ..*read
             },
             _ => *read,
         })

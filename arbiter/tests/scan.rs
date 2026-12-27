@@ -1078,6 +1078,7 @@ fn lists_members(marker: &str, content: &str) -> bool {
     let listing = arbiter::logic::core::listing::list(
         &root,
         &[],
+        &[],
         &std::collections::BTreeSet::new(),
         &mut || Ok(()),
     )

@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
+use crate::domain::place::REPOSITORY;
 use crate::domain::unit::shown;
 use crate::logic::core::digest::Digest;
 use crate::logic::core::drift::named;
@@ -36,12 +37,13 @@ pub fn check(root: &Path, folder: &Path, notes: &mut Vec<String>) -> Option<Drif
         ));
         return None;
     }
-    let cone = cone(&[folder], &image);
+    let cone = cone(root, &[folder], &image);
+    let unit = folder.strip_prefix(root).unwrap_or(folder);
     Some(DriftCheck {
         check: CHECK,
-        subprocess: buf(&["breaking", "--against", &image.to_string_lossy()]).subprocess(
+        subprocess: buf(&["breaking", "--against", &placed(root, &image)]).subprocess(
             named(CHECK, root, folder),
-            folder,
+            unit,
             Some(&cone),
         ),
         reading: None,
@@ -67,9 +69,9 @@ pub fn references(root: &Path, repo: &Repo) -> Vec<Reference> {
         let what = format!("contracts of {}", shown(unit));
         references.push(Reference {
             file: image.strip_prefix(root).unwrap_or(&image).to_path_buf(),
-            subprocess: buf(&["build", "-o", &image.to_string_lossy()]).subprocess(
+            subprocess: buf(&["build", "-o", &placed(root, &image)]).subprocess(
                 what.clone(),
-                &folder,
+                unit,
                 None,
             ),
             what,
@@ -78,12 +80,21 @@ pub fn references(root: &Path, repo: &Repo) -> Vec<Reference> {
     references
 }
 
+// A file of the listed folder as a word handed to a program names it: from
+// the word standing for the repository, so the word reads the same wherever
+// the repository stands.
+fn placed(root: &Path, file: &Path) -> String {
+    let named = Path::new(REPOSITORY).join(file.strip_prefix(root).unwrap_or(file));
+    named.to_string_lossy().into_owned()
+}
+
 // One digest over everything buf reads of the contracts under each folder,
 // and one file read beside them: for every folder its module config, its
-// lock and every contract under it, then the file beside, each by its path
-// and its content, the contracts in the order of their paths. A file not
-// there counts by its path alone.
-pub fn cone(folders: &[&Path], beside: &Path) -> String {
+// lock and every contract under it, each by its path from the folder, then
+// the file beside, by its path from the listed folder, each with its
+// content, the contracts in the order of their paths. A file not there
+// counts by its path alone.
+pub fn cone(root: &Path, folders: &[&Path], beside: &Path) -> String {
     let mut digest = Digest::new();
     for folder in folders {
         let mut contracts: Vec<PathBuf> = files_under(folder, folder)
@@ -99,7 +110,11 @@ pub fn cone(folders: &[&Path], beside: &Path) -> String {
             eaten(&mut digest, &file, &folder.join(&file));
         }
     }
-    eaten(&mut digest, beside, beside);
+    eaten(
+        &mut digest,
+        beside.strip_prefix(root).unwrap_or(beside),
+        beside,
+    );
     digest.hex()
 }
 
@@ -173,12 +188,17 @@ mod tests {
         assert_eq!(held.subprocess.program, "npx");
         assert_eq!(
             held.subprocess.arguments[2..],
-            ["breaking", "--against", &image.to_string_lossy()]
+            [
+                "breaking",
+                "--against",
+                "{repository}/.arbiter/contracts/signed.binpb"
+            ],
+            "the image is named from the repository, wherever it stands"
         );
-        assert_eq!(held.subprocess.folder, root.join("signed"));
+        assert_eq!(held.subprocess.folder, Path::new("signed"));
         assert_eq!(
             held.subprocess.cone,
-            Some(cone(&[&root.join("signed")], &image))
+            Some(cone(&root, &[&root.join("signed")], &image))
         );
         assert!(held.reading.is_none(), "how buf exits tells the break");
         assert!(
@@ -209,30 +229,34 @@ mod tests {
             ],
         );
         let beside = root.join("image.binpb");
-        let first = cone(&[&root], &beside);
+        let first = cone(&root, &[&root], &beside);
         assert_eq!(
-            cone(&[&root], &beside),
+            cone(&root, &[&root], &beside),
             first,
             "the same files digest the same"
         );
 
         fs::write(root.join("gen/shop_pb.ts"), "edited").expect("a file is written");
-        assert_eq!(cone(&[&root], &beside), first, "generated code is not read");
+        assert_eq!(
+            cone(&root, &[&root], &beside),
+            first,
+            "generated code is not read"
+        );
 
         fs::write(
             root.join("shop.proto"),
             "syntax = \"proto3\";\nmessage A {}\n",
         )
         .expect("a file is written");
-        let contract = cone(&[&root], &beside);
+        let contract = cone(&root, &[&root], &beside);
         assert_ne!(contract, first);
 
         fs::write(root.join("buf.lock"), "deps: []\n").expect("a file is written");
-        let lock = cone(&[&root], &beside);
+        let lock = cone(&root, &[&root], &beside);
         assert_ne!(lock, contract);
 
         fs::write(&beside, "signed again").expect("a file is written");
-        assert_ne!(cone(&[&root], &beside), lock);
+        assert_ne!(cone(&root, &[&root], &beside), lock);
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -262,13 +286,12 @@ mod tests {
             1,
             "a fixture's contracts are never recorded"
         );
-        let image = root.join(".arbiter/contracts/api.binpb");
         assert_eq!(recorded[0].what, "contracts of api");
         assert_eq!(recorded[0].file, Path::new(".arbiter/contracts/api.binpb"));
-        assert_eq!(recorded[0].subprocess.folder, root.join("api"));
+        assert_eq!(recorded[0].subprocess.folder, Path::new("api"));
         assert_eq!(
             recorded[0].subprocess.arguments[2..],
-            ["build", "-o", &image.to_string_lossy()]
+            ["build", "-o", "{repository}/.arbiter/contracts/api.binpb"]
         );
         let _ = fs::remove_dir_all(&root);
     }

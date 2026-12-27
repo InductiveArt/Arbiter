@@ -479,16 +479,22 @@ impl<'a> RunScheduler<'a> {
     }
 
     // What an output is cached under: the task executable, the task's name and
-    // every input, so the same code on the same inputs finds it again.
+    // every input but those that only place the work, so the same code on the
+    // same inputs finds it again wherever it is placed.
     fn key(&self, task: &Task, inputs: &[ReadInput]) -> TaskCacheKey {
-        let whens: Vec<String> = task
+        let keyed: Vec<(&Read, &ReadInput)> = task
             .reads
             .iter()
-            .map(|read| format!("{:?}", read.when))
+            .zip(inputs)
+            .filter(|(read, _)| read.keyed)
             .collect();
-        let outcomes: Vec<Option<String>> = inputs
+        let whens: Vec<String> = keyed
             .iter()
-            .map(|input| {
+            .map(|(read, _)| format!("{:?}", read.when))
+            .collect();
+        let outcomes: Vec<Option<String>> = keyed
+            .iter()
+            .map(|(_, input)| {
                 input
                     .completion
                     .as_ref()
@@ -499,6 +505,7 @@ impl<'a> RunScheduler<'a> {
             Some(self.identity.as_str().as_bytes()),
             Some(task.name.as_bytes()),
         ];
+        let inputs = keyed.iter().map(|(_, input)| *input);
         for ((when, input), outcome) in whens.iter().zip(inputs).zip(&outcomes) {
             parts.push(Some(when.as_bytes()));
             parts.push(input.value.as_ref().map(|value| &*value.bytes));

@@ -167,12 +167,12 @@ fn plan_unit_checks(
                     Some(prepared) if tool.prepared => prepared.variables.clone(),
                     _ => BTreeMap::new(),
                 };
-                let at = folder.path.join(&unit.path);
+                let at = &unit.path;
                 // A unit's folder holds the units below it, and a tool run
                 // in it meets their files too.
                 let generated = || {
                     let under = written.iter().filter(|file| file.starts_with(&unit.path));
-                    under.map(|file| folder.path.join(file)).collect()
+                    under.cloned().collect()
                 };
                 let name = format!("{} in {}", tool.name, shown(&unit.path));
                 let reading = tool
@@ -181,11 +181,11 @@ fn plan_unit_checks(
                     .map(|reading| CheckReading::Findings {
                         reader: reading.reader,
                         root: root.as_ref().map(|root| {
-                            let root = root.subprocess(format!("root of {name}"), &at, Some(cone));
+                            let root = root.subprocess(format!("root of {name}"), at, Some(cone));
                             Box::new(root.naming(&generated))
                         }),
                     });
-                let mut subprocess = words.subprocess(name, &at, Some(cone)).naming(&generated);
+                let mut subprocess = words.subprocess(name, at, Some(cone)).naming(&generated);
                 subprocess.variables = variables;
                 if let Some(tests) = set_up.get(&shown(&unit.path)).filter(|_| tool.runs_tests) {
                     let words = |words: &Option<Spanned<Vec<String>>>| {
@@ -194,7 +194,7 @@ fn plan_unit_checks(
                     subprocess.setup = words(&tests.setup).unwrap_or_default();
                     subprocess.teardown = words(&tests.teardown).unwrap_or_default();
                     // The entry names a program as a script of the unit does.
-                    subprocess.ahead = environments.ahead(&folder.path, &unit.path);
+                    subprocess.ahead = environments.ahead(&unit.path);
                     // A variable the unit's environment sets stays arbiter's.
                     for (name, value) in &tests.environment_variables {
                         subprocess
@@ -436,24 +436,12 @@ mod tests {
         assert_eq!(
             told(&checks),
             [
-                line("format_rust in .", "/repository/", "cargo fmt --check"),
-                line(
-                    "format_rust in libs/a",
-                    "/repository/libs/a",
-                    "cargo fmt --check"
-                ),
-                line("lint_rust in .", "/repository/", "cargo clippy"),
-                line("lint_rust in libs/a", "/repository/libs/a", "cargo clippy"),
-                line(
-                    "format_python in libs/a",
-                    "/repository/libs/a",
-                    "ruff format"
-                ),
-                line(
-                    "format_python in tools/probe",
-                    "/repository/tools/probe",
-                    "ruff format"
-                ),
+                line("format_rust in .", "", "cargo fmt --check"),
+                line("format_rust in libs/a", "libs/a", "cargo fmt --check"),
+                line("lint_rust in .", "", "cargo clippy"),
+                line("lint_rust in libs/a", "libs/a", "cargo clippy"),
+                line("format_python in libs/a", "libs/a", "ruff format"),
+                line("format_python in tools/probe", "tools/probe", "ruff format"),
             ]
         );
         assert_eq!(
@@ -495,7 +483,7 @@ mod tests {
             told(&checks),
             [line(
                 "lint_rust in libs/a",
-                "/repository/libs/a",
+                "libs/a",
                 "cargo clippy --message-format=json"
             )]
         );
@@ -510,7 +498,7 @@ mod tests {
             line_of(root),
             line(
                 "root of lint_rust in libs/a",
-                "/repository/libs/a",
+                "libs/a",
                 "cargo locate-project --workspace"
             ),
             "the root is asked in the folder the tool runs in"
@@ -694,26 +682,24 @@ mod tests {
                 .checks
                 .iter()
                 .find(|planned| planned.subprocess.name == check);
-            let configs = &check.expect("the check is planned").subprocess.configs;
-            configs
+            let generated = &check.expect("the check is planned").subprocess.generated;
+            generated
                 .iter()
-                .map(|config| config.content.clone())
+                .map(|file| file.to_string_lossy().into_owned())
                 .collect::<Vec<String>>()
         };
-        let at = root.display();
         assert_eq!(
             named("lint_python in app"),
-            [format!(
-                "exclude = [\n  \"{at}/app/inner/made.py\",\n  \"{at}/app/src/made.py\",\n  \
-                 \"{at}/app/src/made.pyi\",\n]\n"
-            )],
-            "each by its absolute path, those of a unit below among them, and none for its name"
+            ["app/inner/made.py", "app/src/made.py", "app/src/made.pyi"],
+            "each by its path from the repository, those of a unit below among them, and none \
+             for its name"
         );
+        assert_eq!(named("lint_python in app/inner"), ["app/inner/made.py"]);
         assert_eq!(
-            named("lint_python in app/inner"),
-            [format!("exclude = [\n  \"{at}/app/inner/made.py\",\n]\n")]
+            named("format_python in app"),
+            [""; 0],
+            "a tool handed no config with a line for them is told none"
         );
-        assert_eq!(named("format_python in app"), [""; 0]);
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -832,7 +818,7 @@ mod tests {
         );
         let generated = &planned.checks[2];
         assert_eq!(generated.unit, PathBuf::from("api"));
-        assert_eq!(generated.subprocess.folder, root.join("api"));
+        assert_eq!(generated.subprocess.folder, PathBuf::from("api"));
         assert_eq!(generated.reading, Some(CheckReading::GeneratedCode));
         assert_ne!(
             generated.subprocess.cone.as_deref(),
@@ -876,7 +862,7 @@ mod tests {
             folder: PathBuf::from("web"),
             units: vec![PathBuf::from("web/app")],
             variables: BTreeMap::new(),
-            programs: Some(PathBuf::from("modules/.bin")),
+            programs: Some("modules/.bin".to_string()),
             outcome: CheckOutcome {
                 check: "prepare_typescript".to_string(),
                 unit: PathBuf::from("web"),
@@ -899,7 +885,7 @@ mod tests {
         )
         .expect("the checks are planned");
 
-        let ahead: Vec<(&str, &[PathBuf])> = planned
+        let ahead: Vec<(&str, &[String])> = planned
             .checks
             .iter()
             .map(|check| {
@@ -916,8 +902,8 @@ mod tests {
                 (
                     "test_typescript in web/app",
                     [
-                        root.join("web/app/modules/.bin"),
-                        root.join("web/modules/.bin")
+                        "{repository}/web/app/modules/.bin".to_string(),
+                        "{repository}/web/modules/.bin".to_string()
                     ]
                     .as_slice()
                 ),
@@ -947,7 +933,7 @@ mod tests {
             folder: PathBuf::from(folder),
             units: vec![PathBuf::from(folder)],
             variables: BTreeMap::from([("VIRTUAL".to_string(), format!("/home/{folder}"))]),
-            programs: Some(PathBuf::from(format!("/home/{folder}/bin"))),
+            programs: Some(format!("/home/{folder}/bin")),
             outcome: CheckOutcome {
                 check: "prepare_python".to_string(),
                 unit: PathBuf::from(folder),

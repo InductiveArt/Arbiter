@@ -63,6 +63,10 @@ fn read_checks(
             exits.len()
         )));
     }
+    // A program replayed from where another copy stands printed its paths
+    // from there.
+    let here = resolved(&folder.path)?;
+    let exits: Vec<SubprocessExit> = exits.iter().map(|exit| exit.told_at(&here)).collect();
     let mut exits = exits.iter();
     let mut read = ReadChecks {
         verdicts: Vec::with_capacity(checks.len()),
@@ -127,7 +131,7 @@ fn read_check(
             let found = placed(
                 &check.check,
                 diagnostics,
-                &check.subprocess.folder,
+                &folder.path.join(&check.subprocess.folder),
                 &folder.path,
             )?;
             let printed = format!("{}{}", rendered_annotations(&exit.stdout), exit.stderr);
@@ -178,7 +182,7 @@ fn generated(
         &exit.staged,
         &found.listed(),
         &folder.path,
-        &check.subprocess.folder,
+        &folder.path.join(&check.subprocess.folder),
     );
     Ok(CheckVerdict {
         passed: drift.problems.is_empty(),
@@ -201,7 +205,7 @@ fn cargo_findings(
         return Ok(Vec::new());
     }
     let base = match (root, located) {
-        (None, _) => check.subprocess.folder.clone(),
+        (None, _) => folder.path.join(&check.subprocess.folder),
         (Some(root), Some(located)) => {
             if !located.exited_with_zero() {
                 return Err(TaskFailure::from(format!(
@@ -319,6 +323,7 @@ mod tests {
             arguments: Vec::new(),
             folder: folder.to_path_buf(),
             configs: Vec::new(),
+            generated: Vec::new(),
             cone: None,
             variables: BTreeMap::new(),
             ahead: Vec::new(),
@@ -330,23 +335,24 @@ mod tests {
 
     // The lint of one unit under the listed folder, its findings read as
     // cargo prints them, beside the program printing its root.
-    fn lint(unit: &str, listed: &Path) -> UnitCheck {
+    fn lint(unit: &str) -> UnitCheck {
         let name = format!("lint_rust in {unit}");
-        let at = listed.join(unit);
+        let at = Path::new(unit);
         UnitCheck {
             check: "lint_rust".to_string(),
             language: "rust".to_string(),
             unit: PathBuf::from(unit),
-            subprocess: program(&name, &at),
+            subprocess: program(&name, at),
             reading: Some(CheckReading::Findings {
                 reader: Reader::CargoJson,
-                root: Some(Box::new(program(&format!("root of {name}"), &at))),
+                root: Some(Box::new(program(&format!("root of {name}"), at))),
             }),
         }
     }
 
     fn exit(code: i32, stdout: &str) -> SubprocessExit {
         SubprocessExit {
+            repository: PathBuf::new(),
             code: Some(code),
             signal: None,
             stdout: stdout.to_string(),
@@ -357,12 +363,12 @@ mod tests {
 
     // The check of one unit's generated code under the listed folder, read
     // from what its program staged by the language named.
-    fn generation(unit: &str, language: &str, listed: &Path) -> UnitCheck {
+    fn generation(unit: &str, language: &str) -> UnitCheck {
         UnitCheck {
             check: "stale-generated".to_string(),
             language: language.to_string(),
             unit: PathBuf::from(unit),
-            subprocess: program(&format!("stale-generated in {unit}"), &listed.join(unit)),
+            subprocess: program(&format!("stale-generated in {unit}"), Path::new(unit)),
             reading: Some(CheckReading::GeneratedCode),
         }
     }
@@ -386,7 +392,7 @@ mod tests {
     fn a_root_is_read_only_when_a_finding_needs_placing_and_the_finding_s_file_runs_from_it() {
         let listed = listed("rooted");
         fs::create_dir_all(listed.join("libs").join("b")).expect("the folder is made");
-        let checks = [lint("a", &listed), lint("libs/b", &listed)];
+        let checks = [lint("a"), lint("libs/b")];
         let root = format!("{{\"root\":\"{}\"}}", listed.join("Cargo.toml").display());
         // The first check prints nothing to place, so its failed root is never read.
         let exits = [exit(0, ""), exit(101, ""), exit(101, LINT), exit(0, &root)];
@@ -421,7 +427,7 @@ mod tests {
     #[test]
     fn a_finding_with_no_root_to_place_it_fails_its_check_once_every_check_is_read() {
         let listed = listed("rootless");
-        let checks = [lint("a", &listed), lint("b", &listed)];
+        let checks = [lint("a"), lint("b")];
         let exits = [
             exit(101, LINT),
             exit(101, ""),
@@ -463,7 +469,7 @@ mod tests {
                 path: listed.clone(),
             },
             &found(&listed),
-            &[lint("a", &listed)],
+            &[lint("a")],
             &[exit(0, "")],
         )
         .expect_err("the root's exit is missing");
@@ -515,7 +521,7 @@ mod tests {
     #[test]
     fn a_check_with_no_reading_passes_on_an_exit_with_0_and_tells_all_it_printed_on_any_other() {
         let listed = listed("unread");
-        let mut check = lint("a", &listed);
+        let mut check = lint("a");
         check.reading = None;
         let checks = [check.clone(), check];
         let failing = SubprocessExit {
@@ -543,7 +549,7 @@ mod tests {
     #[test]
     fn a_failed_check_read_as_cargo_prints_tells_what_cargo_rendered_then_what_it_printed_beside() {
         let listed = listed("rendered");
-        let mut check = lint("a", &listed);
+        let mut check = lint("a");
         check.reading = Some(CheckReading::Findings {
             reader: Reader::CargoJson,
             root: None,
@@ -571,10 +577,48 @@ mod tests {
     }
 
     #[test]
+    fn a_program_replayed_from_where_another_copy_stands_has_its_paths_read_from_this_one() {
+        let listed = listed("replayed");
+        fs::create_dir_all(listed.join("a")).expect("the unit is made");
+        let mut check = lint("a");
+        check.reading = Some(CheckReading::Findings {
+            reader: Reader::GithubAnnotations,
+            root: None,
+        });
+        let elsewhere = SubprocessExit {
+            repository: PathBuf::from("/elsewhere/copy"),
+            ..exit(
+                0,
+                "::warning title=lint/style/useConst,\
+                 file=/elsewhere/copy/a/src/shell.ts,line=5::Use const.\n",
+            )
+        };
+        let read = read_checks(
+            &mut context(),
+            &Folder {
+                path: listed.clone(),
+            },
+            &found(&listed),
+            &[check],
+            &[elsewhere],
+        )
+        .expect("the check is read");
+        assert_eq!(
+            read.findings
+                .iter()
+                .map(|finding| finding.file.as_path())
+                .collect::<Vec<_>>(),
+            [Path::new("a/src/shell.ts")],
+            "the file is in this repository, wherever the program printed it from"
+        );
+        let _ = fs::remove_dir_all(&listed);
+    }
+
+    #[test]
     fn a_check_read_as_github_annotations_names_each_warning_from_the_listed_folder() {
         let listed = listed("annotations");
         fs::create_dir_all(listed.join("a")).expect("the unit is made");
-        let mut check = lint("a", &listed);
+        let mut check = lint("a");
         check.reading = Some(CheckReading::Findings {
             reader: Reader::GithubAnnotations,
             root: None,
@@ -642,9 +686,9 @@ mod tests {
             fs::write(path, content).expect("the file is written");
         }
         let checks = [
-            generation("same", "proto", &listed),
-            generation("stale", "proto", &listed),
-            generation("broken", "proto", &listed),
+            generation("same", "proto"),
+            generation("stale", "proto"),
+            generation("broken", "proto"),
         ];
         let failing = SubprocessExit {
             stderr: "plugin not found\n".to_string(),
@@ -690,7 +734,7 @@ mod tests {
                 path: listed.clone(),
             },
             &found(&listed),
-            &[generation("a", "cobol", &listed)],
+            &[generation("a", "cobol")],
             &[staging("gen/a.cbl", "generated")],
         )
         .expect_err("no language compares it");

@@ -2,6 +2,7 @@ use std::env;
 use std::path::Path;
 use std::path::PathBuf;
 
+use crate::domain::place::Place;
 use crate::logic::core::digest::Digest;
 
 // Arbiter's own home on this machine, apart from the user's: the toolchains it
@@ -26,6 +27,27 @@ pub fn environment(home: &Path, language: &str, folder: &Path) -> PathBuf {
     key.eat(b"\0");
     key.eat(folder.components().as_path().to_string_lossy().as_bytes());
     home.join("environments").join(key.hex())
+}
+
+// Where the repository in the root stands on this machine, with the folder
+// the home keeps for each environment named: its language, and the folder
+// holding its lock, told from the repository.
+pub fn place<'named>(
+    home: &Path,
+    root: &Path,
+    environments: impl IntoIterator<Item = (&'named str, &'named Path)>,
+) -> Place {
+    Place {
+        repository: root.to_path_buf(),
+        home: home.to_path_buf(),
+        environments: environments
+            .into_iter()
+            .map(|(language, folder)| {
+                let kept = environment(home, language, &root.join(folder));
+                (Place::environment(language, folder), kept)
+            })
+            .collect(),
+    }
 }
 
 // The nearest folder from the one given up to the root that holds one of the

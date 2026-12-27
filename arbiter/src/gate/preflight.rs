@@ -1,6 +1,7 @@
 use crate::domain::ecosystem::Ecosystem;
 use crate::domain::ecosystem::Pin;
 use crate::domain::environments::Environments;
+use crate::gate::environments::placed;
 use crate::gate::pins::fetch;
 use crate::logic::core::declarations::declared;
 use crate::logic::core::home::home;
@@ -126,9 +127,10 @@ pub fn unheld(root: &Path, environments: &Environments) -> Vec<String> {
     let started = started(root, &repo, &languages).into_iter();
     named.extend(started.map(|(unit, program, check)| (unit, program, format!("{check} stands"))));
     let home = home();
+    let place = placed(root, environments);
     let mut missing = Vec::new();
     for (unit, program, stands) in named {
-        let ahead = environments.ahead(root, &unit);
+        let ahead = place.folders(&environments.ahead(&unit));
         let gap = match provider(&program) {
             Err(reason) => Some(reason),
             Ok(Some(toolchain)) => toolchain.provided(&home).err(),
@@ -286,7 +288,7 @@ mod tests {
                 folder: PathBuf::from("web"),
                 units: vec![PathBuf::from("web/app")],
                 variables: Default::default(),
-                programs: Some(PathBuf::from("modules/.bin")),
+                programs: Some("modules/.bin".to_string()),
                 outcome: CheckOutcome {
                     check: "prepare_typescript".to_string(),
                     unit: PathBuf::from("web"),

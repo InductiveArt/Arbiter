@@ -7,6 +7,7 @@ use task_runner::record::task_failure::TaskFailure;
 use crate::domain::check_outcome::CheckOutcome;
 use crate::domain::folder::Folder;
 use crate::domain::found_units::FoundUnits;
+use crate::domain::place::Place;
 use crate::domain::repairs::Repairs;
 use crate::domain::subprocess::SubprocessExit;
 use crate::tasks::list_regenerations::Regeneration;
@@ -26,6 +27,7 @@ use crate::tasks::repair_units::unrepaired;
 pub fn regenerate_code(
     context: &mut TaskContext,
     folder: &Folder,
+    place: &Place,
     found: &FoundUnits,
     regenerations: &[Regeneration],
     staged: &[SubprocessExit],
@@ -54,7 +56,7 @@ pub fn regenerate_code(
                 &exit.staged,
                 &found.listed(),
                 home,
-                &regeneration.staging.folder,
+                &home.join(&regeneration.staging.folder),
             );
             if drift.problems.is_empty() {
                 continue;
@@ -66,7 +68,7 @@ pub fn regenerate_code(
                 .join("regenerations")
                 .join(regenerated.to_string());
             let was = listed(context, home)?;
-            let told = unrepaired(context, &regeneration.repair, &kept);
+            let told = unrepaired(context, place, &regeneration.repair, &kept);
             if told.is_none() {
                 for orphan in &drift.orphans {
                     let _ = fs::remove_file(home.join(orphan));
@@ -112,6 +114,7 @@ mod tests {
     use super::regenerate_code;
     use crate::domain::folder::Folder;
     use crate::domain::found_units::FoundUnits;
+    use crate::domain::place::Place;
     use crate::domain::subprocess::Subprocess;
     use crate::domain::subprocess::SubprocessExit;
     use crate::logic::core::digest::Digest;
@@ -145,6 +148,14 @@ mod tests {
         }
     }
 
+    // Where the listed folder stands on this machine.
+    fn place(root: &Path) -> Place {
+        Place {
+            repository: root.join("listed"),
+            ..Place::default()
+        }
+    }
+
     // The units of the listed folder as the repairs find them.
     fn found(root: &Path) -> FoundUnits {
         find(&root.join("listed"), &languages()).expect("the folder is listed")
@@ -158,13 +169,14 @@ mod tests {
         )
     }
 
-    fn program(root: &Path, script: &str) -> Subprocess {
+    fn program(script: &str) -> Subprocess {
         Subprocess {
             name: "stale-generated in work".to_string(),
             program: "sh".to_string(),
             arguments: vec!["-c".to_string(), script.to_string()],
-            folder: root.join("listed/work"),
+            folder: PathBuf::from("work"),
             configs: Vec::new(),
+            generated: Vec::new(),
             cone: None,
             variables: BTreeMap::new(),
             ahead: Vec::new(),
@@ -176,19 +188,20 @@ mod tests {
 
     // The generated code of the unit under `work`, repaired in place by the
     // script given; its staging is never started here, only its exit read.
-    fn regeneration(root: &Path, repair: &str) -> Regeneration {
+    fn regeneration(repair: &str) -> Regeneration {
         Regeneration {
             check: "stale-generated",
             unit: PathBuf::from("work"),
             language: "proto",
-            staging: program(root, "exit 9"),
-            repair: program(root, repair),
+            staging: program("exit 9"),
+            repair: program(repair),
         }
     }
 
     // How a staging ended, telling the one file it left with the content given.
     fn staged(code: i32, content: &str) -> SubprocessExit {
         SubprocessExit {
+            repository: PathBuf::new(),
             code: Some(code),
             signal: None,
             stdout: String::new(),
@@ -221,8 +234,9 @@ mod tests {
         let repairs = regenerate_code(
             &mut context,
             &listed(&root),
+            &place(&root),
             &found(&root),
-            &[regeneration(&root, "printf new > gen/shop_pb.ts")],
+            &[regeneration("printf new > gen/shop_pb.ts")],
             &[staged(0, "new")],
         )
         .expect("the repair is run");
@@ -250,8 +264,9 @@ mod tests {
         let repairs = regenerate_code(
             &mut context,
             &listed(&root),
+            &place(&root),
             &found(&root),
-            &[regeneration(&root, "touch repaired")],
+            &[regeneration("touch repaired")],
             &[staged(0, "same")],
         )
         .expect("nothing is to repair");
@@ -279,10 +294,11 @@ mod tests {
         let repairs = regenerate_code(
             &mut context(&root),
             &listed(&root),
+            &place(&root),
             &found(&root),
             &[
-                regeneration(&root, "touch repaired"),
-                regeneration(&root, "echo no plugin; exit 2"),
+                regeneration("touch repaired"),
+                regeneration("echo no plugin; exit 2"),
             ],
             &[staged(1, "new"), staged(0, "new")],
         )
@@ -328,11 +344,12 @@ mod tests {
         let root = ground("unknown-language", &[("gen/shop_pb.ts", "old")]);
         let unknown = Regeneration {
             language: "cobol",
-            ..regeneration(&root, "touch repaired")
+            ..regeneration("touch repaired")
         };
         let failed = regenerate_code(
             &mut context(&root),
             &listed(&root),
+            &place(&root),
             &found(&root),
             &[unknown],
             &[staged(0, "new")],
@@ -352,8 +369,9 @@ mod tests {
         let failed = regenerate_code(
             &mut context(&root),
             &listed(&root),
+            &place(&root),
             &found(&root),
-            &[regeneration(&root, "true")],
+            &[regeneration("true")],
             &[],
         )
         .expect_err("the staging's exit is missing");

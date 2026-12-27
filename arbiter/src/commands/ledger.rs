@@ -2,6 +2,8 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
+use crate::logic::core::home::home;
+use crate::logic::core::home::place;
 use crate::logic::core::ledger_entry::LedgerEntry;
 use crate::logic::core::pack::languages;
 use crate::logic::core::reference::Reference;
@@ -71,10 +73,11 @@ fn recorded(root: &Path, reference: &Reference) -> String {
     if let Some(folder) = root.join(&reference.file).parent() {
         let _ = fs::create_dir_all(folder);
     }
+    let place = place(&home(), root, []);
     let finished = command(&program.program, &[]).and_then(|mut command| {
         command
-            .args(&program.arguments)
-            .current_dir(&program.folder)
+            .args(program.arguments.iter().map(|word| place.given(word)))
+            .current_dir(place.at(&program.folder))
             .envs(&program.variables)
             .output()
             .map_err(|error| format!("{} did not start: {error}", program.program))
