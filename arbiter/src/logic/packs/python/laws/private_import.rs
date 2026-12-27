@@ -6,13 +6,14 @@ use crate::domain::finding::Finding;
 use crate::logic::core::repository::Repo;
 use crate::logic::packs::python::modules::beside;
 use crate::logic::packs::python::modules::dotted;
-use crate::logic::packs::python::modules::module_file;
+use crate::logic::packs::python::modules::Modules;
 use crate::logic::packs::python::reading::Reading;
 
 // A module or package named with a leading underscore is the interior of the
 // package holding it: entered from inside that package, never from beside it.
 // The type checker already holds a private name; the module it leaves open.
 pub fn instances(readings: &[&Reading], repo: &Repo) -> Vec<Finding> {
+    let modules = Modules::of(&repo.files);
     let mut findings = Vec::new();
     for reading in readings {
         let mut seen = BTreeSet::new();
@@ -31,7 +32,7 @@ pub fn instances(readings: &[&Reading], repo: &Repo) -> Vec<Finding> {
                 Some(place) => from_top(&place),
                 None => path,
             };
-            let Some((module, package)) = closed(&path, &reading.file, repo) else {
+            let Some((module, package)) = closed(&path, &reading.file, &modules) else {
                 continue;
             };
             if seen.insert((module.clone(), line)) {
@@ -59,10 +60,12 @@ fn from_top(place: &Path) -> String {
 // the importing file sits outside that package. A path that names no file
 // of this repository - a third party's, or a symbol past its module - is
 // read up to the longest module it does name.
-fn closed(path: &str, importer: &Path, repo: &Repo) -> Option<(String, String)> {
+fn closed(path: &str, importer: &Path, modules: &Modules) -> Option<(String, String)> {
     let segments: Vec<&str> = path.split('.').collect();
     let (count, file) = (1..=segments.len()).rev().find_map(|count| {
-        module_file(&segments[..count].join("."), &repo.files).map(|file| (count, file))
+        modules
+            .file(&segments[..count].join("."))
+            .map(|file| (count, file))
     })?;
     let module_path = if file.file_name().is_some_and(|name| name == "__init__.py") {
         file.parent()?.to_path_buf()

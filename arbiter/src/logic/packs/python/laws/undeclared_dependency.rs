@@ -11,7 +11,7 @@ use crate::logic::packs::python::distributions::standard;
 use crate::logic::packs::python::distributions::Declared;
 use crate::logic::packs::python::distributions::Installs;
 use crate::logic::packs::python::language::ADAPTER;
-use crate::logic::packs::python::modules::landing;
+use crate::logic::packs::python::modules::Modules;
 use crate::logic::packs::python::reading::Reading;
 
 // A module imported from no distribution the unit declares, named once per
@@ -45,6 +45,7 @@ pub fn instances(
                 .iter()
                 .map(move |plain| (&reading.file, &plain.module, None, plain.line))
         }));
+    let modules = Modules::of(&repo.files);
     for (file, module, symbol, line) in spoken {
         let unit = repo.unit_of(file);
         let home = repo.units[unit].path.clone();
@@ -56,7 +57,9 @@ pub fn instances(
             continue;
         }
         let top = module.split('.').next().unwrap_or(module);
-        let held = landing(module, symbol.map(String::as_str), &repo.files).is_some();
+        let held = modules
+            .landing(module, symbol.map(String::as_str))
+            .is_some();
         if standard(top) || held {
             continue;
         }

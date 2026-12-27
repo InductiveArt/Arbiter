@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::fs;
+use std::iter;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -7,6 +9,7 @@ use crate::logic::packs::python::language::MANIFEST;
 
 // Every module a manifest names as an entry point is a root.
 pub fn roots(root: &Path, repo: &Repo) -> Vec<PathBuf> {
+    let modules = Modules::of(&repo.files);
     let mut found = Vec::new();
     for manifest in &repo.manifests {
         if manifest.file_name().is_none_or(|name| name != MANIFEST) {
@@ -16,7 +19,7 @@ pub fn roots(root: &Path, repo: &Repo) -> Vec<PathBuf> {
             continue;
         };
         for module in manifest_entries(&source) {
-            found.extend(module_file(&module, &repo.files));
+            found.extend(modules.file(&module).cloned());
         }
     }
     found
@@ -93,27 +96,54 @@ fn manifest_entries(source: &str) -> Vec<String> {
     modules
 }
 
-// The file of the repository an import lands in: its module's own, or the
-// module a name taken from a package without an init file stands for.
-pub fn landing(module: &str, name: Option<&str>, files: &[PathBuf]) -> Option<PathBuf> {
-    module_file(module, files).or_else(|| module_file(&dotted(module, name?), files))
-}
+// Each module the files answer for, under every folder a name could start
+// from, with the first file answering for it: a law asks once for each
+// import, and a search of every file for each would grow with both.
+pub struct Modules<'files>(HashMap<String, &'files PathBuf>);
 
-pub fn module_file(module: &str, files: &[PathBuf]) -> Option<PathBuf> {
-    files
-        .iter()
-        .find(|file| is_module_file(module, file))
-        .cloned()
+impl<'files> Modules<'files> {
+    pub fn of(files: &'files [PathBuf]) -> Self {
+        let mut found: HashMap<String, &PathBuf> = HashMap::new();
+        for file in files {
+            let shown = file.to_string_lossy();
+            let answered = [
+                shown.strip_suffix(".py"),
+                shown.strip_suffix("/__init__.py"),
+            ];
+            for whole in answered.into_iter().flatten() {
+                let starts = whole.match_indices('/').map(|(at, _)| at + 1);
+                for start in iter::once(0).chain(starts) {
+                    found.entry(whole[start..].to_string()).or_insert(file);
+                }
+            }
+        }
+        Modules(found)
+    }
+
+    // The file answering for the module, as `is_module_file` tells it.
+    pub fn file(&self, module: &str) -> Option<&'files PathBuf> {
+        self.0.get(&module.replace('.', "/")).copied()
+    }
+
+    // The file of the repository an import lands in: its module's own, or
+    // the module a name taken from a package without an init file stands
+    // for.
+    pub fn landing(&self, module: &str, name: Option<&str>) -> Option<&'files PathBuf> {
+        self.file(module)
+            .or_else(|| self.file(&dotted(module, name?)))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::path::PathBuf;
 
     use super::beside;
     use super::dotted;
     use super::is_module_file;
     use super::parted;
+    use super::Modules;
 
     #[test]
     fn a_module_path_reaches_its_file_or_its_package() {
@@ -131,6 +161,53 @@ mod tests {
             Path::new("src/used/recalc.py")
         ));
         assert!(!is_module_file("calc", Path::new("src/used/calc.pyi")));
+    }
+
+    #[test]
+    fn a_module_is_found_in_the_first_file_answering_for_it_as_a_search_of_every_file_finds_it() {
+        let files: Vec<PathBuf> = [
+            "__init__.py",
+            "libs/used_py/src/used/__init__.py",
+            "libs/used_py/src/used/calc.py",
+            "libs/used_py/src/used/recalc.py",
+            "libs/used_py/src/used/calc.pyi",
+            "other/used/calc.py",
+            "other/used.py",
+            "top.py",
+            "with.dot/inner.py",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        let modules = Modules::of(&files);
+        for module in [
+            "used",
+            "used.calc",
+            "calc",
+            "recalc",
+            "src.used.calc",
+            "libs.used_py.src.used.calc",
+            "other.used",
+            "top",
+            "top.name",
+            "__init__",
+            "used.__init__",
+            "with.dot.inner",
+            "inner",
+            "",
+            ".used",
+            "os.path",
+        ] {
+            assert_eq!(
+                modules.file(module),
+                files.iter().find(|file| is_module_file(module, file)),
+                "{module}"
+            );
+        }
+        assert_eq!(
+            modules.file("used.calc"),
+            Some(&PathBuf::from("libs/used_py/src/used/calc.py"))
+        );
     }
 
     #[test]
