@@ -24,6 +24,8 @@ pub enum Word {
     Teardown,
     // A variable a unit's tests are started with.
     EnvironmentVariables,
+    // How many workers run a unit's tests side by side.
+    Workers,
     // A mark saying a generator wrote a file, where no generation of the
     // repository writes it.
     GeneratorMark,
@@ -42,7 +44,7 @@ pub enum WordKind {
 impl Word {
     // Every form, for what must speak of each: a form left out here is
     // counted and never taught.
-    pub const ALL: [Word; 10] = [
+    pub const ALL: [Word; 11] = [
         Word::Directive,
         Word::SuppressionEntry,
         Word::ConventionEntry,
@@ -52,6 +54,7 @@ impl Word {
         Word::Setup,
         Word::Teardown,
         Word::EnvironmentVariables,
+        Word::Workers,
         Word::GeneratorMark,
     ];
 
@@ -62,7 +65,8 @@ impl Word {
             | Word::Invokes
             | Word::Setup
             | Word::Teardown
-            | Word::EnvironmentVariables => WordKind::Stated,
+            | Word::EnvironmentVariables
+            | Word::Workers => WordKind::Stated,
             Word::Directive
             | Word::SuppressionEntry
             | Word::NonHermeticTests
@@ -82,6 +86,7 @@ impl Word {
             Word::Setup => "setup",
             Word::Teardown => "teardown",
             Word::EnvironmentVariables => "environment_variables",
+            Word::Workers => "workers",
             Word::GeneratorMark => "generator's mark",
         }
     }

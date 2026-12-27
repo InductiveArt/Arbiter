@@ -451,11 +451,13 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          record says holds tests that are not hermetic, as the program running it there, \
          handed the configs its words point at, each naming the files generators wrote in \
          the unit where it has a line for them, the unit's input cone, and for a tool needing \
-         it the environment prepared for the unit, with the reader of what it prints and the \
-         program printing its root when it has them, then each program a language holds a \
-         unit to what it must not drift from by, and a note for each unit an ecosystem plans \
-         nothing in, a language cannot hold yet, whose environment could not be prepared, or \
-         whose tests are left unrun; it starts nothing\n  \
+         it the environment prepared for the unit, and for the run of its tests the workers the \
+         unit's entry states where the tool takes any, with the reader of what it prints and \
+         the program printing its root when it has them, then each program a language holds \
+         a unit to what it must not drift from by, and a note for each unit an ecosystem \
+         plans nothing in, a language cannot hold yet, whose environment could not be \
+         prepared, whose tests are left unrun, or stating workers its tool takes none of; it \
+         starts nothing\n  \
          reads   Folder, FoundUnits, Vec<Ecosystem>, Vec<UnitCone>, Environments\n  \
          leaves  PlannedChecks\n  \
          limits  no time limit, one attempt, computed every run\n\

@@ -1320,10 +1320,11 @@ fn what_the_gate_leaves_unrun_by_the_user_s_word_is_counted_in_the_ledger() {
 const SET_UP: &str = "[units.\"checks\".tests]\n\
     setup = [\"docker\", \"compose\", \"up\", \"--wait\"]\n\
     teardown = [\"docker\", \"compose\", \"down\"]\n\
-    environment_variables = { PLATFORM_URL = \"http://localhost:8080\" }\n";
+    environment_variables = { PLATFORM_URL = \"http://localhost:8080\" }\n\
+    workers = 4\n";
 
 #[test]
-fn how_a_unit_s_tests_are_set_up_is_counted_in_the_ledger_as_stated() {
+fn how_a_unit_s_tests_are_run_is_counted_in_the_ledger_as_stated() {
     let root = non_hermetic("set-up-counted", SET_UP, &[LIVE_TEST]);
     let file = ".arbiter/units.toml".to_string();
     assert_eq!(
@@ -1342,11 +1343,12 @@ fn how_a_unit_s_tests_are_set_up_is_counted_in_the_ledger_as_stated() {
                 "stated"
             ),
             (
-                file,
+                file.clone(),
                 4,
                 "environment_variables checks PLATFORM_URL=http://localhost:8080".to_string(),
                 "stated"
             ),
+            (file, 5, "workers checks 4".to_string(), "stated"),
         ]
     );
     assert!(held_to_its_word(&root).is_empty(), "an entry backed whole");
@@ -1354,7 +1356,7 @@ fn how_a_unit_s_tests_are_set_up_is_counted_in_the_ledger_as_stated() {
 }
 
 #[test]
-fn a_unit_said_to_set_up_its_tests_is_stale_when_nothing_backs_what_its_entry_says() {
+fn a_unit_said_to_run_its_tests_some_way_is_stale_when_nothing_backs_what_its_entry_says() {
     let stale = |name: &str, said: &str, beside: &[(&str, &str)]| {
         let root = non_hermetic(name, said, beside);
         let found = held_to_its_word(&root);
@@ -1368,7 +1370,18 @@ fn a_unit_said_to_set_up_its_tests_is_stale_when_nothing_backs_what_its_entry_sa
         stale("set-up-no-test", SET_UP, &[]),
         [(
             Some(2),
-            "checks says how its tests are set up and holds no test".to_string()
+            "checks says how its tests are run and holds no test".to_string()
+        )]
+    );
+    assert_eq!(
+        stale(
+            "workers-no-test",
+            "[units.\"checks\".tests]\nworkers = 4\n",
+            &[]
+        ),
+        [(
+            Some(2),
+            "checks says how its tests are run and holds no test".to_string()
         )]
     );
     assert_eq!(
@@ -1379,7 +1392,7 @@ fn a_unit_said_to_set_up_its_tests_is_stale_when_nothing_backs_what_its_entry_sa
         ),
         [(
             Some(2),
-            "checks says how its tests are set up and names a teardown with no setup".to_string()
+            "checks says how its tests are run and names a teardown with no setup".to_string()
         )]
     );
     assert_eq!(
@@ -1390,7 +1403,7 @@ fn a_unit_said_to_set_up_its_tests_is_stale_when_nothing_backs_what_its_entry_sa
         ),
         [(
             Some(2),
-            "checks says how its tests are set up and its setup names no program".to_string()
+            "checks says how its tests are run and its setup names no program".to_string()
         )]
     );
     assert_eq!(
@@ -1402,7 +1415,7 @@ fn a_unit_said_to_set_up_its_tests_is_stale_when_nothing_backs_what_its_entry_sa
         ),
         [(
             Some(4),
-            "checks says how its tests are set up and that the gate runs none of them".to_string()
+            "checks says how its tests are run and that the gate runs none of them".to_string()
         )]
     );
 }

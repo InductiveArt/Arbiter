@@ -50,8 +50,10 @@ pub struct Pin {
 // One program a unit is run through, as the words that start it, the words
 // that repair what it finds when it can, how what it prints is read into
 // findings when it is, whether it runs in the unit's prepared environment,
-// and whether it is the run of the unit's tests. A word holding `{pack}` is
-// given the folder the config files are written to.
+// whether it is the run of the unit's tests, and the words added to its run
+// for a unit stating how many workers run its tests, when it takes any. A
+// word holding `{pack}` is given the folder the config files are written
+// to, and one of the added words holding `{workers}` the number stated.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Tool {
     #[serde(rename = "tool")]
@@ -63,6 +65,7 @@ pub struct Tool {
     pub prepared: bool,
     #[serde(default)]
     pub runs_tests: bool,
+    pub workers: Option<Vec<String>>,
 }
 
 // How the environment a unit's tools run in is prepared from a lock: the lock
@@ -104,6 +107,9 @@ pub enum Reader {
 
 // The word of a config standing for one file a generator wrote.
 const GENERATED: &str = "{generated}";
+
+// The word of a tool standing for the number of workers a unit states.
+pub const WORKERS: &str = "{workers}";
 
 // A file the tools of an ecosystem read their settings from. A line of it
 // holding `{generated}` is written once for each file a generator wrote in
@@ -179,6 +185,7 @@ impl Ecosystem {
         for tool in &mut ecosystem.tools {
             started(&mut tool.run);
             tool.fix.iter_mut().for_each(&started);
+            tool.workers.iter_mut().for_each(&started);
             tool.findings
                 .iter_mut()
                 .filter_map(|reading| reading.root.as_mut())
@@ -276,7 +283,8 @@ mod tests {
         let record = "name = \"rust\"\nmarker = \"Cargo.toml\"\n\
                       [members_only]\nhas = [\"workspace\"]\nlacks = [\"package\"]\n\
                       [[check]]\ntool = \"format_rust\"\n\
-                      run = [\"cargo\", \"fmt\", \"--check\"]\nfix = [\"cargo\", \"fmt\"]\n";
+                      run = [\"cargo\", \"fmt\", \"--check\"]\nfix = [\"cargo\", \"fmt\"]\n\
+                      workers = [\"--jobs\", \"{workers}\"]\n";
         let read: Ecosystem = toml::from_str(record).expect("the record is read");
         assert_eq!(
             read,
@@ -295,6 +303,7 @@ mod tests {
                     findings: None,
                     prepared: false,
                     runs_tests: false,
+                    workers: Some(vec!["--jobs".to_string(), "{workers}".to_string()]),
                 }],
                 pins: Vec::new(),
                 environments: Vec::new(),
