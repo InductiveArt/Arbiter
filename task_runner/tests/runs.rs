@@ -1009,6 +1009,34 @@ fn a_cached_task_is_replayed_from_the_store_on_the_same_inputs_and_computed_on_o
 }
 
 #[test]
+fn an_output_is_replayed_wherever_the_work_is_placed_and_computed_on_another_input() {
+    let root = root("placed");
+    let plan = Plan::new("gate", &listed(), &["square_at"]).expect("valid");
+    let run = |number: i64, at: &str| {
+        let mut seeds = seeded(at, true);
+        seeds
+            .put(&Number { value: number })
+            .expect("a number encodes");
+        let (report, store) = runner().run(&plan, seeds, &root).expect("the plan is run");
+        let attempt = report.attempt("square_at").expect("recorded");
+        (attempt.replayed, store.get::<Squared>())
+    };
+
+    assert_eq!(run(3, "here"), (false, Some(Squared { value: 9 })));
+    assert_eq!(
+        run(3, "there"),
+        (true, Some(Squared { value: 9 })),
+        "the root only places the work, so the square left at one is found at another"
+    );
+    assert_eq!(
+        run(4, "there"),
+        (false, Some(Squared { value: 16 })),
+        "another number is another square"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_cold_run_computes_a_cached_task_again_and_still_names_what_it_left_in_the_cache() {
     let root = root("cold");
     let plan = Plan::new("gate", &listed(), &["costly"]).expect("valid");

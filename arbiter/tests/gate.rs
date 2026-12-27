@@ -19,6 +19,7 @@ use arbiter::domain::folder::Folder;
 use arbiter::domain::found_units::FoundUnits;
 use arbiter::domain::law::LawFindings;
 use arbiter::domain::law::LawName;
+use arbiter::domain::place::Place;
 use arbiter::domain::read_checks::ReadChecks;
 use arbiter::domain::repairs::Repairs;
 use arbiter::domain::subprocess::Subprocess;
@@ -399,7 +400,8 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          the code staged for it is written again from its contracts, then each tool that can \
          repair what it finds does, unit by unit; a fixture is never repaired, and a repair \
          that does not succeed is told, as is each file a program changed\n  \
-         reads   Folder, FoundUnits, Vec<Ecosystem>, Environments, Vec<SubprocessExit>\n  \
+         reads   Folder, Place as where it works, FoundUnits, Vec<Ecosystem>, Environments, \
+         Vec<SubprocessExit>\n  \
          leaves  Repairs\n  \
          limits  no time limit, one attempt, computed every run\n\
          \n\
@@ -436,7 +438,8 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          \n\
          digest_unit_cones\n  \
          each unit's input cone as one digest: its own files, the files of every unit it stands \
-         on through the graph, and every lockfile, each file by its path and content\n  \
+         on through the graph, each file in a folder above it, and every lockfile, each file by \
+         its path and content\n  \
          reads   GraphData\n  \
          leaves  Vec<UnitCone>\n  \
          limits  no time limit, one attempt, computed every run\n\
@@ -464,11 +467,12 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          limits  no time limit, one attempt, computed every run\n\
          \n\
          run_subprocess\n  \
-         starts one program in its folder, the configs it is handed written in its own folder, \
-         keeps all it prints and tells how it ended, with every file it left in the staging \
-         folder it was handed; an exit other than 0 is told, never failed, and only an exit \
-         with 0 is taken from the cache\n  \
-         reads   Subprocess\n  \
+         starts one program in its folder where the repository stands, the configs it is \
+         handed written in its own folder, keeps all it prints and tells how it ended, with \
+         every file it left in the staging folder it was handed; an exit other than 0 is told, \
+         never failed, and only an exit with 0 is taken from the cache, wherever the \
+         repository stood when the program ran\n  \
+         reads   Subprocess, Place as where it works\n  \
          leaves  SubprocessExit\n  \
          limits  1800s at most, one attempt, replayed for the same inputs once its cache test \
          accepted the output\n\
@@ -629,7 +633,8 @@ fn repository(name: &str, written: &[(&str, &str)]) -> PathBuf {
     root
 }
 
-// The seeds a gate is run from: the folder, and no environment prepared.
+// The seeds a gate is run from: the folder, where it stands, and no
+// environment prepared.
 fn seeded(repository: &Path) -> RunStore {
     let mut seeds = RunStore::new();
     seeds
@@ -637,6 +642,12 @@ fn seeded(repository: &Path) -> RunStore {
             path: repository.to_path_buf(),
         })
         .expect("a folder encodes");
+    seeds
+        .put(&Place {
+            repository: repository.to_path_buf(),
+            ..Place::default()
+        })
+        .expect("a place encodes");
     seeds
         .put(&Environments::default())
         .expect("the environments encode");
@@ -1053,6 +1064,88 @@ fn a_program_that_exited_with_0_is_taken_from_the_cache_until_its_unit_s_cone_mo
         "a changed file runs again the programs of its unit and of every unit standing on it"
     );
     let _ = fs::remove_dir_all(&repository);
+    let _ = fs::remove_dir_all(&runs);
+}
+
+#[test]
+fn a_program_that_exited_with_0_is_taken_from_the_cache_wherever_the_repository_stands_and_read_from_there(
+) {
+    let written = [
+        ("Cargo.toml", "[package]\nname = \"top\"\n"),
+        ("src/lib.rs", "pub fn one() {}\n"),
+    ];
+    let here = repository("here", &written);
+    let there = repository("there", &written);
+    let mut ecosystems = load_ecosystems().expect("the records are read");
+    for tool in ecosystems
+        .iter_mut()
+        .flat_map(|ecosystem| ecosystem.tools.iter_mut())
+    {
+        let words: &[&str] = match tool.name.as_str() {
+            "format_rust" => &["true"],
+            // Started in its unit, wherever the repository stands.
+            "test_rust" => &["sh", "-c", "test -f src/lib.rs"],
+            "lint_rust" => {
+                let reading = tool.findings.as_mut().expect("the lint is read");
+                reading.root = Some(vec!["pwd".to_string(), "-P".to_string()]);
+                &["true"]
+            }
+            _ => continue,
+        };
+        tool.run = words.iter().map(|word| word.to_string()).collect();
+        if tool.name != "lint_rust" {
+            tool.findings = None;
+        }
+    }
+    let plan = fanned(
+        "placed",
+        &[
+            "find_units",
+            "read_graph",
+            "digest_unit_cones",
+            "plan_unit_checks",
+            "list_check_subprocesses",
+            "run_subprocess",
+        ],
+    );
+    let runs = folder("runs");
+    let stands = |repository: &Path| repository.canonicalize().expect("the folder resolves");
+    // The programs replayed, and the root the lint's findings are placed
+    // from, as a reader standing in the repository reads it.
+    let run = |repository: &Path| {
+        let mut seeds = seeded(repository);
+        seeds.put(&ecosystems).expect("the ecosystems encode");
+        let (report, store) = runner().run(&plan, seeds, &runs).expect("the plan is run");
+        let root = ran(&store)
+            .into_iter()
+            .find(|(name, _)| name == "root of lint_rust in .")
+            .map(|(_, exit)| exit.told_at(&stands(repository)))
+            .map(|exit| PathBuf::from(exit.stdout.trim()));
+        (replayed(&report, "placed"), root)
+    };
+
+    let (replayed_first, root) = run(&here);
+    assert!(replayed_first.is_empty(), "a first run computes all");
+    assert_eq!(root, Some(stands(&here)));
+
+    let (replayed_elsewhere, root) = run(&there);
+    assert_eq!(
+        replayed_elsewhere,
+        [
+            "format_rust in .",
+            "lint_rust in .",
+            "root of lint_rust in .",
+            "test_rust in ."
+        ],
+        "what a program left where one copy stands is found where another does"
+    );
+    assert_eq!(
+        root,
+        Some(stands(&there)),
+        "a path printed where the program ran is read from where the repository stands now"
+    );
+    let _ = fs::remove_dir_all(&here);
+    let _ = fs::remove_dir_all(&there);
     let _ = fs::remove_dir_all(&runs);
 }
 

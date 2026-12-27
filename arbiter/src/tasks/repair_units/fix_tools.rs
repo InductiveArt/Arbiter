@@ -5,6 +5,7 @@ use crate::domain::check_outcome::CheckOutcome;
 use crate::domain::ecosystem::Ecosystem;
 use crate::domain::file::File;
 use crate::domain::folder::Folder;
+use crate::domain::place::Place;
 use crate::domain::repairs::Repairs;
 use crate::domain::tool_run::ToolRun;
 use crate::domain::unit::shown;
@@ -25,6 +26,7 @@ use crate::tasks::repair_units::unrepaired;
 pub fn fix_tools(
     context: &mut TaskContext,
     folder: &Folder,
+    place: &Place,
     units: &[&Unit],
     ecosystems: &[Ecosystem],
 ) -> Result<Repairs, TaskFailure> {
@@ -65,10 +67,12 @@ pub fn fix_tools(
                 // have generated a file no listing before it held.
                 let generated = || {
                     let written = written(&at, was.iter().map(|file| file.path.as_path()));
-                    written.iter().map(|file| at.join(file)).collect()
+                    written.iter().map(|file| unit.path.join(file)).collect()
                 };
-                let subprocess = run.subprocess(name.clone(), &at, None).naming(&generated);
-                let told = unrepaired(context, &subprocess, &kept);
+                let subprocess = run
+                    .subprocess(name.clone(), &unit.path, None)
+                    .naming(&generated);
+                let told = unrepaired(context, place, &subprocess, &kept);
                 let is = listed(context, &at)?;
                 notes.extend(changed(&tool.name, &unit.path, &was, &is));
                 before = Some(is);
@@ -95,6 +99,7 @@ pub fn fix_tools(
 mod tests {
     use std::env;
     use std::fs;
+    use std::path::Path;
     use std::path::PathBuf;
 
     use task_runner::context::stop_token::StopToken;
@@ -108,7 +113,16 @@ mod tests {
     use crate::domain::ecosystem::Tool;
     use crate::domain::folder::Folder;
     use crate::domain::marker::Marker;
+    use crate::domain::place::Place;
     use crate::domain::unit::Unit;
+
+    // Where the listed folder stands on this machine.
+    fn place(root: &Path) -> Place {
+        Place {
+            repository: root.to_path_buf(),
+            ..Place::default()
+        }
+    }
 
     // A tool whose repair is the script given.
     fn tool(name: &str, script: &str) -> Tool {
@@ -162,6 +176,7 @@ mod tests {
         let repairs = fix_tools(
             &mut context,
             &Folder { path: root.clone() },
+            &place(&root),
             &[&app],
             &[ecosystem],
         )
@@ -234,6 +249,7 @@ mod tests {
         let repairs = fix_tools(
             &mut context,
             &Folder { path: root.clone() },
+            &place(&root),
             &[&app],
             &[ecosystem],
         )

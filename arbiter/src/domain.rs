@@ -12,6 +12,7 @@ pub mod found_units;
 pub mod github_annotations;
 pub mod law;
 pub mod marker;
+pub mod place;
 pub mod planned_checks;
 pub mod read_checks;
 pub mod repairs;

@@ -8,6 +8,7 @@ use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
 use crate::context::task_context::TaskContext;
+use crate::declaration::pull::At;
 use crate::declaration::pull::Done;
 use crate::declaration::pull::Failed;
 use crate::declaration::pull::In;
@@ -396,6 +397,21 @@ pub fn square_cached_when_even() -> Task {
     .cached_when(|squared: &Squared| squared.value % 2 == 0)
 }
 
+// The same square, noted with the root it was computed at: the root places
+// the work, so the square found at one root is the square at any other.
+pub fn square_at() -> Task {
+    Task::new(
+        "square_at",
+        |context: &mut TaskContext, (number, root): (In<Number>, At<Root>)| {
+            context.note(format!("squared at {}", root.name));
+            Ok::<Squared, TaskFailure>(Squared {
+                value: number.value * number.value,
+            })
+        },
+    )
+    .cached()
+}
+
 // The same square after a pause long enough to tell items run side by side.
 pub fn slow_square() -> Task {
     Task::new("slow_square", |_: &mut TaskContext, number: In<Number>| {
@@ -459,6 +475,7 @@ pub fn listed() -> Vec<Task> {
         costly(),
         square(),
         square_cached_when_even(),
+        square_at(),
         slow_square(),
         sum(),
         unsummed(),

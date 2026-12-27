@@ -98,7 +98,10 @@ requirement asks for it, as `itertools-0.14.0` sits beside `itertools` for
   and the reference the signature records. The first gate seeds the
   toml files as comments; writing a real entry is the user's ruling, signed
   by committing. `last/` is the newest run's report and `warm/` the store;
-  neither commits.
+  neither commits. The store knows a run by its program and its unit's
+  input cone, never by where the repository stands: carried whole into
+  another copy of the repository, it spares that copy every run it already
+  holds.
 - `arbiter ledger sign .` is the user's signature: suppressions and third
   parties recorded. What leaves afterwards without a new signature is a
   finding.

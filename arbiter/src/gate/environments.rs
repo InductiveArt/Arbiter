@@ -10,6 +10,7 @@ use crate::domain::ecosystem::Ecosystem;
 use crate::domain::ecosystem::Environment;
 use crate::domain::environments::Environments;
 use crate::domain::environments::Prepared;
+use crate::domain::place::Place;
 use crate::domain::unit::shown;
 use crate::domain::unit::Unit;
 use crate::logic::core::digest::Digest;
@@ -17,6 +18,7 @@ use crate::logic::core::ecosystems::ecosystems;
 use crate::logic::core::home::environment;
 use crate::logic::core::home::home;
 use crate::logic::core::home::locked_by;
+use crate::logic::core::home::place;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::toolchains::command;
 use crate::logic::core::toolchains::provider;
@@ -34,6 +36,17 @@ pub fn prepared(root: &Path) -> Result<Environments, String> {
         &found.units,
         &ecosystems(&languages)?,
     ))
+}
+
+// Where the repository stands on this machine, with the folder arbiter's
+// home keeps for each environment prepared.
+pub fn placed(root: &Path, environments: &Environments) -> Place {
+    let prepared = environments.prepared.iter();
+    place(
+        &home(),
+        root,
+        prepared.map(|prepared| (prepared.language.as_str(), prepared.folder.as_path())),
+    )
 }
 
 // What the file stamping an environment is named by, beside the
@@ -113,16 +126,22 @@ pub fn prepare(root: &Path, home: &Path, units: &[Unit], ecosystems: &[Ecosystem
                 .extend(manifests(units, &ecosystem.name, |path| *path == unit.path));
         }
     }
+    let place = place(
+        home,
+        root,
+        wanted
+            .iter()
+            .map(|wanted| (wanted.language.as_str(), wanted.from(root))),
+    );
     thread::scope(|scope| {
         let running: Vec<_> = wanted
             .iter()
-            .map(|wanted| scope.spawn(|| made(root, home, wanted)))
+            .map(|wanted| scope.spawn(|| made(root, &place, wanted)))
             .collect();
         for (one, wanted) in running.into_iter().zip(&wanted) {
             prepared.push(
-                one.join().unwrap_or_else(|_| {
-                    told(root, home, wanted, false, "its preparation panicked")
-                }),
+                one.join()
+                    .unwrap_or_else(|_| told(root, wanted, false, "its preparation panicked")),
             );
         }
     });
@@ -134,11 +153,15 @@ pub fn prepare(root: &Path, home: &Path, units: &[Unit], ecosystems: &[Ecosystem
 // names the inputs it would be prepared from now and its folder, else
 // prepared again and stamped once its preparation passes. A stamp that cannot be written only
 // costs the next run a preparation.
-fn made(root: &Path, home: &Path, wanted: &Wanted) -> Prepared {
+fn made(root: &Path, place: &Place, wanted: &Wanted) -> Prepared {
+    let home = &place.home;
     let kept = environment(home, &wanted.language, &wanted.folder);
-    let given = |text: &str| given(home, wanted, text);
-    let variables = variables(home, wanted);
-    let told = |passed: bool, output: &str| told(root, home, wanted, passed, output);
+    let given = |text: &str| place.given(&apart(root, wanted, text));
+    let variables: BTreeMap<String, String> = variables(root, wanted)
+        .into_iter()
+        .map(|(name, value)| (name, place.given(&value)))
+        .collect();
+    let told = |passed: bool, output: &str| told(root, wanted, passed, output);
     let lives = wanted.folder.join(given(&wanted.record.folder));
     let stamp_file = kept.with_extension(STAMP);
     let stamp = format!("{}\n{}\n", stamp(root, wanted), wanted.folder.display());
@@ -258,37 +281,41 @@ fn unlocked(language: &str, unit: &Unit, locks: &[String]) -> Prepared {
     }
 }
 
-// A word of the environment's record with the folder the home keeps for it
-// and the home written in.
-fn given(home: &Path, wanted: &Wanted, word: &str) -> String {
-    let kept = environment(home, &wanted.language, &wanted.folder);
-    word.replace("{environment}", &kept.to_string_lossy())
-        .replace("{home}", &home.to_string_lossy())
+impl Wanted<'_> {
+    // The folder holding the lock, told from the repository.
+    fn from<'folder>(&'folder self, root: &Path) -> &'folder Path {
+        self.folder.strip_prefix(root).unwrap_or(&self.folder)
+    }
 }
 
-// The variables a program run in the environment is handed.
-fn variables(home: &Path, wanted: &Wanted) -> BTreeMap<String, String> {
+// A word of the environment's record told apart from any machine: the
+// folder the home keeps for the environment named by the word standing for
+// it, which a place gives its path.
+fn apart(root: &Path, wanted: &Wanted, word: &str) -> String {
+    let kept = Place::environment(&wanted.language, wanted.from(root));
+    word.replace("{environment}", &kept)
+}
+
+// The variables a program run in the environment is handed, told apart from
+// any machine.
+fn variables(root: &Path, wanted: &Wanted) -> BTreeMap<String, String> {
     let handed = wanted.record.variables.iter();
     handed
-        .map(|(name, value)| (name.clone(), given(home, wanted, value)))
+        .map(|(name, value)| (name.clone(), apart(root, wanted, value)))
         .collect()
 }
 
 // How the environment's preparation ended, with what a program started
 // around a unit it serves is handed of it.
-fn told(root: &Path, home: &Path, wanted: &Wanted, passed: bool, output: &str) -> Prepared {
-    let folder = wanted
-        .folder
-        .strip_prefix(root)
-        .unwrap_or(&wanted.folder)
-        .to_path_buf();
+fn told(root: &Path, wanted: &Wanted, passed: bool, output: &str) -> Prepared {
+    let folder = wanted.from(root).to_path_buf();
     Prepared {
         language: wanted.language.clone(),
         outcome: outcome(&wanted.language, &folder, passed, output),
         folder,
         units: wanted.units.clone(),
-        variables: variables(home, wanted),
-        programs: Some(PathBuf::from(given(home, wanted, &wanted.record.programs))),
+        variables: variables(root, wanted),
+        programs: Some(apart(root, wanted, &wanted.record.programs)),
     }
 }
 
@@ -393,8 +420,11 @@ mod tests {
         let served = &first.prepared[1];
         assert_eq!(served.units, [PathBuf::from("ws/a"), PathBuf::from("ws/b")]);
         assert_eq!(served.outcome.check, "prepare_x");
-        assert!(served.variables["X_ENV"].starts_with(&home.to_string_lossy().to_string()));
-        assert_eq!(served.programs, Some(PathBuf::from("env/bin")));
+        assert_eq!(
+            served.variables["X_ENV"], "{environment x ws}",
+            "the folder the home keeps is named by its word, the same in every copy"
+        );
+        assert_eq!(served.programs.as_deref(), Some("env/bin"));
         assert_eq!(first.prepared[0].programs, None, "no lock, nothing linked");
         assert_eq!(preparations(), 1, "one lock, one preparation");
 

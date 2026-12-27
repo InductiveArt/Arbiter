@@ -10,6 +10,7 @@ use task_runner::value::run_store::RunStore;
 use crate::domain::environments::Environments;
 use crate::domain::folder::Folder;
 use crate::domain::repairs::Repairs;
+use crate::gate::environments::placed;
 use crate::gate::plans;
 use crate::gate::store;
 use crate::report::gate_run::GateRun;
@@ -74,7 +75,8 @@ pub fn run(
     })
 }
 
-// The plan run over the folder and its prepared environments, refused as a
+// The plan run over the folder, its prepared environments and where it
+// stands on this machine, refused as a
 // whole when it cannot run, and as unfinished when a task did not pass.
 fn ran(
     runner: &Runner,
@@ -90,6 +92,7 @@ fn ran(
             path: folder.to_path_buf(),
         })
         .and_then(|()| seeds.put(environments))
+        .and_then(|()| seeds.put(&placed(folder, environments)))
         .map_err(|error| format!("the seed does not encode: {error}"))?;
     let (record, values) = runner.run(&plan, seeds, store).map_err(|refusal| {
         format!(

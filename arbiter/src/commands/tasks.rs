@@ -45,6 +45,9 @@ pub fn shown(tasks: &[Task]) -> String {
 
 fn fired(read: &Read) -> String {
     let name = short(read.value_type.name);
+    if !read.keyed {
+        return format!("{name} as where it works");
+    }
     match read.when {
         When::Passed => name,
         When::Failed => format!("{name} when its task failed"),

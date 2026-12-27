@@ -6,13 +6,14 @@ use crate::logic::core::listing::committed::committed;
 use crate::logic::core::listing::list;
 use crate::logic::core::listing::Listing;
 use crate::logic::packs::outputs;
+use crate::logic::packs::settings;
 
 // The listing of the folder, each folder holding a repository of its own
 // noted and the walk's counts measured.
 pub fn list_files(context: &mut TaskContext, folder: &Folder) -> Result<Listing, TaskFailure> {
     let outputs = outputs();
     let carried = committed(&folder.path);
-    let listing = list(&folder.path, &outputs, &carried, &mut || {
+    let listing = list(&folder.path, &outputs, &settings(), &carried, &mut || {
         context.checkpoint().map_err(|failure| failure.reason)
     })
     .map_err(TaskFailure::from)?;

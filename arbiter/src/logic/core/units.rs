@@ -23,8 +23,12 @@ pub fn find(root: &Path, languages: &[&dyn Language]) -> Result<FoundUnits, Stri
         .iter()
         .flat_map(|language| language.outputs().iter().copied())
         .collect();
+    let settings: Vec<&str> = languages
+        .iter()
+        .flat_map(|language| language.settings().iter().copied())
+        .collect();
     let carried = committed(root);
-    let listing = list(root, &outputs, &carried, &mut || Ok(()))?;
+    let listing = list(root, &outputs, &settings, &carried, &mut || Ok(()))?;
     let markers = read_markers(
         root,
         &listing.files,

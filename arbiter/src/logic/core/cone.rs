@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use crate::domain::unit_cone::UnitCone;
@@ -10,11 +11,13 @@ use crate::logic::core::graph::unit_uses;
 use crate::logic::core::repository::Repo;
 
 // Each unit's input cone, in the order the units stand: its own files, the
-// files of every unit it stands on through the graph, however far, and every
-// lockfile, each file by its path and the digest of its content. A
-// repository of its own counts as one file of the unit holding its folder:
-// data the unit's checks may read. Nothing is read from disk: the listing
-// already holds each digest.
+// files of every unit it stands on through the graph, however far, each file
+// standing in a folder above its own, and every lockfile, each file by its
+// path and the digest of its content. A program started in the unit looks
+// for its settings up the folders, whatever a file there is named, so a
+// result stands on each one. A repository of its own counts as one file of
+// the unit holding its folder: data the unit's checks may read. Nothing is
+// read from disk: the listing already holds each digest.
 pub fn cones(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitCone> {
     let listed: BTreeMap<&Path, &str> = repo
         .units
@@ -34,6 +37,12 @@ pub fn cones(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitCone> {
         );
     }
     let locks = locks.hex();
+    let mut standing: BTreeMap<&Path, Digest> = BTreeMap::new();
+    for (file, content) in &listed {
+        let folder = standing.entry(stands_in(file)).or_default();
+        folder.eat(file.to_string_lossy().as_bytes());
+        folder.eat(content.as_bytes());
+    }
     let own: Vec<String> = (0..repo.units.len()).map(|at| own(repo, at)).collect();
     let reach = stands_on(repo, defs, edges);
     repo.units
@@ -46,12 +55,33 @@ pub fn cones(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitCone> {
             for &other in &reach[at] {
                 digest.eat(own[other].as_bytes());
             }
+            for above in unit.path.ancestors().skip(1) {
+                if let Some(folder) = standing.get(above) {
+                    digest.eat(folder.hex().as_bytes());
+                }
+            }
             UnitCone {
                 unit: unit.path.clone(),
                 digest: digest.hex(),
             }
         })
         .collect()
+}
+
+// The folder a file stands in for a program looking up from below: its own,
+// or the one holding its settings folder, which a leading dot names.
+fn stands_in(file: &Path) -> &Path {
+    let folder = file.parent().unwrap_or(file);
+    folder
+        .ancestors()
+        .filter(|above| {
+            above
+                .file_name()
+                .is_some_and(|name| name.as_bytes().starts_with(b"."))
+        })
+        .last()
+        .and_then(Path::parent)
+        .unwrap_or(folder)
 }
 
 // The unit's own files, in the order of their paths, then each repository
@@ -98,6 +128,7 @@ fn stands_on(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<BTreeSet<usize>> 
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
     use std::path::PathBuf;
 
     use super::cones;
@@ -110,18 +141,26 @@ mod tests {
     use crate::logic::core::repository::Repo;
     use crate::logic::core::unit_use::UnitUse;
 
+    const UNITS: [&str; 4] = ["", "a", "a/deep", "b"];
+
     // Three units: the top one uses a definition of `a`, which uses one of
-    // `a/deep`; `b` stands alone. Each file is written as its path and digest.
+    // `a/deep`; `b` stands alone. Each file is written as its path and
+    // digest, and goes to the deepest unit above it.
     fn repo(files: &[(&str, &str)]) -> Repo {
-        let units = ["", "a", "a/deep", "b"]
+        let unit_of = |file: &str| {
+            UNITS
+                .iter()
+                .rev()
+                .find(|unit| Path::new(file).starts_with(unit))
+                .copied()
+        };
+        let units = UNITS
             .iter()
             .map(|path| Unit {
                 path: PathBuf::from(path),
                 files: files
                     .iter()
-                    .filter(|(file, _)| {
-                        PathBuf::from(file).parent().map(PathBuf::from) == Some(PathBuf::from(path))
-                    })
+                    .filter(|(file, _)| unit_of(file) == Some(path))
                     .map(|(file, digest)| File {
                         path: PathBuf::from(file),
                         bytes: 1,
@@ -158,13 +197,29 @@ mod tests {
         }
     }
 
-    const FILES: [(&str, &str); 5] = [
+    const FILES: [(&str, &str); 9] = [
+        (".cargo/config.toml", "c1"),
         ("Cargo.lock", "l1"),
-        ("top.rs", "t1"),
-        ("a/a.rs", "a1"),
-        ("a/deep/d.rs", "d1"),
-        ("b/b.rs", "b1"),
+        ("rust-toolchain.toml", "r1"),
+        ("src/top.rs", "t1"),
+        ("a/rustfmt.toml", "f1"),
+        ("a/src/a.rs", "a1"),
+        ("a/deep/src/d.rs", "d1"),
+        ("b/.cargo/config.toml", "c2"),
+        ("b/src/b.rs", "b1"),
     ];
+
+    // The files with one of them changed.
+    fn edited(file: &str) -> [(&'static str, &'static str); 9] {
+        let mut after = FILES;
+        for entry in &mut after {
+            if entry.0 == file {
+                entry.1 = "changed";
+            }
+        }
+        assert_ne!(after, FILES, "{file} is one of the files");
+        after
+    }
 
     // Each unit's digest, the top unit standing on `a`, and `a` on `a/deep`.
     fn digests(files: &[(&str, &str)]) -> Vec<String> {
@@ -175,16 +230,9 @@ mod tests {
     }
 
     fn changed(file: &str) -> Vec<bool> {
-        let before = digests(&FILES);
-        let mut after = FILES;
-        for entry in &mut after {
-            if entry.0 == file {
-                entry.1 = "changed";
-            }
-        }
-        before
+        digests(&FILES)
             .iter()
-            .zip(digests(&after))
+            .zip(digests(&edited(file)))
             .map(|(was, now)| *was != now)
             .collect()
     }
@@ -234,16 +282,41 @@ mod tests {
             "the same files, the same cones"
         );
         assert_eq!(
-            changed("a/deep/d.rs"),
+            changed("a/deep/src/d.rs"),
             [true, true, true, false],
             "a file reaches every unit standing on its own, however far"
         );
         assert_eq!(
-            changed("top.rs"),
+            changed("src/top.rs"),
             [true, false, false, false],
             "a file reaches no unit its own unit stands on"
         );
-        assert_eq!(changed("b/b.rs"), [false, false, false, true]);
+        assert_eq!(changed("b/src/b.rs"), [false, false, false, true]);
+    }
+
+    #[test]
+    fn what_stands_in_a_folder_above_a_unit_is_in_its_cone() {
+        assert_eq!(
+            changed("rust-toolchain.toml"),
+            [true, true, true, true],
+            "a program started in a unit reads settings from each folder above it"
+        );
+        assert_eq!(
+            changed("a/rustfmt.toml"),
+            [true, true, true, false],
+            "the unit below `a` stands on no file of it but the ones in its folder"
+        );
+        assert_eq!(
+            changed("a/src/a.rs"),
+            [true, true, false, false],
+            "a file deeper in the unit above is no setting of the one below"
+        );
+        assert_eq!(
+            changed(".cargo/config.toml"),
+            [true, true, true, true],
+            "a settings folder is read as the folder holding it"
+        );
+        assert_eq!(changed("b/.cargo/config.toml"), [false, false, false, true]);
     }
 
     #[test]
@@ -264,8 +337,7 @@ mod tests {
                 line: 2,
             }]
         };
-        let mut changed = FILES;
-        changed[2].1 = "changed";
+        let changed = edited("a/src/a.rs");
 
         let unsaid = digests(&FILES, Vec::new());
         assert_eq!(

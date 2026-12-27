@@ -28,6 +28,23 @@ impl<T> Deref for In<T> {
     }
 }
 
+// One value a task reads to know where it works, handed as `In` hands its
+// own: the folder a program is started in, never what the program is. It is
+// no part of what the task's output is cached under, so the same work placed
+// elsewhere finds the output it left; a task whose output tells of the place
+// reads the place as `In`.
+pub struct At<T> {
+    value: T,
+}
+
+impl<T> Deref for At<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.value
+    }
+}
+
 // The failure of the task producing T, read by a task that runs because of it:
 // the read fires only when that producer ended without passing, its retries
 // spent. Its attempt id names the attempt that ended it.
@@ -77,16 +94,32 @@ fn completion(input: &ReadInput) -> Result<Completion, TaskFailure> {
     })
 }
 
+fn handed<T: DeserializeOwned>(input: &ReadInput) -> Result<T, TaskFailure> {
+    decoded::<T>(input)?
+        .ok_or_else(|| TaskFailure::from(format!("no value was handed for {}", type_name::<T>())))
+}
+
 impl<T: DeserializeOwned + Any> Pulled for In<T> {
     fn read() -> Read {
         Read::of::<T>(When::Passed)
     }
 
     fn pulled(input: ReadInput) -> Result<Self, TaskFailure> {
-        let value = decoded::<T>(&input)?.ok_or_else(|| {
-            TaskFailure::from(format!("no value was handed for {}", type_name::<T>()))
-        })?;
-        Ok(In { value })
+        Ok(In {
+            value: handed(&input)?,
+        })
+    }
+}
+
+impl<T: DeserializeOwned + Any> Pulled for At<T> {
+    fn read() -> Read {
+        Read::placing::<T>()
+    }
+
+    fn pulled(input: ReadInput) -> Result<Self, TaskFailure> {
+        Ok(At {
+            value: handed(&input)?,
+        })
     }
 }
 
@@ -172,6 +205,7 @@ pull_tuple!(A, B);
 pull_tuple!(A, B, C);
 pull_tuple!(A, B, C, D);
 pull_tuple!(A, B, C, D, E);
+pull_tuple!(A, B, C, D, E, F);
 
 #[cfg(test)]
 mod tests {

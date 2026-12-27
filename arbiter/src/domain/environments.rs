@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::domain::check_outcome::CheckOutcome;
+use crate::domain::place::REPOSITORY;
 
 // Every environment the repository's locks prepared before it was judged.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -13,18 +14,19 @@ pub struct Environments {
     pub prepared: Vec<Prepared>,
 }
 
-// One environment as a lock prepared it: the language, the folder holding the
-// lock, each unit it serves, the variables a program run in it is handed,
-// where it links the programs of the packages it holds, by a path from a
-// folder it serves or one of the machine's own, and how its preparation
-// ended, told like any check. A unit no lock holds has no such place.
+// One environment as a lock prepared it, told apart from any machine: the
+// language, the folder holding the lock, each unit it serves, the variables a
+// program run in it is handed, where it links the programs of the packages
+// it holds, by a path from a folder it serves or from the word standing for
+// a folder of the machine's own, and how its preparation ended, told like
+// any check. A unit no lock holds has no such place.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Prepared {
     pub language: String,
     pub folder: PathBuf,
     pub units: Vec<PathBuf>,
     pub variables: BTreeMap<String, String>,
-    pub programs: Option<PathBuf>,
+    pub programs: Option<String>,
     pub outcome: CheckOutcome,
 }
 
@@ -48,13 +50,14 @@ impl Environments {
     }
 
     // The folders a program started in the folder finds programs in ahead
-    // of the machine's own, by their paths on the machine: where each
-    // environment prepared from a lock in the folder or above it links the
-    // programs of its packages, at every folder from the one given up to
-    // the lock's, the nearest first and each once. A package manager
-    // installing beside the code links a program beside the unit standing
-    // on its package or beside the lock, as it sees fit.
-    pub fn ahead(&self, root: &Path, folder: &Path) -> Vec<PathBuf> {
+    // of the machine's own, each from the word standing for the repository
+    // or for a folder of the machine's own: where each environment prepared
+    // from a lock in the folder or above it links the programs of its
+    // packages, at every folder from the one given up to the lock's, the
+    // nearest first and each once. A package manager installing beside the
+    // code links a program beside the unit standing on its package or
+    // beside the lock, as it sees fit.
+    pub fn ahead(&self, folder: &Path) -> Vec<String> {
         let mut ahead = Vec::new();
         for prepared in self.above(folder).into_iter().rev() {
             let Some(programs) = &prepared.programs else {
@@ -63,7 +66,7 @@ impl Environments {
             let served = folder
                 .ancestors()
                 .take_while(|at| at.starts_with(&prepared.folder));
-            for linked in served.map(|at| root.join(at).join(programs)) {
+            for linked in served.map(|at| linked(at, programs)) {
                 if !ahead.contains(&linked) {
                     ahead.push(linked);
                 }
@@ -91,6 +94,19 @@ impl Environments {
         above.sort_by_key(|prepared| prepared.folder.components().count());
         above
     }
+}
+
+// Where an environment serving the folder links its programs: beside the
+// folder, from the repository, unless a word already stands for a folder of
+// the machine's own.
+fn linked(served: &Path, programs: &str) -> String {
+    if programs.starts_with('{') || Path::new(programs).is_absolute() {
+        return programs.to_string();
+    }
+    let beside = Path::new(REPOSITORY).join(served).join(programs);
+    // A folder is one however its path is written.
+    let beside: PathBuf = beside.components().collect();
+    beside.to_string_lossy().into_owned()
 }
 
 #[cfg(test)]
@@ -164,37 +180,40 @@ mod tests {
     #[test]
     fn a_folder_finds_the_programs_of_each_environment_above_it_from_itself_up_to_the_lock() {
         let linking = |language: &str, folder: &str, programs: &str| Prepared {
-            programs: Some(PathBuf::from(programs)),
+            programs: Some(programs.to_string()),
             ..prepared(language, folder, &[])
         };
         let environments = Environments {
             prepared: vec![
-                linking("python", "", "/home/environments/one/bin"),
+                linking("python", "", "{environment python }/bin"),
                 linking("typescript", "web", "modules/.bin"),
                 prepared("typescript", "web/loose", &[]),
             ],
         };
-        let ahead = |folder: &str| environments.ahead(Path::new("/repo"), Path::new(folder));
-        let folders =
-            |folders: &[&str]| -> Vec<PathBuf> { folders.iter().map(PathBuf::from).collect() };
+        let ahead = |folder: &str| environments.ahead(Path::new(folder));
         assert_eq!(
             ahead("web/app/admin"),
-            folders(&[
-                "/repo/web/app/admin/modules/.bin",
-                "/repo/web/app/modules/.bin",
-                "/repo/web/modules/.bin",
-                "/home/environments/one/bin",
-            ]),
+            [
+                "{repository}/web/app/admin/modules/.bin",
+                "{repository}/web/app/modules/.bin",
+                "{repository}/web/modules/.bin",
+                "{environment python }/bin",
+            ],
             "the nearest first, and one of the machine's own once whatever the folder"
         );
-        assert_eq!(ahead("services"), folders(&["/home/environments/one/bin"]));
+        assert_eq!(ahead("services"), ["{environment python }/bin"]);
+        assert_eq!(
+            ahead("web/."),
+            ["{repository}/web/modules/.bin", "{environment python }/bin"],
+            "a folder is one however its path is written"
+        );
         assert_eq!(
             ahead("web/loose"),
-            folders(&[
-                "/repo/web/loose/modules/.bin",
-                "/repo/web/modules/.bin",
-                "/home/environments/one/bin",
-            ]),
+            [
+                "{repository}/web/loose/modules/.bin",
+                "{repository}/web/modules/.bin",
+                "{environment python }/bin",
+            ],
             "a unit no lock holds links nothing of its own"
         );
     }
