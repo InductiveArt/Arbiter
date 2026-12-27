@@ -1,3 +1,4 @@
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -11,6 +12,7 @@ use crate::logic::core::definition::Definition;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::language::Language;
 use crate::logic::core::reader::Reader;
+use crate::logic::core::reading_cache::ReadingCache;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::standing::Standing;
 use crate::logic::core::suppression::Suppression;
@@ -23,8 +25,16 @@ pub trait Pack {
     // What the language is and does, apart from anything it has read.
     fn language(&self) -> &'static dyn Language;
 
-    // Reads one file, keeping its reading; what it offers comes back.
-    fn scan(&mut self, file: &Path, source: &str, standing: Standing) -> Vec<Definition>;
+    // Reads one file, keeping its reading; what it offers comes back. A file
+    // the cache holds as read from this source, at this path and standing,
+    // is not read again.
+    fn scan(
+        &mut self,
+        file: &Path,
+        source: &str,
+        standing: Standing,
+        cache: &mut ReadingCache,
+    ) -> Vec<Definition>;
 
     // Each use read so far, resolved to the definitions it reaches.
     fn resolve(&self, mine: usize, defs: &[Def], root: &Path, repo: &Repo) -> Vec<Edge>;
@@ -81,8 +91,21 @@ impl<R: Reader + 'static> Pack for Packed<R> {
         self.reader
     }
 
-    fn scan(&mut self, file: &Path, source: &str, standing: Standing) -> Vec<Definition> {
-        let Some(read) = self.reader.read(file, source, standing) else {
+    fn scan(
+        &mut self,
+        file: &Path,
+        source: &str,
+        standing: Standing,
+        cache: &mut ReadingCache,
+    ) -> Vec<Definition> {
+        let key = ReadingCache::key(&[
+            self.reader.label().as_bytes(),
+            file.as_os_str().as_bytes(),
+            format!("{standing:?}").as_bytes(),
+            source.as_bytes(),
+        ]);
+        let read = cache.of(key, || self.reader.read(file, source, standing));
+        let Some(read) = read else {
             return Vec::new();
         };
         self.kept.readings.push(read.reading);
@@ -133,6 +156,7 @@ pub fn languages(packs: &[Box<dyn Pack>]) -> Vec<&'static dyn Language> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::path::Path;
 
     use super::Pack;
@@ -143,12 +167,18 @@ mod tests {
     use crate::logic::core::language::Language;
     use crate::logic::core::reader::Read;
     use crate::logic::core::reader::Reader;
+    use crate::logic::core::reading_cache::ReadingCache;
     use crate::logic::core::repository::Repo;
     use crate::logic::core::stance::Stances;
     use crate::logic::core::standing::Standing;
     use crate::logic::core::suppression::Suppression;
     use crate::logic::core::violation::Kind;
     use crate::logic::core::violation::Violation;
+
+    thread_local! {
+        // How many files the thread's test has had read.
+        static READS: Cell<usize> = const { Cell::new(0) };
+    }
 
     // A language holding no law of its own, which reports nothing itself.
     struct Plain;
@@ -171,6 +201,7 @@ mod tests {
         type Reading = ();
 
         fn read(&self, file: &Path, source: &str, _standing: Standing) -> Option<Read<()>> {
+            READS.set(READS.get() + 1);
             let mut read = Read::of(());
             for (at, line) in source.lines().enumerate() {
                 if line == "computed" {
@@ -225,11 +256,18 @@ mod tests {
     #[test]
     fn what_a_reader_saw_is_reported_and_counted_whatever_its_language_holds() {
         let mut pack = Packed::new(&Plain);
-        pack.scan(Path::new("first.txt"), "nothing\n", Standing::Source);
+        let mut cache = ReadingCache::empty();
+        pack.scan(
+            Path::new("first.txt"),
+            "nothing\n",
+            Standing::Source,
+            &mut cache,
+        );
         pack.scan(
             Path::new("second.txt"),
             "plain\ncomputed\nquiet\n",
             Standing::Source,
+            &mut cache,
         );
 
         let (broken, quieted) = shown(&pack);
@@ -241,7 +279,12 @@ mod tests {
     #[test]
     fn what_a_pack_wrote_out_carries_everything_it_kept() {
         let mut first = Packed::new(&Plain);
-        first.scan(Path::new("only.txt"), "computed\nquiet\n", Standing::Source);
+        first.scan(
+            Path::new("only.txt"),
+            "computed\nquiet\n",
+            Standing::Source,
+            &mut ReadingCache::empty(),
+        );
         let written = first.written().expect("what was kept writes out");
 
         let mut second = Packed::new(&Plain);
@@ -249,5 +292,32 @@ mod tests {
 
         assert_eq!(shown(&second), shown(&first));
         assert_eq!(shown(&second).0, ["only.txt:1 hidden-name"]);
+    }
+
+    #[test]
+    fn a_file_is_read_again_only_when_its_path_its_source_or_its_standing_is_another() {
+        let source = "computed\nquiet\n";
+        let mut cache = ReadingCache::empty();
+        let mut first = Packed::new(&Plain);
+        first.scan(Path::new("only.txt"), source, Standing::Source, &mut cache);
+        assert_eq!(READS.get(), 1);
+
+        let mut second = Packed::new(&Plain);
+        second.scan(Path::new("only.txt"), source, Standing::Source, &mut cache);
+        assert_eq!(READS.get(), 1, "the reading kept is handed back");
+        assert_eq!(shown(&second), shown(&first));
+        assert_eq!(shown(&second).0, ["only.txt:1 hidden-name"]);
+
+        second.scan(Path::new("other.txt"), source, Standing::Source, &mut cache);
+        assert_eq!(READS.get(), 2, "a reading names its file");
+        second.scan(
+            Path::new("only.txt"),
+            "quiet\n",
+            Standing::Source,
+            &mut cache,
+        );
+        assert_eq!(READS.get(), 3);
+        second.scan(Path::new("only.txt"), source, Standing::Rooted, &mut cache);
+        assert_eq!(READS.get(), 4, "a standing has a file read its own way");
     }
 }

@@ -17,6 +17,7 @@ use crate::logic::core::generated::origin;
 use crate::logic::core::generated::Origin;
 use crate::logic::core::pack::languages;
 use crate::logic::core::pack::Pack;
+use crate::logic::core::reading_cache::ReadingCache;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::standing::Standing;
 use crate::logic::core::unit_use::UnitUse;
@@ -51,7 +52,8 @@ pub fn graph(asked: &str, packs: Vec<Box<dyn Pack>>) -> Result<Graph, String> {
         .map_err(|_| format!("no folder at {asked}"))?;
     let repo = units::scan(&root, &languages(&packs))?;
     let scan_seconds = clock.elapsed().as_secs_f64();
-    let mut found = read(root, repo, packs);
+    let mut cache = ReadingCache::kept_in(&ReadingCache::place(&root));
+    let mut found = read(root, repo, packs, &mut cache);
     found.scan_seconds = scan_seconds;
     Ok(found)
 }
@@ -59,8 +61,14 @@ pub fn graph(asked: &str, packs: Vec<Box<dyn Pack>>) -> Result<Graph, String> {
 // The repository read into the graph: every file a language handles read for
 // what it defines and uses, then each use resolved to what it reaches. What
 // the user states of the repository that no file shows enters here, so every
-// law reads it as it reads the rest.
-pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Graph {
+// law reads it as it reads the rest. A file the cache holds as read is not
+// read again.
+pub fn read(
+    root: PathBuf,
+    mut repo: Repo,
+    mut packs: Vec<Box<dyn Pack>>,
+    cache: &mut ReadingCache,
+) -> Graph {
     let clock = std::time::Instant::now();
     let languages = languages(&packs);
     repo.stated = stated_uses(&root, &repo);
@@ -104,7 +112,7 @@ pub fn read(root: PathBuf, mut repo: Repo, mut packs: Vec<Box<dyn Pack>>) -> Gra
             });
         }
         marked.extend(mark(&source).map(|mark| (file.clone(), mark)));
-        for mut read in packs[index].scan(file, &source, standing) {
+        for mut read in packs[index].scan(file, &source, standing, cache) {
             read.self_used |= standing == Standing::Generated
                 || conventions::taken(&held, index, unit, &read.marks);
             defs.push(Def::placed(read, file.clone(), unit, index));
