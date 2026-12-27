@@ -123,6 +123,7 @@ mod tests {
     use std::collections::HashSet;
 
     use super::languages;
+    use crate::domain::ecosystem::WORKERS;
     use crate::logic::core::ecosystems::ecosystems;
     use crate::logic::core::rule::PER_LANGUAGE;
     use crate::logic::core::toolchains::provider;
@@ -191,6 +192,28 @@ mod tests {
                 language.label()
             );
         }
+    }
+
+    // Planning hands workers to the run of a unit's tests alone, in the
+    // place of the word standing for their number.
+    #[test]
+    fn a_check_taking_workers_is_the_run_of_the_tests_and_has_a_word_for_their_number() {
+        let records = ecosystems(&languages()).expect("the records read");
+        let taking: Vec<(&str, &str)> = records
+            .iter()
+            .flat_map(|record| record.tools.iter().map(move |tool| (record, tool)))
+            .filter_map(|(record, tool)| {
+                let words = tool.workers.as_ref()?;
+                assert!(
+                    tool.runs_tests && words.iter().any(|word| word.contains(WORKERS)),
+                    "{} of {} takes workers no unit's entry reaches",
+                    tool.name,
+                    record.name
+                );
+                Some((record.name.as_str(), tool.name.as_str()))
+            })
+            .collect();
+        assert_eq!(taking, [("python", "test_python")]);
     }
 
     #[test]

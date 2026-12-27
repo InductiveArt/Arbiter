@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -44,8 +45,9 @@ pub struct Declaration {
 
 // What a unit's entry says of the run of its tests: the words setting up the
 // system they need, started before them, the words tearing it down, started
-// after them whatever happened, and the variables all three are started
-// with.
+// after them whatever happened, the variables all three are started with,
+// and how many workers run the tests side by side, where no test of the
+// unit leans on what another leaves or holds.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Tests {
@@ -53,6 +55,7 @@ pub struct Tests {
     pub teardown: Option<Spanned<Vec<String>>>,
     #[serde(default)]
     pub environment_variables: BTreeMap<String, Spanned<String>>,
+    pub workers: Option<Spanned<NonZeroU32>>,
 }
 
 #[derive(Deserialize)]
@@ -78,8 +81,8 @@ pub fn declared(root: &Path) -> Result<BTreeMap<String, Declaration>, Broken> {
 
 // One thing a unit's entry says that the gate takes on the user's word, at
 // the line saying it: who the unit serves, what its tests need, a unit it
-// runs, the words setting its tests up or tearing them down, joined, or a
-// variable they are given, as `NAME=value`.
+// runs, the words setting its tests up or tearing them down, joined, a
+// variable they are given, as `NAME=value`, or how many workers run them.
 pub struct Said {
     pub unit: String,
     pub word: Word,
@@ -124,6 +127,7 @@ fn words(root: &Path) -> Result<Vec<Said>, Broken> {
             setup,
             teardown,
             environment_variables,
+            workers,
         }) = tests
         else {
             continue;
@@ -146,6 +150,14 @@ fn words(root: &Path) -> Result<Vec<Said>, Broken> {
                 word: Word::EnvironmentVariables,
                 line: lines.at(value.span().start),
                 what: format!("{name}={}", value.into_inner()),
+            });
+        }
+        if let Some(workers) = workers {
+            said.push(Said {
+                unit: unit.clone(),
+                word: Word::Workers,
+                line: lines.at(workers.span().start),
+                what: workers.into_inner().to_string(),
             });
         }
     }

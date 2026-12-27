@@ -84,12 +84,20 @@ fn instances(found: &Graph) -> Vec<Finding> {
             }
         }
     }
-    let around = [Word::Setup, Word::Teardown, Word::EnvironmentVariables];
-    let mut set_up: BTreeMap<String, Vec<Said>> = BTreeMap::new();
-    for said in around.into_iter().flat_map(|word| said(&found.root, word)) {
-        set_up.entry(said.unit.clone()).or_default().push(said);
+    let of_the_run = [
+        Word::Setup,
+        Word::Teardown,
+        Word::EnvironmentVariables,
+        Word::Workers,
+    ];
+    let mut entries: BTreeMap<String, Vec<Said>> = BTreeMap::new();
+    for said in of_the_run
+        .into_iter()
+        .flat_map(|word| said(&found.root, word))
+    {
+        entries.entry(said.unit.clone()).or_default().push(said);
     }
-    for (name, words) in &set_up {
+    for (name, words) in &entries {
         let Some(unit) =
             (0..found.repo.units.len()).find(|unit| found.repo.unit_name(*unit) == *name)
         else {
@@ -101,7 +109,7 @@ fn instances(found: &Graph) -> Vec<Finding> {
                 Path::new(DECLARATIONS.file),
                 line,
                 "stale-unit-declaration",
-                format!("{name} says how its tests are set up and {lack}"),
+                format!("{name} says how its tests are run and {lack}"),
             ));
         };
         let named = |word: Word| words.iter().find(|said| said.word == word);

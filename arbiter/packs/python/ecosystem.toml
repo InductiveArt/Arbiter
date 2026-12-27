@@ -20,9 +20,11 @@ start = ["uvx", "ruff@0.17.1"]
 name = "basedpyright"
 start = ["uv", "run", "--no-sync", "--with", "basedpyright==1.40.2", "basedpyright"]
 
+# pytest is started with the plugin running tests in workers, which stays
+# idle in a unit stating none.
 [[pin]]
 name = "pytest"
-start = ["uv", "run", "--no-sync", "--with", "pytest==9.1.1", "pytest"]
+start = ["uv", "run", "--no-sync", "--with", "pytest==9.1.1", "--with", "pytest-xdist==3.9.0", "pytest"]
 
 # The adapter: what holds a Python unit to the bar, in the order run.
 [[check]]
@@ -45,11 +47,16 @@ tool = "check_python_types"
 run = ["{basedpyright}"]
 prepared = true
 
+# pytest runs a unit's tests one after another in one process. A unit whose
+# entry states the workers of its tests has them run side by side in that
+# many processes, which is sound only where no test leans on what another
+# leaves or holds: the gate cannot see that, so the unit's entry says it.
 [[check]]
 tool = "test_python"
 run = ["{pytest}", "-q"]
 prepared = true
 runs_tests = true
+workers = ["-n", "{workers}"]
 
 # A unit's environment, prepared from its lock or its workspace's before the
 # unit is judged: every package the lock names, every group included, in a

@@ -43,6 +43,11 @@ const UNITS_SEED: &str = "\
 # setup = [\"docker\", \"compose\", \"up\", \"--build\", \"--wait\"]
 # teardown = [\"docker\", \"compose\", \"down\", \"--volumes\"]
 # environment_variables = { PLATFORM_URL = \"http://localhost:8080\" }
+# # Its tests run side by side in this many workers, where the language's
+# # test program runs them one after another: python today. That is sound
+# # only where no test leans on what another leaves or holds, a file, a
+# # port, a row; the gate cannot see it, so the ledger counts the entry.
+# workers = 4
 #
 # [units.\"libs/example\".inner.\"src/api\"]
 # # Inside the unit the same two consents apply to a folder or a file, and a

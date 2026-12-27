@@ -9,6 +9,7 @@ use task_runner::record::task_failure::TaskFailure;
 use toml::Spanned;
 
 use crate::domain::ecosystem::Ecosystem;
+use crate::domain::ecosystem::WORKERS;
 use crate::domain::environments::Environments;
 use crate::domain::folder::Folder;
 use crate::domain::found_units::FoundUnits;
@@ -57,11 +58,13 @@ pub fn plan_unit_checks_task() -> Task {
          record says holds tests that are not hermetic, as the program running it there, \
          handed the configs its words point at, each naming the files generators wrote in \
          the unit where it has a line for them, the unit's input cone, and for a tool needing \
-         it the environment prepared for the unit, with the reader of what it prints and the \
-         program printing its root when it has them, then each program a language holds a \
-         unit to what it must not drift from by, and a note for each unit an ecosystem plans \
-         nothing in, a language cannot hold yet, whose environment could not be prepared, or \
-         whose tests are left unrun; it starts nothing",
+         it the environment prepared for the unit, and for the run of its tests the workers the \
+         unit's entry states where the tool takes any, with the reader of what it prints and \
+         the program printing its root when it has them, then each program a language holds \
+         a unit to what it must not drift from by, and a note for each unit an ecosystem \
+         plans nothing in, a language cannot hold yet, whose environment could not be \
+         prepared, whose tests are left unrun, or stating workers its tool takes none of; it \
+         starts nothing",
     )
 }
 
@@ -73,7 +76,9 @@ pub fn plan_unit_checks_task() -> Task {
 // itself: run without it, the tool would only report what is missing. The
 // run of a unit's tests is left out where the user's record says they are
 // not hermetic: started from the tree alone, it would only report what they
-// need and the tree does not hold.
+// need and the tree does not hold. It is given the workers the unit's entry
+// states where its tool takes any, and a tool taking none runs the tests as
+// it does, which a note says.
 fn plan_unit_checks(
     context: &mut TaskContext,
     folder: &Folder,
@@ -104,6 +109,7 @@ fn plan_unit_checks(
     });
     let mut checks = Vec::new();
     let mut waiting = Vec::new();
+    let mut unspread = Vec::new();
     let mut unrun = Vec::new();
     for ecosystem in ecosystems {
         let held: Vec<&Unit> = units
@@ -202,6 +208,19 @@ fn plan_unit_checks(
                             .entry(name.clone())
                             .or_insert_with(|| value.get_ref().clone());
                     }
+                    match (&tests.workers, &tool.workers) {
+                        (Some(stated), Some(words)) => {
+                            let stated = stated.get_ref().to_string();
+                            let added = words.iter().map(|word| word.replace(WORKERS, &stated));
+                            subprocess.arguments.extend(added);
+                        }
+                        (Some(_), None) => unspread.push(format!(
+                            "{} states the workers of its tests, and {} takes none",
+                            shown(&unit.path),
+                            tool.name
+                        )),
+                        (None, _) => {}
+                    }
                 }
                 checks.push(UnitCheck {
                     check: tool.name.clone(),
@@ -215,6 +234,7 @@ fn plan_unit_checks(
     }
     let mut notes = unplanned(units, ecosystems);
     notes.extend(waiting);
+    notes.extend(unspread);
     for drift in crate::logic::packs::drift_checks(&folder.path, units, environments, &mut notes) {
         checks.push(UnitCheck {
             check: drift.check.check.to_string(),
@@ -909,6 +929,65 @@ mod tests {
                 ),
             ],
             "the entry names a program as a script of the unit does, and no other tool is handed any"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_run_of_a_unit_s_tests_is_given_the_workers_its_entry_states_where_its_tool_takes_any() {
+        let root = env::temp_dir().join(format!("arbiter-plan-workers-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join(".arbiter")).expect("a folder is made");
+        fs::write(
+            root.join(".arbiter/units.toml"),
+            "[units.spread.tests]\nworkers = 4\n[units.web.tests]\nworkers = 2\n",
+        )
+        .expect("a file is written");
+        let mut ecosystems = vec![
+            ecosystem(
+                "python",
+                &[
+                    ("lint_python", &["ruff"]),
+                    ("test_python", &["pytest", "-q"]),
+                ],
+                &[],
+            ),
+            ecosystem("typescript", &[("test_typescript", &["vitest"])], &[]),
+        ];
+        ecosystems[0].tools[0].workers = Some(words(&["--jobs={workers}"]));
+        ecosystems[0].tools[1].runs_tests = true;
+        ecosystems[0].tools[1].workers = Some(words(&["-n", "{workers}"]));
+        ecosystems[1].tools[0].runs_tests = true;
+        let units = units(&[
+            ("spread", &[("python", false)]),
+            ("serial", &[("python", false)]),
+            ("web", &[("typescript", false)]),
+        ]);
+
+        let planned = plan_unit_checks(
+            &mut context(),
+            &Folder { path: root.clone() },
+            &units,
+            &ecosystems,
+            &cones(&units),
+            &Environments::default(),
+        )
+        .expect("the checks are planned");
+
+        assert_eq!(
+            told(&planned.checks),
+            [
+                line("lint_python in spread", "spread", "ruff"),
+                line("lint_python in serial", "serial", "ruff"),
+                line("test_python in spread", "spread", "pytest -q -n 4"),
+                line("test_python in serial", "serial", "pytest -q"),
+                line("test_typescript in web", "web", "vitest"),
+            ],
+            "only the run of the tests is given workers, and only in a unit stating them"
+        );
+        assert_eq!(
+            planned.notes,
+            ["web states the workers of its tests, and test_typescript takes none"]
         );
         let _ = fs::remove_dir_all(&root);
     }
