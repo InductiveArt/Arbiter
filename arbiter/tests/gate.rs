@@ -408,7 +408,8 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          read_graph\n  \
          the units found read into the graph: every file a language handles read for what it \
          defines and uses, each use resolved to the definitions it reaches, written out with \
-         each language's readings\n  \
+         each language's readings; a file read by a run before from the same source is not \
+         read again\n  \
          reads   Folder, FoundUnits\n  \
          leaves  GraphData\n  \
          limits  no time limit, one attempt, computed every run\n\

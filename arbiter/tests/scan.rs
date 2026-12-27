@@ -376,6 +376,55 @@ fn a_fixing_run_reads_what_its_repairs_leave() {
 }
 
 #[test]
+fn a_file_a_gate_read_is_not_read_again_until_it_changes_or_a_cold_gate_reads_every_file_anew() {
+    let root = std::env::temp_dir().join(format!("arbiter-kept-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("the folder is writable");
+    let computed = "import importlib\n\nimportlib.import_module(\"demo.\" + \"kind\")\n";
+    fs::write(root.join("load.py"), computed).expect("the folder is writable");
+    let asked = root.to_string_lossy().to_string();
+    let gated = arbiter::gate::run::root(&asked).expect("the folder exists");
+    let named = |cold: bool| -> bool {
+        let prepared =
+            arbiter::gate::environments::prepared(&gated).expect("the environments are prepared");
+        arbiter::gate::run::run(&gated, &prepared, false, cold, runner())
+            .expect("the gate runs")
+            .findings
+            .iter()
+            .any(|finding| finding.rule.as_deref() == Some("hidden-name"))
+    };
+    let kept = arbiter::logic::core::reading_cache::ReadingCache::place(&gated);
+    // Each reading kept is written over as a file that left nothing.
+    let emptied = || {
+        let text = fs::read_to_string(&kept).expect("the readings are kept");
+        let lines: Vec<String> = text
+            .lines()
+            .map(|line| match line.split_once('\t') {
+                Some((key, _)) => format!("{key}\tnull"),
+                None => line.to_string(),
+            })
+            .collect();
+        assert!(lines.len() > 1, "the gate kept a reading: {text}");
+        fs::write(&kept, lines.join("\n") + "\n").expect("the readings are written");
+    };
+
+    assert!(named(false), "the computed import is read and named");
+    emptied();
+    assert!(
+        !named(false),
+        "the file is not read again: what was kept of it stands"
+    );
+    emptied();
+    fs::write(root.join("load.py"), format!("{computed}\n")).expect("the folder is writable");
+    assert!(named(false), "a file that changed is read again");
+    emptied();
+    assert!(named(true), "a cold gate reads every file anew");
+    assert!(named(false), "and keeps what it read");
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_computed_python_import_is_named_and_a_literal_reaches() {
     let root = std::env::temp_dir().join(format!("arbiter-load-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);

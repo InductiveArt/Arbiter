@@ -30,6 +30,7 @@ pub mod pack;
 pub mod paths;
 pub mod prose;
 pub mod reader;
+pub mod reading_cache;
 pub mod reference;
 pub mod repository;
 pub mod rule;

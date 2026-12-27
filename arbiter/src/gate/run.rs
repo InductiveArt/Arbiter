@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -13,6 +14,7 @@ use crate::domain::repairs::Repairs;
 use crate::gate::environments::placed;
 use crate::gate::plans;
 use crate::gate::store;
+use crate::logic::core::reading_cache::ReadingCache;
 use crate::report::gate_run::GateRun;
 use crate::report::of_plan;
 
@@ -54,6 +56,11 @@ pub fn run(
         )
     })?;
     let runner = if cold { runner.cold() } else { runner };
+    // A cold gate reads nothing a run before it kept, a file's reading
+    // among it: the gate's own run keeps them anew.
+    if cold {
+        let _ = fs::remove_file(ReadingCache::place(folder));
+    }
     let repaired = if fixing {
         let (record, values) = ran(&runner, plans::repairs(), folder, &store, environments)?;
         let repairs = values.get::<Repairs>().ok_or_else(|| unfinished(&record))?;

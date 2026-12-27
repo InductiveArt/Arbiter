@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use serde::de::DeserializeOwned;
+use serde::Deserialize;
 use serde::Serialize;
 
 use crate::domain::finding::Finding;
@@ -15,7 +16,9 @@ use crate::logic::core::violation::Violation;
 
 // One file as its reader leaves it: the reading only its language
 // understands, and beside it what every language hands the core alike, which
-// no language carries or reports itself.
+// no language carries or reports itself. Written out whole, so a file that
+// has not changed is not read again.
+#[derive(Serialize, Deserialize)]
 pub struct Read<Reading> {
     pub reading: Reading,
     // What the file offers, when its standing lets it offer.
