@@ -35,6 +35,22 @@ echo "<the sha256 the release page shows>  arbiter.tar.gz" | sha256sum --check
 tar -xzf arbiter.tar.gz -C /usr/local/bin
 ```
 
+A CI gates warm when it keeps the store and arbiter's home from one run to
+the next: a program is replayed only under the same arbiter and an unchanged
+input cone, so a run starts what the change reaches and nothing else. The
+store is kept whole, and anew by every run, so the key names the run and the
+newest one before it is restored. On GitHub:
+
+```
+- uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+  with:
+    path: |
+      .arbiter/warm
+      ~/.arbiter
+    key: arbiter-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+    restore-keys: arbiter-${{ runner.os }}-
+```
+
 A release is main's doing. Main takes a change by pull request alone; the
 request, then main once it is merged, is held to the gate by the arbiter it
 builds, and a merge whose version no release holds yet is built, checked and
