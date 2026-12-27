@@ -51,6 +51,10 @@ pub const OUTPUT: &str = "dist";
 
 pub const OUTPUTS: &[&str] = &["node_modules", OUTPUT];
 
+// What npm looks for by name up the folders; a `package.json` above a unit
+// is its workspace's.
+pub const SETTINGS: &[&str] = &["package.json", ".npmrc"];
+
 pub const AXIOMS: &[&str] = &["node", "npx"];
 
 pub const ADAPTER: &str = include_str!("../../../../packs/typescript/ecosystem.toml");

@@ -437,9 +437,9 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          limits  no time limit, one attempt, computed every run\n\
          \n\
          digest_unit_cones\n  \
-         each unit's input cone as one digest: its own files, the files of every unit it stands \
-         on through the graph, each file in a folder above it, and every lockfile, each file by \
-         its path and content\n  \
+         each unit's input cone as one digest: its own files and each setting and lockfile in a \
+         folder above it, and the same of every unit it stands on through the graph, each file \
+         by its path and content\n  \
          reads   GraphData\n  \
          leaves  Vec<UnitCone>\n  \
          limits  no time limit, one attempt, computed every run\n\

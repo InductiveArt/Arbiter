@@ -64,7 +64,19 @@ pub const LOCKFILES: &[&str] = &["Cargo.lock"];
 
 pub const OUTPUTS: &[&str] = &["target"];
 
-pub const SETTINGS: &[&str] = &[".cargo"];
+// What cargo, rustup, rustfmt and clippy each look for by name up the
+// folders; a `Cargo.toml` above a unit is its workspace's.
+pub const SETTINGS: &[&str] = &[
+    ".cargo/config.toml",
+    ".cargo/config",
+    "rust-toolchain.toml",
+    "rust-toolchain",
+    "rustfmt.toml",
+    ".rustfmt.toml",
+    "clippy.toml",
+    ".clippy.toml",
+    "Cargo.toml",
+];
 
 pub const AXIOMS: &[&str] = &["cargo"];
 

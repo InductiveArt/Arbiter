@@ -9,6 +9,7 @@ use crate::domain::found_units::FoundUnits;
 use crate::domain::marker::Marker;
 use crate::domain::unit::Unit;
 use crate::logic::core::ecosystems::ecosystems;
+use crate::logic::core::language::settings_folders;
 use crate::logic::core::language::Language;
 use crate::logic::core::listing::committed::committed;
 use crate::logic::core::listing::list;
@@ -23,12 +24,14 @@ pub fn find(root: &Path, languages: &[&dyn Language]) -> Result<FoundUnits, Stri
         .iter()
         .flat_map(|language| language.outputs().iter().copied())
         .collect();
-    let settings: Vec<&str> = languages
-        .iter()
-        .flat_map(|language| language.settings().iter().copied())
-        .collect();
     let carried = committed(root);
-    let listing = list(root, &outputs, &settings, &carried, &mut || Ok(()))?;
+    let listing = list(
+        root,
+        &outputs,
+        &settings_folders(languages),
+        &carried,
+        &mut || Ok(()),
+    )?;
     let markers = read_markers(
         root,
         &listing.files,
@@ -43,6 +46,7 @@ pub fn find(root: &Path, languages: &[&dyn Language]) -> Result<FoundUnits, Stri
 
 // The repository the graph reads, built from the units found: their files,
 // and what a law asks of the files by name: the manifests and the lockfiles.
+// A setting is a file ending in a path a language's programs look for.
 pub fn repo(found: FoundUnits, languages: &[&dyn Language]) -> Repo {
     let lockfiles: HashSet<&str> = languages
         .iter()
@@ -70,6 +74,16 @@ pub fn repo(found: FoundUnits, languages: &[&dyn Language]) -> Repo {
         lockfiles: files
             .iter()
             .filter(|file| named(file, &lockfiles))
+            .cloned()
+            .collect(),
+        settings: files
+            .iter()
+            .filter(|file| {
+                languages
+                    .iter()
+                    .flat_map(|language| language.settings())
+                    .any(|setting| file.ends_with(setting))
+            })
             .cloned()
             .collect(),
         manifests: manifests.into_iter().collect(),

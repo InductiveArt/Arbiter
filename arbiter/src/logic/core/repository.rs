@@ -19,6 +19,8 @@ pub struct Repo {
     pub files: Vec<PathBuf>,
     pub manifests: Vec<PathBuf>,
     pub lockfiles: Vec<PathBuf>,
+    // Each file a language's programs look for by name up the folders.
+    pub settings: Vec<PathBuf>,
     // Folders holding their own .arbiter: other repositories, gated from
     // their own root. The scan names each one and judges nothing in it.
     pub foreign: Vec<ForeignRepository>,
