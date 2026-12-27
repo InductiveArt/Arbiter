@@ -500,6 +500,50 @@ fn a_buf_workspace_is_the_unit_its_modules_are_checked_in() {
 }
 
 #[test]
+fn a_file_a_language_s_programs_look_for_by_name_is_a_setting_wherever_it_stands() {
+    let root = std::env::temp_dir().join(format!("arbiter-settings-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    for (file, content) in [
+        ("README.md", ""),
+        ("rust-toolchain.toml", ""),
+        (".cargo/config.toml", ""),
+        (".cache/config.toml", ""),
+        ("system/README.md", ""),
+        ("system/pyproject.toml", ""),
+        ("system/items/pyproject.toml", ""),
+        ("system/items/tests/conftest.py", ""),
+        ("web/package.json", "{}"),
+        ("web/notes/config.toml", ""),
+    ] {
+        let file = root.join(file);
+        fs::create_dir_all(file.parent().expect("a file sits in a folder"))
+            .expect("the folder is writable");
+        fs::write(file, content).expect("the folder is writable");
+    }
+    let root = fs::canonicalize(&root).expect("the folder resolves");
+    let repo = arbiter::logic::core::units::scan(&root, &arbiter::logic::packs::languages())
+        .expect("the folder is scanned");
+    let settings: Vec<String> = repo
+        .settings
+        .iter()
+        .map(|file| file.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        settings,
+        [
+            ".cargo/config.toml",
+            "rust-toolchain.toml",
+            "system/items/pyproject.toml",
+            "system/items/tests/conftest.py",
+            "system/pyproject.toml",
+            "web/package.json",
+        ],
+        "a name is a setting where a program looks for it, and a page beside it is none"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_cargo_workspace_without_a_package_is_a_container() {
     let manifest = "Cargo.toml";
     assert!(lists_members(

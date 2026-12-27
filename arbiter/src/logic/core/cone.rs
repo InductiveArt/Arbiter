@@ -10,14 +10,15 @@ use crate::logic::core::edge::Edge;
 use crate::logic::core::graph::unit_uses;
 use crate::logic::core::repository::Repo;
 
-// Each unit's input cone, in the order the units stand: its own files, the
-// files of every unit it stands on through the graph, however far, each file
-// standing in a folder above its own, and every lockfile, each file by its
-// path and the digest of its content. A program started in the unit looks
-// for its settings up the folders, whatever a file there is named, so a
-// result stands on each one. A repository of its own counts as one file of
-// the unit holding its folder: data the unit's checks may read. Nothing is
-// read from disk: the listing already holds each digest.
+// Each unit's input cone, in the order the units stand: what the unit holds
+// and what every unit it stands on through the graph holds, however far. A
+// unit holds its own files and each setting and lockfile standing in a
+// folder above its own, each file by its path and the digest of its content:
+// a program started in the unit looks for its settings and its lock by name
+// up the folders, so a result stands on each one found there and on none
+// beside. A repository of its own counts as one file of the unit holding its
+// folder: data the unit's checks may read. Nothing is read from disk: the
+// listing already holds each digest.
 pub fn cones(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitCone> {
     let listed: BTreeMap<&Path, &str> = repo
         .units
@@ -25,40 +26,42 @@ pub fn cones(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitCone> {
         .flat_map(|unit| unit.files.iter())
         .map(|file| (file.path.as_path(), file.digest.as_str()))
         .collect();
-    let mut locks = Digest::new();
-    for lock in &repo.lockfiles {
-        locks.eat(lock.to_string_lossy().as_bytes());
-        locks.eat(
+    let mut standing: BTreeMap<&Path, Digest> = BTreeMap::new();
+    for found in repo.settings.iter().chain(&repo.lockfiles) {
+        let folder = standing.entry(stands_in(found)).or_default();
+        folder.eat(found.to_string_lossy().as_bytes());
+        folder.eat(
             listed
-                .get(lock.as_path())
+                .get(found.as_path())
                 .copied()
                 .unwrap_or_default()
                 .as_bytes(),
         );
     }
-    let locks = locks.hex();
-    let mut standing: BTreeMap<&Path, Digest> = BTreeMap::new();
-    for (file, content) in &listed {
-        let folder = standing.entry(stands_in(file)).or_default();
-        folder.eat(file.to_string_lossy().as_bytes());
-        folder.eat(content.as_bytes());
-    }
-    let own: Vec<String> = (0..repo.units.len()).map(|at| own(repo, at)).collect();
+    let held: Vec<String> = repo
+        .units
+        .iter()
+        .enumerate()
+        .map(|(at, unit)| {
+            let mut digest = Digest::new();
+            digest.eat(own(repo, at).as_bytes());
+            for above in unit.path.ancestors().skip(1) {
+                if let Some(folder) = standing.get(above) {
+                    digest.eat(folder.hex().as_bytes());
+                }
+            }
+            digest.hex()
+        })
+        .collect();
     let reach = stands_on(repo, defs, edges);
     repo.units
         .iter()
         .enumerate()
         .map(|(at, unit)| {
             let mut digest = Digest::new();
-            digest.eat(locks.as_bytes());
-            digest.eat(own[at].as_bytes());
+            digest.eat(held[at].as_bytes());
             for &other in &reach[at] {
-                digest.eat(own[other].as_bytes());
-            }
-            for above in unit.path.ancestors().skip(1) {
-                if let Some(folder) = standing.get(above) {
-                    digest.eat(folder.hex().as_bytes());
-                }
+                digest.eat(held[other].as_bytes());
             }
             UnitCone {
                 unit: unit.path.clone(),
@@ -173,7 +176,15 @@ mod tests {
         Repo {
             units,
             files: files.iter().map(|(file, _)| PathBuf::from(file)).collect(),
-            lockfiles: vec![PathBuf::from("Cargo.lock")],
+            lockfiles: vec![
+                PathBuf::from("Cargo.lock"),
+                PathBuf::from("a/deep/Cargo.lock"),
+            ],
+            settings: files
+                .iter()
+                .map(|(file, _)| PathBuf::from(file))
+                .filter(|file| file.extension().is_some_and(|kind| kind == "toml"))
+                .collect(),
             ..Repo::default()
         }
     }
@@ -197,20 +208,22 @@ mod tests {
         }
     }
 
-    const FILES: [(&str, &str); 9] = [
+    const FILES: [(&str, &str); 11] = [
         (".cargo/config.toml", "c1"),
         ("Cargo.lock", "l1"),
+        ("README.md", "m1"),
         ("rust-toolchain.toml", "r1"),
         ("src/top.rs", "t1"),
         ("a/rustfmt.toml", "f1"),
         ("a/src/a.rs", "a1"),
+        ("a/deep/Cargo.lock", "l2"),
         ("a/deep/src/d.rs", "d1"),
         ("b/.cargo/config.toml", "c2"),
         ("b/src/b.rs", "b1"),
     ];
 
     // The files with one of them changed.
-    fn edited(file: &str) -> [(&'static str, &'static str); 9] {
+    fn edited(file: &str) -> [(&'static str, &'static str); 11] {
         let mut after = FILES;
         for entry in &mut after {
             if entry.0 == file {
@@ -295,11 +308,16 @@ mod tests {
     }
 
     #[test]
-    fn what_stands_in_a_folder_above_a_unit_is_in_its_cone() {
+    fn a_setting_in_a_folder_above_a_unit_is_in_its_cone() {
         assert_eq!(
             changed("rust-toolchain.toml"),
             [true, true, true, true],
             "a program started in a unit reads settings from each folder above it"
+        );
+        assert_eq!(
+            changed("README.md"),
+            [true, false, false, false],
+            "a file no program looks for by its name is its own unit's alone"
         );
         assert_eq!(
             changed("a/rustfmt.toml"),
@@ -355,8 +373,38 @@ mod tests {
     }
 
     #[test]
-    fn a_lockfile_is_in_every_cone() {
-        assert_eq!(changed("Cargo.lock"), [true, true, true, true]);
+    fn a_lockfile_is_in_the_cone_of_each_unit_under_its_folder_and_of_each_standing_on_one() {
+        assert_eq!(
+            changed("Cargo.lock"),
+            [true, true, true, true],
+            "the lock above every unit resolves for every one"
+        );
+        assert_eq!(
+            changed("a/deep/Cargo.lock"),
+            [true, true, true, false],
+            "a lock resolves nothing for a unit beside its folder that stands on none under it"
+        );
+    }
+
+    #[test]
+    fn a_unit_stands_on_what_is_above_each_unit_it_stands_on() {
+        let runs_deep = |files: &[(&str, &str)]| -> String {
+            let repo = Repo {
+                stated: vec![UnitUse {
+                    user: 3,
+                    owner: 2,
+                    file: PathBuf::from(".arbiter/units.toml"),
+                    line: 2,
+                }],
+                ..repo(files)
+            };
+            cones(&repo, &[], &[]).remove(3).digest
+        };
+        assert_ne!(
+            runs_deep(&FILES),
+            runs_deep(&edited("a/rustfmt.toml")),
+            "the unit `b` runs is started under the settings above it"
+        );
     }
 
     #[test]

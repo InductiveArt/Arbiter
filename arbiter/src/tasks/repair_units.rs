@@ -26,7 +26,7 @@ use crate::domain::unit::Unit;
 use crate::logic::core::listing::list;
 use crate::logic::core::repository::is_test;
 use crate::logic::packs::outputs;
-use crate::logic::packs::settings;
+use crate::logic::packs::settings_folders;
 use crate::tasks::list_regenerations::regenerations;
 use crate::tasks::repair_units::fix_tools::fix_tools;
 use crate::tasks::repair_units::mend_files::mend_files;
@@ -95,7 +95,7 @@ fn listed(context: &mut TaskContext, folder: &Path) -> Result<Vec<File>, TaskFai
     let listing = list(
         folder,
         &outputs(),
-        &settings(),
+        &settings_folders(),
         &BTreeSet::new(),
         &mut || context.checkpoint().map_err(|failure| failure.reason),
     )

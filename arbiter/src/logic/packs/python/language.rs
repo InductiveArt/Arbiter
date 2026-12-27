@@ -55,6 +55,21 @@ pub const LOCKFILES: &[&str] = &["uv.lock"];
 
 pub const OUTPUTS: &[&str] = &["__pycache__"];
 
+// What uv, pytest and the type checker each look for by name up the
+// folders; a `pyproject.toml` above a unit is its workspace's, and pytest
+// reads each `conftest.py` on its way down to a test.
+pub const SETTINGS: &[&str] = &[
+    "pyproject.toml",
+    "uv.toml",
+    ".python-version",
+    "pytest.ini",
+    ".pytest.ini",
+    "tox.ini",
+    "setup.cfg",
+    "conftest.py",
+    "pyrightconfig.json",
+];
+
 pub const AXIOMS: &[&str] = &["uv"];
 
 pub const ADAPTER: &str = include_str!("../../../../packs/python/ecosystem.toml");

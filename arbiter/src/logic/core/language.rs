@@ -98,9 +98,9 @@ pub trait Language {
         &[]
     }
 
-    // Folders named by a leading dot that the ecosystem's programs read
-    // settings from, wherever one stands at or above the folder a program is
-    // started in: read as any other folder.
+    // The files the ecosystem's programs look for by name in each folder
+    // from the one they are started in upward, each by its path from such a
+    // folder: a result stands on every one found above its unit.
     fn settings(&self) -> &'static [&'static str] {
         &[]
     }
@@ -189,6 +189,17 @@ pub trait Language {
         let _ = (root, repo);
         HashMap::new()
     }
+}
+
+// The folders the languages keep settings in: the first name of each setting
+// told with a folder, which a listing reads though a dot leads it.
+pub fn settings_folders(languages: &[&dyn Language]) -> Vec<&'static str> {
+    languages
+        .iter()
+        .flat_map(|language| language.settings().iter())
+        .filter_map(|setting| setting.split_once('/'))
+        .map(|(folder, _)| folder)
+        .collect()
 }
 
 // The packages the adapter itself pins and runs: a unit never declares the

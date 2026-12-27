@@ -85,6 +85,10 @@ impl Language for TypeScript {
         language::OUTPUTS
     }
 
+    fn settings(&self) -> &'static [&'static str] {
+        language::SETTINGS
+    }
+
     fn axioms(&self) -> &'static [&'static str] {
         language::AXIOMS
     }
