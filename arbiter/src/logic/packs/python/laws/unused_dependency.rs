@@ -12,7 +12,7 @@ use crate::logic::packs::python::distributions::Declared;
 use crate::logic::packs::python::distributions::Installs;
 use crate::logic::packs::python::language::handles;
 use crate::logic::packs::python::language::ADAPTER;
-use crate::logic::packs::python::modules::landing;
+use crate::logic::packs::python::modules::Modules;
 use crate::logic::packs::python::reading::Reading;
 
 // Where uv installs the programs of a unit's distributions, as a command
@@ -38,6 +38,7 @@ pub fn instances(
         .filter_map(|(unit, entry)| Some((*unit, entry.name.as_ref()?)))
         .filter(|(_, name)| declared.values().any(|entry| entry.dev.contains(*name)))
         .collect();
+    let modules = Modules::of(&repo.files);
     let mut landed: HashMap<(&str, Option<&str>), Option<&String>> = HashMap::new();
     let mut reached: HashMap<usize, HashSet<String>> = HashMap::new();
     for reading in readings {
@@ -56,8 +57,8 @@ pub fn instances(
             // manifest names, whatever its packages are called: a namespace
             // shared by several units names none of them.
             let member = *landed.entry((module.as_str(), name)).or_insert_with(|| {
-                let file = landing(module, name, &repo.files)?;
-                members.get(&repo.unit_of(&file)).copied()
+                let file = modules.landing(module, name)?;
+                members.get(&repo.unit_of(file)).copied()
             });
             seen.extend(member.cloned());
         }
