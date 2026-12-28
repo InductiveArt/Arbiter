@@ -74,16 +74,6 @@ deps = [
   "//task_runner/src/value",
 ]
 
-[units."arbiter".inner."src/court.rs"]
-deps = [
-  "src/domain",
-  "src/logic/core",
-  "src/logic/core.rs",
-  "src/logic/laws.rs",
-  "src/logic/packs.rs",
-  "src/report",
-]
-
 [units."arbiter".inner."src/queries"]
 deps = ["src/logic/core", "src/logic/packs.rs"]
 
@@ -103,7 +93,6 @@ deps = [
   "src/gate",
   "src/queries.rs",
   "src/report",
-  "src/court.rs",
   "//task_runner/src/declaration",
   "//task_runner/src/execution",
 ]

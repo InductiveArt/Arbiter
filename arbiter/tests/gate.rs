@@ -13,17 +13,13 @@ use arbiter::domain::check_outcome::CheckOutcome;
 use arbiter::domain::dials::Dials;
 use arbiter::domain::environments::Environments;
 use arbiter::domain::environments::Prepared;
-use arbiter::domain::file::File;
 use arbiter::domain::finding::Finding;
 use arbiter::domain::folder::Folder;
 use arbiter::domain::found_units::FoundUnits;
 use arbiter::domain::law::LawFindings;
 use arbiter::domain::law::LawName;
-use arbiter::domain::place::Place;
 use arbiter::domain::read_checks::ReadChecks;
 use arbiter::domain::repairs::Repairs;
-use arbiter::domain::subprocess::Subprocess;
-use arbiter::domain::subprocess::SubprocessExit;
 use arbiter::domain::unit::Unit;
 use arbiter::domain::unrun_check::UnrunCheck;
 use arbiter::gate::plans::planned;
@@ -1435,7 +1431,6 @@ fn the_report_is_written_from_the_values_the_plan_left_and_the_record_of_its_run
     }
     let mut seeds = seeded(&repository);
     seeds.put(&ecosystems).expect("the ecosystems encode");
-    let tasks = GATE;
     let plan = gate_plan();
     let runs = folder("runs");
 
@@ -1488,31 +1483,6 @@ fn the_report_is_written_from_the_values_the_plan_left_and_the_record_of_its_run
         "in the order of file and line"
     );
     assert_eq!(run.ledger.counted.len(), 0);
-    assert_eq!(
-        run.steps
-            .iter()
-            .map(|step| step.op.as_str())
-            .collect::<Vec<_>>(),
-        tasks,
-        "the steps are the plan's tasks"
-    );
-    let programs = &run.steps[8];
-    assert_eq!(
-        programs
-            .children
-            .iter()
-            .map(|item| item.op.as_str())
-            .collect::<Vec<_>>(),
-        [
-            "format_rust in .",
-            "format_rust in libs/a",
-            "lint_rust in .",
-            "lint_rust in libs/a",
-            "test_rust in .",
-            "test_rust in libs/a",
-        ],
-        "a task run per item holds each item under it"
-    );
     assert!(files::report(&run.outcomes, &run.findings)
         .contains("\n## format_rust — libs/a\n\nunformatted\n"));
     let _ = fs::remove_dir_all(&repository);

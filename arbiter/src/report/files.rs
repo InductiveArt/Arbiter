@@ -90,8 +90,8 @@ pub fn causes(ran: &[Ran]) -> String {
 }
 
 // Each finding as a JSON line, then each check's outcome; one standing on a
-// declared setup says so, and a failed outcome carries all it printed and
-// whether a stored run answered for it.
+// declared setup says so, each tells whether a stored run answered for it,
+// and a failed outcome carries all it printed.
 pub fn lines(outcomes: &[CheckOutcome], findings: &[Finding]) -> String {
     let mut lines = String::new();
     for finding in findings {
@@ -108,13 +108,13 @@ pub fn lines(outcomes: &[CheckOutcome], findings: &[Finding]) -> String {
             "pack": outcome.language,
             "passed": outcome.passed,
             "seconds": outcome.seconds,
+            "warm": outcome.warm,
         });
         if outcome.set_up {
             entry["set_up"] = serde_json::Value::Bool(true);
         }
         if !outcome.passed {
             entry["output"] = serde_json::Value::String(outcome.output.clone());
-            entry["warm"] = serde_json::Value::Bool(outcome.warm);
         }
         lines.push_str(&entry.to_string());
         lines.push('\n');
@@ -232,7 +232,7 @@ mod tests {
              {\"check\":\"lint_rust\",\"kind\":\"outcome\",\"output\":\"error\",\"pack\":\"rust\",\
              \"passed\":false,\"seconds\":1.5,\"unit\":\".\",\"warm\":false}\n\
              {\"check\":\"test_rust\",\"kind\":\"outcome\",\"pack\":\"rust\",\"passed\":true,\
-             \"seconds\":1.5,\"unit\":\"libs/a\"}\n"
+             \"seconds\":1.5,\"unit\":\"libs/a\",\"warm\":false}\n"
         );
     }
 }

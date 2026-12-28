@@ -9,48 +9,9 @@ use crate::logic::core::graph::unit_uses;
 use crate::logic::core::graph::Graph;
 use crate::logic::core::repository::is_test;
 
-// One family of the containment tree, told in repo coordinates: the unit it
-// belongs to, its place, and the edges between its children.
-pub struct Family {
-    pub unit: String,
-    pub place: String,
-    pub edges: Vec<(String, String)>,
-}
-
-// Every family the containment tree holds - the drawable form of the sibling
-// facts, suppressed or not.
-pub fn families(found: &Graph) -> Vec<Family> {
-    let mut told = Vec::new();
-    for ((unit, folder), children) in sibling_graphs(found) {
-        let home = &found.repo.units[unit].path;
-        let place = if folder.is_empty() {
-            if home.as_os_str().is_empty() {
-                ".".to_string()
-            } else {
-                home.to_string_lossy().to_string()
-            }
-        } else {
-            home.join(&folder).to_string_lossy().to_string()
-        };
-        let mut edges = Vec::new();
-        for (from, reached) in &children {
-            for to in reached {
-                edges.push((from.clone(), to.clone()));
-            }
-        }
-        told.push(Family {
-            unit: found.repo.unit_name(unit),
-            place,
-            edges,
-        });
-    }
-    told
-}
-
 // Every folder's sibling cycles: children of one folder reaching each other,
 // however long the loop, each told by the folder's place and its whole
-// member set, largest first. The cycles law names each one; the court draws
-// them.
+// member set, largest first. The cycles law names each one.
 pub fn sibling_cycles(found: &Graph) -> Vec<(String, Vec<String>)> {
     let mut groups = Vec::new();
     for ((unit, folder), children) in sibling_graphs(found) {

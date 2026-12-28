@@ -22,8 +22,6 @@ use crate::logic::packs;
 use crate::report::cause::Ran;
 use crate::report::cause::Standing;
 use crate::report::gate_run::GateRun;
-use crate::report::run_tree::Node;
-use crate::report::run_tree::Outcome;
 
 // The task whose record tells how long each program took and whether the
 // cache answered for it.
@@ -85,13 +83,7 @@ pub fn gate_run(
         unrun: planned.unrun,
         findings,
         ledger,
-        steps: steps(record),
     })
-}
-
-// The run's steps as the court draws them, each task of the plan in order.
-pub fn steps(record: &RunReport) -> Vec<Node> {
-    record.invocations.iter().map(step).collect()
 }
 
 fn left<T: DeserializeOwned + 'static>(store: &RunStore) -> Result<T, String> {
@@ -155,33 +147,4 @@ fn program_seconds(attempt: &TaskAttempt) -> f64 {
         .fold(0.0, |seconds, process| {
             seconds + process.wall_nanos as f64 / 1e9
         })
-}
-
-// One task of the run as the court draws it: its name, or its item's key for
-// a task run per item, how its last attempt ended, its cost, what it noted,
-// and each item under it. A task run per item costs what its items cost.
-fn step(invocation: &TaskInvocation) -> Node {
-    let last = invocation.attempts.last();
-    let children: Vec<Node> = invocation.instances.iter().map(step).collect();
-    let seconds = if children.is_empty() {
-        last.map_or(0.0, TaskAttempt::seconds)
-    } else {
-        children.iter().map(|child| child.seconds).sum()
-    };
-    let path = &invocation.id().path;
-    Node {
-        op: path
-            .split_once('@')
-            .map_or_else(|| invocation.task.clone(), |(_, key)| key.to_string()),
-        outcome: if last.is_some_and(|attempt| attempt.outcome().is_failure()) {
-            Outcome::Failed
-        } else {
-            Outcome::Ok
-        },
-        seconds,
-        evidence: last
-            .map(|attempt| attempt.evidence.clone())
-            .unwrap_or_default(),
-        children,
-    }
 }
