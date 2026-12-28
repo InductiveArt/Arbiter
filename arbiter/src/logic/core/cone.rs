@@ -4,6 +4,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::path::PathBuf;
 
+use crate::domain::cone::Cone;
 use crate::domain::unit_cone::UnitCone;
 use crate::logic::core::definition::Def;
 use crate::logic::core::digest::Digest;
@@ -45,39 +46,51 @@ pub fn cones(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitCone> {
             holds
         })
         .collect();
-    let held: Vec<String> = holds
-        .iter()
-        .map(|holds| {
-            let mut digest = Digest::new();
-            for (file, content) in holds {
-                digest.eat(file.to_string_lossy().as_bytes());
-                digest.eat(content.as_bytes());
-            }
-            digest.hex()
-        })
-        .collect();
+    let held: Vec<String> = holds.iter().map(digested).collect();
     let reach = stands_on(repo, defs, edges);
     repo.units
         .iter()
         .zip(holds)
         .enumerate()
         .map(|(at, (unit, holds))| {
-            let mut digest = Digest::new();
-            digest.eat(held[at].as_bytes());
-            for &other in &reach[at] {
-                digest.eat(held[other].as_bytes());
-            }
+            let stood_on: Vec<(&Path, &str)> = reach[at]
+                .iter()
+                .map(|&other| (repo.units[other].path.as_path(), held[other].as_str()))
+                .collect();
             UnitCone {
                 unit: unit.path.clone(),
-                digest: digest.hex(),
-                holds,
-                stands_on: reach[at]
-                    .iter()
-                    .map(|&other| repo.units[other].path.clone())
-                    .collect(),
+                cone: cone_of(holds, &stood_on),
             }
         })
         .collect()
+}
+
+// The cone of the files held and of the units stood on, each unit with the
+// digest of what it holds: the one place a cone's digest is made.
+pub fn cone_of(holds: BTreeMap<PathBuf, String>, stood_on: &[(&Path, &str)]) -> Cone {
+    let mut digest = Digest::new();
+    digest.eat(digested(&holds).as_bytes());
+    for (_, held) in stood_on {
+        digest.eat(held.as_bytes());
+    }
+    Cone {
+        digest: digest.hex(),
+        holds,
+        stands_on: stood_on
+            .iter()
+            .map(|(unit, _)| unit.to_path_buf())
+            .collect(),
+    }
+}
+
+// One digest of the files held, each by its path and its content's digest.
+fn digested(holds: &BTreeMap<PathBuf, String>) -> String {
+    let mut digest = Digest::new();
+    for (file, content) in holds {
+        digest.eat(file.to_string_lossy().as_bytes());
+        digest.eat(content.as_bytes());
+    }
+    digest.hex()
 }
 
 // The folder a file stands in for a program looking up from below: its own,
@@ -244,7 +257,7 @@ mod tests {
     fn digests(files: &[(&str, &str)]) -> Vec<String> {
         cones(&repo(files), &[def(1), def(2)], &[edge(0, 0), edge(1, 1)])
             .into_iter()
-            .map(|cone| cone.digest)
+            .map(|found| found.cone.digest)
             .collect()
     }
 
@@ -265,7 +278,7 @@ mod tests {
         }];
         cones(&repo, &[def(1), def(2)], &[edge(0, 0), edge(1, 1)])
             .into_iter()
-            .map(|cone| cone.digest)
+            .map(|found| found.cone.digest)
             .collect()
     }
 
@@ -320,12 +333,17 @@ mod tests {
             path.to_str().expect("a path in UTF-8")
         }
         let told = |at: usize| -> (Vec<(&str, &str)>, Vec<&str>) {
-            let holds = found[at].holds.iter();
+            let holds = found[at].cone.holds.iter();
             (
                 holds
                     .map(|(file, digest)| (path(file), digest.as_str()))
                     .collect(),
-                found[at].stands_on.iter().map(|unit| path(unit)).collect(),
+                found[at]
+                    .cone
+                    .stands_on
+                    .iter()
+                    .map(|unit| path(unit))
+                    .collect(),
             )
         };
         assert_eq!(
@@ -397,7 +415,7 @@ mod tests {
                 ..repo(files)
             };
             let found = cones(&repo, &[], &[]);
-            found.into_iter().map(|cone| cone.digest).collect()
+            found.into_iter().map(|found| found.cone.digest).collect()
         };
         let runs = || {
             vec![UnitUse {
@@ -450,7 +468,7 @@ mod tests {
                 }],
                 ..repo(files)
             };
-            cones(&repo, &[], &[]).remove(3).digest
+            cones(&repo, &[], &[]).remove(3).cone.digest
         };
         assert_ne!(
             runs_deep(&FILES),

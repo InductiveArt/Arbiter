@@ -3,19 +3,23 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::domain::cone::Cone;
 use crate::domain::ecosystem::Reader;
 use crate::domain::subprocess::Subprocess;
 
 // One check to run in one unit: the check by name, the language holding the
 // unit to it, the unit by its path from the listed folder, the program
-// running the check there, and how what the program leaves is read when how
-// it exits does not tell alone.
+// running the check there, the cone its result stands on when that is
+// another than its unit's input cone, and how what the program leaves is
+// read when how it exits does not tell alone.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UnitCheck {
     pub check: String,
     pub language: String,
     pub unit: PathBuf,
     pub subprocess: Subprocess,
+    #[serde(default)]
+    pub cone: Option<Cone>,
     pub reading: Option<CheckReading>,
 }
 

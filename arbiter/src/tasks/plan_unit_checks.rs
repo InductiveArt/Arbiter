@@ -61,10 +61,10 @@ pub fn plan_unit_checks_task() -> Task {
          it the environment prepared for the unit, and for the run of its tests the workers the \
          unit's entry states where the tool takes any, with the reader of what it prints and \
          the program printing its root when it has them, then each program a language holds \
-         a unit to what it must not drift from by, and a note for each unit an ecosystem \
-         plans nothing in, a language cannot hold yet, whose environment could not be \
-         prepared, whose tests are left unrun, or stating workers its tool takes none of; it \
-         starts nothing",
+         a unit to what it must not drift from by, with the cone its result stands on, and a \
+         note for each unit an ecosystem plans nothing in, a language cannot hold yet, whose \
+         environment could not be prepared, whose tests are left unrun, or stating workers \
+         its tool takes none of; it starts nothing",
     )
 }
 
@@ -89,7 +89,7 @@ fn plan_unit_checks(
 ) -> Result<PlannedChecks, TaskFailure> {
     let cones: BTreeMap<&Path, &str> = cones
         .iter()
-        .map(|cone| (cone.unit.as_path(), cone.digest.as_str()))
+        .map(|of| (of.unit.as_path(), of.cone.digest.as_str()))
         .collect();
     let non_hermetic: BTreeMap<String, String> = said(&folder.path, Word::NonHermeticTests)
         .into_iter()
@@ -227,6 +227,7 @@ fn plan_unit_checks(
                     language: ecosystem.name.clone(),
                     unit: unit.path.clone(),
                     subprocess,
+                    cone: None,
                     reading,
                 });
             }
@@ -241,6 +242,7 @@ fn plan_unit_checks(
             language: drift.language.to_string(),
             unit: drift.unit,
             subprocess: drift.check.subprocess,
+            cone: Some(drift.check.cone),
             reading: drift.check.reading,
         });
     }
@@ -300,6 +302,7 @@ mod tests {
 
     use super::plan_unit_checks;
     use crate::domain::check_outcome::CheckOutcome;
+    use crate::domain::cone::Cone;
     use crate::domain::ecosystem::Config;
     use crate::domain::ecosystem::Ecosystem;
     use crate::domain::ecosystem::FindingsReading;
@@ -356,8 +359,10 @@ mod tests {
             .iter()
             .map(|unit| UnitCone {
                 unit: unit.path.clone(),
-                digest: format!("cone of {}", unit.path.display()),
-                ..UnitCone::default()
+                cone: Cone {
+                    digest: format!("cone of {}", unit.path.display()),
+                    ..Cone::default()
+                },
             })
             .collect()
     }
@@ -845,6 +850,13 @@ mod tests {
             generated.subprocess.cone.as_deref(),
             Some("cone of api"),
             "a drift check stands on what its program reads, not on the unit's cone"
+        );
+        let own = generated.cone.as_ref().expect("which the check tells");
+        assert_eq!(Some(&own.digest), generated.subprocess.cone.as_ref());
+        assert!(own.holds.contains_key(Path::new("api/shop.proto")));
+        assert!(
+            planned.checks[0].cone.is_none(),
+            "a tool's check stands on its unit's cone"
         );
         assert!(
             planned.checks[3].reading.is_none(),

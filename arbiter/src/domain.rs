@@ -1,5 +1,6 @@
 pub mod cargo_json;
 pub mod check_outcome;
+pub mod cone;
 pub mod diagnostic;
 pub mod dials;
 pub mod ecosystem;
