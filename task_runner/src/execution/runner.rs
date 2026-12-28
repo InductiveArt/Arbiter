@@ -22,6 +22,7 @@ use crate::execution::run_folder::RUNNING_FILE;
 use crate::execution::run_folder::RUNS_DIR;
 use crate::execution::run_folder::RUN_FILE;
 use crate::execution::run_folder::SEEDS_DIR;
+use crate::execution::run_history::took;
 use crate::execution::run_scheduler::RunScheduler;
 use crate::execution::site::Site;
 use crate::execution::sweep::sweep;
@@ -245,7 +246,8 @@ impl Runner {
             self.slots,
             timing,
             observer,
-        );
+        )
+        .knowing(took(&root.join(RUNS_DIR)));
         let (invocations, store) = executor.execute(decisions, stop_token).records();
         let mut usage = Usage::default();
         for attempt in invocations.iter().flat_map(|invocation| {

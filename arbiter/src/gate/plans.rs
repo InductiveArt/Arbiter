@@ -42,19 +42,36 @@ pub const REPAIRS: [&str; 4] = [
 
 // A plan of the tasks named, each task run once per item fanned out over its
 // list when the plan holds it: each law apart, and each program apart, a
-// program holding a slot for each worker its run is spread over.
+// program holding a slot for each worker its run is spread over and going as
+// early as a first gate has it go.
 pub fn planned(name: &str, tasks: &[&str]) -> Result<Plan, InvalidPlan> {
     let fan_outs: Vec<FanOut> = [
         FanOut::of::<LawName, LawFindings>("find_law_instances", |law| law.name.clone()),
         FanOut::of::<Subprocess, SubprocessExit>("run_subprocess", |subprocess| {
             subprocess.name.clone()
         })
-        .holding(Subprocess::slots),
+        .holding(Subprocess::slots)
+        .leading(lead),
     ]
     .into_iter()
     .filter(|fan_out| tasks.contains(&fan_out.task.as_str()))
     .collect();
     Plan::fanned(name, &listed(), tasks, &fan_outs)
+}
+
+// How early a program goes while no gate has seen it run, a first gate
+// above all: the run of a unit's tests ahead of every other program, tests
+// being what takes long, and among those the ones their unit's entry spreads
+// over workers, which nobody states for a quick suite. A suite standing on a
+// system set up for it is put no earlier for that: the machine holds one
+// such system at a time, and a second would wait for the first with its
+// slots held. Once a gate has seen a program run, how long it took decides.
+fn lead(subprocess: &Subprocess) -> usize {
+    match (subprocess.runs_tests, subprocess.workers) {
+        (false, _) => 0,
+        (true, None) => 1,
+        (true, Some(_)) => 2,
+    }
 }
 
 // The gate as `arbiter gate` runs it, its ecosystems loaded first.
@@ -71,4 +88,42 @@ fn loaded<'tasks>(tasks: &[&'tasks str]) -> Vec<&'tasks str> {
     iter::once(ECOSYSTEMS)
         .chain(tasks.iter().copied())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU32;
+    use std::path::Path;
+
+    use super::lead;
+    use crate::domain::tool_run::ToolRun;
+
+    #[test]
+    fn a_first_gate_starts_the_suites_spread_over_workers_then_every_other_suite_then_the_rest() {
+        let run = ToolRun {
+            program: "tool".to_string(),
+            arguments: Vec::new(),
+            configs: Vec::new(),
+        };
+        let program = |runs_tests: bool, workers: Option<u32>| {
+            let mut program = run.subprocess("check".to_string(), Path::new("unit"), None);
+            program.runs_tests = runs_tests;
+            program.workers = workers.and_then(NonZeroU32::new);
+            program
+        };
+        let mut set_up = program(true, None);
+        set_up.setup = vec!["serve".to_string()];
+        assert!(lead(&program(true, Some(4))) > lead(&program(true, None)));
+        assert!(lead(&program(true, None)) > lead(&program(false, None)));
+        assert_eq!(
+            lead(&set_up),
+            lead(&program(true, None)),
+            "a suite with a system set up waits for the one before it, its slots held"
+        );
+        assert_eq!(
+            lead(&program(false, Some(4))),
+            lead(&program(false, None)),
+            "only the run of a unit's tests goes first"
+        );
+    }
 }

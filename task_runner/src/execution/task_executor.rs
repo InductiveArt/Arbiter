@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::fs;
 use std::io;
@@ -50,13 +51,33 @@ pub struct Timing {
     pub tick: Duration,
 }
 
-// An attempt wanted and waiting for the slots it holds while it runs.
+// An attempt wanted and waiting for the slots it holds while it runs, with
+// how long its invocation took when a run before last ran it, and how early
+// it is told to go while none has.
 struct Queued {
     invocation: usize,
     attempt: u32,
     key: Option<TaskCacheKey>,
     slots: usize,
     since: Instant,
+    took: Option<Duration>,
+    lead: usize,
+}
+
+impl Queued {
+    // Whether the attempt goes out ahead of one already waiting: it took
+    // longer, or no run saw it and the other was seen, since one never seen
+    // may be the longest; and of two no run saw, the one told to go earlier.
+    // A run ends no sooner than its longest attempt, so the longest starts
+    // first.
+    fn ahead_of(&self, waiting: &Queued) -> bool {
+        match (self.took, waiting.took) {
+            (None, Some(_)) => true,
+            (Some(took), Some(waited)) => took > waited,
+            (None, None) => self.lead > waiting.lead,
+            (Some(_), None) => false,
+        }
+    }
 }
 
 // An attempt out in the runtime: which task and slots, its folder, the key its
@@ -91,6 +112,7 @@ pub struct TaskExecutor<'a, 'o, R: TaskRuntime> {
     timing: Timing,
     slots: usize,
     free: BTreeSet<usize>,
+    took: HashMap<String, Duration>,
     queue: VecDeque<Queued>,
     out: Vec<Live<R::TaskHandle>>,
     observer: &'o mut dyn Observer,
@@ -117,11 +139,19 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
             timing,
             slots: slots.max(1),
             free: (0..slots.max(1)).collect(),
+            took: HashMap::new(),
             queue: VecDeque::new(),
             out: Vec::new(),
             observer,
             cancelled: false,
         }
+    }
+
+    // Knowing how long each invocation took when a run before last ran it,
+    // by its path.
+    pub fn knowing(mut self, took: HashMap<String, Duration>) -> Self {
+        self.took = took;
+        self
     }
 
     // Takes the decisions the scheduler began with, then runs until every task
@@ -224,14 +254,25 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
                 }
             }
         }
-        self.queue.push_back(Queued {
+        let wanted = Queued {
             invocation,
             attempt,
             key,
             // One holding more than there are holds them all.
             slots: self.scheduler.slots_of(invocation).min(self.slots),
             since: Instant::now(),
-        });
+            took: self
+                .took
+                .get(&self.scheduler.invocation_id(invocation).path)
+                .copied(),
+            lead: self.scheduler.lead_of(invocation),
+        };
+        let place = self
+            .queue
+            .iter()
+            .position(|waiting| wanted.ahead_of(waiting))
+            .unwrap_or(self.queue.len());
+        self.queue.insert(place, wanted);
         Vec::new()
     }
 
@@ -260,9 +301,10 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
         Vec::new()
     }
 
-    // Attempts go out in the order they were queued, each once the slots it
-    // holds are free: none passes the one ahead of it, so an attempt holding
-    // many is never kept waiting by a stream of attempts holding one.
+    // Attempts go out in the order they wait in, the longest first and each
+    // once the slots it holds are free: none passes the one ahead of it, so
+    // an attempt holding many is never kept waiting by a stream of attempts
+    // holding one.
     fn fill(&mut self) {
         while self
             .queue

@@ -193,6 +193,7 @@ fn plan_unit_checks(
                     });
                 let mut subprocess = words.subprocess(name, at, Some(cone)).naming(&generated);
                 subprocess.variables = variables;
+                subprocess.runs_tests = tool.runs_tests;
                 if let Some(tests) = set_up.get(&shown(&unit.path)).filter(|_| tool.runs_tests) {
                     let words = |words: &Option<Spanned<Vec<String>>>| {
                         words.as_ref().map(Spanned::get_ref).cloned()
@@ -1007,6 +1008,15 @@ mod tests {
                 .collect::<Vec<_>>(),
             [1, 1, 4, 1, 1],
             "a run given workers holds a slot for each, and any other run one"
+        );
+        assert_eq!(
+            planned
+                .checks
+                .iter()
+                .map(|check| check.subprocess.runs_tests)
+                .collect::<Vec<_>>(),
+            [false, false, true, true, true],
+            "a program is told whether its run is the run of its unit's tests"
         );
         assert_eq!(
             planned.notes,

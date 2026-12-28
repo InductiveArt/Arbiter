@@ -1090,27 +1090,32 @@ fn the_run_of_a_unit_s_tests_holds_a_slot_for_each_worker_its_entry_states() {
         .run(&plan, seeds, &folder("runs"))
         .expect("the plan is run");
 
-    let tests: Vec<_> = report
+    let began = |attempt: &TaskAttempt| attempt.began().expect("an attempt records it");
+    let mut tests: Vec<(&str, &TaskAttempt)> = report
         .invocation("run_subprocess")
         .expect("the programs ran")
         .instances
         .iter()
-        .filter_map(|item| item.attempts.last())
+        .filter_map(|item| Some((item.id().path.as_str(), item.attempts.last()?)))
         .collect();
+    tests.sort_by_key(|(_, attempt)| began(attempt));
     assert_eq!(
-        tests.len(),
-        3,
-        "the tests of the top unit and of each below"
+        tests.iter().map(|(path, _)| *path).collect::<Vec<_>>(),
+        [
+            "held/run_subprocess@test_rust in libs/a",
+            "held/run_subprocess@test_rust in libs/b",
+            "held/run_subprocess@test_rust in .",
+        ],
+        "no run saw them yet: the tests spread over workers begin first, in their order, \
+         and the tests of the top unit, listed first, after them"
     );
     for pair in tests.windows(2) {
-        let began = |attempt: &TaskAttempt| attempt.began().expect("an attempt records it");
-        let ended = began(pair[0]) + pair[0].resources().wall();
+        let ended = began(pair[0].1) + pair[0].1.resources().wall();
         assert!(
-            ended <= began(pair[1]),
+            ended <= began(pair[1].1),
             "tests ended at {ended:?} and the next began at {:?}: on two slots a run \
-             spread over two workers holds both, so none runs beside it and none \
-             that would fit beside the first passes it",
-            began(pair[1])
+             spread over two workers holds both, so none runs beside it",
+            began(pair[1].1)
         );
     }
 }

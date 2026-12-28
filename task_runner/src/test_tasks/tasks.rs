@@ -422,6 +422,18 @@ pub fn slow_square() -> Task {
     })
 }
 
+// The same square after a pause as long as the number is large, a tenth of
+// a second for each one of it, to tell an item that takes long from one
+// that does not.
+pub fn paced_square() -> Task {
+    Task::new("paced_square", |_: &mut TaskContext, number: In<Number>| {
+        thread::sleep(Duration::from_millis(100) * number.value.unsigned_abs() as u32);
+        Ok::<Squared, TaskFailure>(Squared {
+            value: number.value * number.value,
+        })
+    })
+}
+
 pub fn sum() -> Task {
     Task::new("sum", |_: &mut TaskContext, squares: In<Vec<Squared>>| {
         Ok::<Total, TaskFailure>(Total {
@@ -477,6 +489,7 @@ pub fn listed() -> Vec<Task> {
         square_cached_when_even(),
         square_at(),
         slow_square(),
+        paced_square(),
         sum(),
         unsummed(),
     ]

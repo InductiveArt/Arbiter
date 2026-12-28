@@ -49,6 +49,7 @@ impl ToolRun {
             setup: Vec::new(),
             teardown: Vec::new(),
             workers: None,
+            runs_tests: false,
         }
     }
 }

@@ -40,7 +40,8 @@ pub const STAGED: &str = "{staged}";
 // variables, found as the program is, and the setup hands the two that follow more variables by
 // writing `NAME=value` lines to the file `ARBITER_ENVIRONMENT_VARIABLES`
 // names. Where its words spread its run over workers, how many: the run is
-// that many things at a time.
+// that many things at a time. And whether its run is the run of a unit's
+// tests.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Subprocess {
     pub name: String,
@@ -63,6 +64,8 @@ pub struct Subprocess {
     pub teardown: Vec<String>,
     #[serde(default)]
     pub workers: Option<NonZeroU32>,
+    #[serde(default)]
+    pub runs_tests: bool,
 }
 
 impl Subprocess {
