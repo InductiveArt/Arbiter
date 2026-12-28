@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -38,7 +39,8 @@ pub const STAGED: &str = "{staged}";
 // after it, whatever happened, each in the same folder with the same
 // variables, found as the program is, and the setup hands the two that follow more variables by
 // writing `NAME=value` lines to the file `ARBITER_ENVIRONMENT_VARIABLES`
-// names.
+// names. Where its words spread its run over workers, how many: the run is
+// that many things at a time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Subprocess {
     pub name: String,
@@ -59,9 +61,18 @@ pub struct Subprocess {
     pub setup: Vec<String>,
     #[serde(default)]
     pub teardown: Vec<String>,
+    #[serde(default)]
+    pub workers: Option<NonZeroU32>,
 }
 
 impl Subprocess {
+    // The slots its run holds among those the gate runs programs in: one a
+    // worker, and one where its words spread it over none.
+    pub fn slots(&self) -> usize {
+        let workers = self.workers.map_or(1, NonZeroU32::get);
+        usize::try_from(workers).unwrap_or(usize::MAX)
+    }
+
     // Whether a word hands the program a staging folder.
     pub fn stages(&self) -> bool {
         self.arguments.iter().any(|word| word.contains(STAGED))

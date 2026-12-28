@@ -26,6 +26,7 @@ use arbiter::domain::subprocess::Subprocess;
 use arbiter::domain::subprocess::SubprocessExit;
 use arbiter::domain::unit::Unit;
 use arbiter::domain::unrun_check::UnrunCheck;
+use arbiter::gate::plans::planned;
 use arbiter::gate::run::stood_before;
 use arbiter::logic::laws;
 use arbiter::logic::packs::graphed;
@@ -40,6 +41,7 @@ use task_runner::context::task_context::TaskContext;
 use task_runner::contract::RunId;
 use task_runner::contract::RunRecord;
 use task_runner::contract::RunReport;
+use task_runner::contract::TaskAttempt;
 use task_runner::declaration::fan_out::FanOut;
 use task_runner::declaration::plan::Plan;
 use task_runner::declaration::pull::Done;
@@ -1040,6 +1042,77 @@ fn replayed(report: &RunReport, plan: &str) -> Vec<String> {
         .filter(|item| item.attempts.last().is_some_and(|attempt| attempt.replayed))
         .map(|item| item.id().path.trim_start_matches(&prefix).to_string())
         .collect()
+}
+
+#[test]
+fn the_run_of_a_unit_s_tests_holds_a_slot_for_each_worker_its_entry_states() {
+    let repository = repository(
+        "workers",
+        &[
+            ("Cargo.toml", "[package]\nname = \"top\"\n"),
+            ("src/lib.rs", "pub fn one() {}\n"),
+            ("libs/a/Cargo.toml", "[package]\nname = \"a\"\n"),
+            ("libs/a/src/lib.rs", "pub fn a() {}\n"),
+            ("libs/b/Cargo.toml", "[package]\nname = \"b\"\n"),
+            ("libs/b/src/lib.rs", "pub fn b() {}\n"),
+            (
+                ".arbiter/units.toml",
+                "[units.\"libs/a\".tests]\nworkers = 2\n[units.\"libs/b\".tests]\nworkers = 2\n",
+            ),
+        ],
+    );
+    let mut ecosystems = load_ecosystems().expect("the records are read");
+    let words = |words: &[&str]| words.iter().map(|word| word.to_string()).collect();
+    for ecosystem in &mut ecosystems {
+        ecosystem.tools.retain(|tool| tool.name == "test_rust");
+        for tool in &mut ecosystem.tools {
+            tool.run = words(&["sh", "-c", "sleep 0.3", "spread"]);
+            tool.workers = Some(words(&["{workers}"]));
+            tool.findings = None;
+        }
+    }
+    let plan = planned(
+        "held",
+        &[
+            "find_units",
+            "read_graph",
+            "digest_unit_cones",
+            "plan_unit_checks",
+            "list_check_subprocesses",
+            "run_subprocess",
+        ],
+    )
+    .expect("the tasks wire into a plan");
+    let mut seeds = seeded(&repository);
+    seeds.put(&ecosystems).expect("the ecosystems encode");
+    let (report, _) = runner()
+        .slots(2)
+        .run(&plan, seeds, &folder("runs"))
+        .expect("the plan is run");
+
+    let tests: Vec<_> = report
+        .invocation("run_subprocess")
+        .expect("the programs ran")
+        .instances
+        .iter()
+        .filter_map(|item| item.attempts.last())
+        .collect();
+    assert_eq!(
+        tests.len(),
+        3,
+        "the tests of the top unit and of each below"
+    );
+    for pair in tests.windows(2) {
+        let began = |attempt: &TaskAttempt| attempt.began().expect("an attempt records it");
+        let ended = began(pair[0]) + pair[0].resources().wall();
+        assert!(
+            ended <= began(pair[1]),
+            "tests ended at {ended:?} and the next began at {:?}: on two slots a run \
+             spread over two workers holds both, so none runs beside it and none \
+             that would fit beside the first passes it",
+            began(pair[1])
+        );
+    }
 }
 
 #[test]

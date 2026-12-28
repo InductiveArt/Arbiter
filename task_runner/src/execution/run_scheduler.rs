@@ -118,6 +118,17 @@ impl<'a> RunScheduler<'a> {
         self.invocations[invocation].at
     }
 
+    // The slots an invocation holds while it runs: what its fanned task
+    // tells of its item, and one for the invocation of a plan task.
+    pub fn slots_of(&self, invocation: usize) -> usize {
+        let made = &self.invocations[invocation];
+        let fan_out = self.plan.fan_out(made.at);
+        match (fan_out, &made.item) {
+            (Some(fan_out), Some(item)) => fan_out.slots_of(&item.value),
+            _ => 1,
+        }
+    }
+
     // The key of the item an invocation is of; none for the invocation of a
     // plan task.
     pub fn item_of(&self, invocation: usize) -> Option<&str> {

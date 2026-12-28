@@ -50,21 +50,22 @@ pub struct Timing {
     pub tick: Duration,
 }
 
-// An attempt wanted and waiting for a slot.
+// An attempt wanted and waiting for the slots it holds while it runs.
 struct Queued {
     invocation: usize,
     attempt: u32,
     key: Option<TaskCacheKey>,
+    slots: usize,
     since: Instant,
 }
 
-// An attempt out in the runtime: which task and slot, its folder, the key its
+// An attempt out in the runtime: which task and slots, its folder, the key its
 // output is cached under, when it was queued and started, when its body could
 // begin, how long it may take from then, and whether it has been told to stop.
 struct Live<H> {
     attempt_id: TaskAttemptId,
     invocation: usize,
-    slot: usize,
+    slots: Vec<usize>,
     dir: PathBuf,
     key: Option<TaskCacheKey>,
     handle: H,
@@ -88,6 +89,7 @@ pub struct TaskExecutor<'a, 'o, R: TaskRuntime> {
     outputs: TaskOutputStore,
     cache: TaskCache,
     timing: Timing,
+    slots: usize,
     free: BTreeSet<usize>,
     queue: VecDeque<Queued>,
     out: Vec<Live<R::TaskHandle>>,
@@ -113,6 +115,7 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
             outputs,
             cache,
             timing,
+            slots: slots.max(1),
             free: (0..slots.max(1)).collect(),
             queue: VecDeque::new(),
             out: Vec::new(),
@@ -225,6 +228,8 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
             invocation,
             attempt,
             key,
+            // One holding more than there are holds them all.
+            slots: self.scheduler.slots_of(invocation).min(self.slots),
             since: Instant::now(),
         });
         Vec::new()
@@ -255,23 +260,35 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
         Vec::new()
     }
 
+    // Attempts go out in the order they were queued, each once the slots it
+    // holds are free: none passes the one ahead of it, so an attempt holding
+    // many is never kept waiting by a stream of attempts holding one.
     fn fill(&mut self) {
-        while let (Some(&slot), false) = (self.free.first(), self.queue.is_empty()) {
+        while self
+            .queue
+            .front()
+            .is_some_and(|queued| queued.slots <= self.free.len())
+        {
             let queued = self.queue.pop_front().expect("a queued attempt was seen");
-            self.free.remove(&slot);
-            self.launch(queued, slot);
+            let slots = (0..queued.slots)
+                .filter_map(|_| self.free.pop_first())
+                .collect();
+            self.launch(queued, slots);
         }
     }
 
     // Starts an attempt: the order is written into its folder and the runtime
     // is told the folder. An attempt that cannot start fails like any other.
-    fn launch(&mut self, queued: Queued, slot: usize) {
+    fn launch(&mut self, queued: Queued, slots: Vec<usize>) {
         let Queued {
             invocation,
             attempt,
             key,
             since,
+            ..
         } = queued;
+        // An attempt is told by the first slot it holds.
+        let slot = slots.first().copied().unwrap_or_default();
         let plan = self.scheduler.plan();
         let task = &plan.tasks[self.scheduler.task_of(invocation)];
         let attempt_id = self.scheduler.attempt_id(invocation, attempt);
@@ -293,7 +310,7 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
                 self.out.push(Live {
                     attempt_id,
                     invocation,
-                    slot,
+                    slots,
                     dir,
                     key,
                     handle,
@@ -307,7 +324,7 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
                 });
             }
             Err(reason) => {
-                self.free.insert(slot);
+                self.free.extend(slots);
                 let mut attempt = TaskAttempt::unrun(
                     attempt_id,
                     RunRecord::failed(format!("the task process could not start: {reason}")),
@@ -386,7 +403,7 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
         let Live {
             attempt_id,
             invocation,
-            slot,
+            slots,
             dir,
             key,
             queued,
@@ -396,7 +413,8 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
             stopping,
             ..
         } = live;
-        self.free.insert(slot);
+        let slot = slots.first().copied().unwrap_or_default();
+        self.free.extend(slots);
         let record = TaskAttempt::read(&dir.join(RECORD_FILE)).ok();
         // When the body began: as the mark was seen, or, for a process that
         // marked it and ended between two looks, as its own record tells.

@@ -11,7 +11,7 @@ what they decide.
 
 | Command | Does | Changes files |
 |---|---|---|
-| `arbiter gate .` | run every check and every law over the whole repository the folder sits in, each unit's tools in the environment its lock prepares, with toolchains arbiter provides itself; red names what stands between the code and clean. Warm by default: a unit green under an unchanged input cone skips its tools. `--cold` reads no store; `--fix` is the same run, repairs first: packs mend their own findings, tools apply safe fixes. | with `--fix` |
+| `arbiter gate .` | run every check and every law over the whole repository the folder sits in, each unit's tools in the environment its lock prepares, with toolchains arbiter provides itself; red names what stands between the code and clean. Warm by default: a unit green under an unchanged input cone skips its tools. `--cold` reads no store; `--fix` is the same run, repairs first: packs mend their own findings, tools apply safe fixes; `--slots <n>` lets n checks run at once where it would be one a core, the run of a unit's tests counting once for each worker its entry states. An option the command is not taught with is refused and nothing runs. Asked to stop or interrupted, the gate stops every program it started, and a suite's teardown still runs. | with `--fix` |
 | `arbiter find [rule] .` | every tool-free finding, as JSON lines, in seconds; a rule names one law's instances. | no |
 | `arbiter find references <name> .` | every definition of a name and each resolved use. | no |
 | `arbiter find deps [unit|path]` | what one unit stands on, declared against resolved; a folder or file at its own grain, its children drafted as units.toml entries; bare, the whole graph as mermaid. | no |

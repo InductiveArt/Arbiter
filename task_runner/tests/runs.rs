@@ -850,6 +850,54 @@ fn the_items_of_a_fanned_task_run_at_the_same_time() {
 }
 
 #[test]
+fn an_item_holds_the_slots_its_fanned_task_tells_of_it_and_none_passes_the_one_ahead() {
+    // Each number holds as many slots as its value while it is squared.
+    let ran = |name: &str, numbers: &[i64]| {
+        let holding =
+            FanOut::of::<Number, Squared>("slow_square", |number| number.value.to_string())
+                .holding(|number: &Number| usize::try_from(number.value).unwrap_or(1));
+        let plan = Plan::fanned(
+            "gate",
+            &listed(),
+            &["slow_square", "sum", "unsummed"],
+            &[holding],
+        )
+        .expect("the plan is valid");
+        let root = root(name);
+        let (report, _) = runner()
+            .slots(3)
+            .run(&plan, numbered(numbers), &root)
+            .expect("the numbers are seeded");
+        assert_eq!(*report.outcome(), RunRecord::passed());
+        let fanned = report.invocation("slow_square").expect("it is recorded");
+        let items: Vec<TaskAttempt> = fanned
+            .instances
+            .iter()
+            .filter_map(|instance| instance.attempts.last().cloned())
+            .collect();
+        let _ = fs::remove_dir_all(&root);
+        items
+    };
+    let fitting = ran("slots-fitting", &[2, 1]);
+    assert!(
+        overlapped(&[&fitting[0], &fitting[1]]),
+        "two items holding the three slots between them run at one time"
+    );
+    let waiting = ran("slots-waiting", &[1, 3, 2, 9]);
+    assert_eq!(waiting.len(), 4);
+    for pair in waiting.windows(2) {
+        assert!(
+            pair[0].began() < pair[1].began() && !overlapped(&[&pair[0], &pair[1]]),
+            "an item began at {:?} and the one behind it at {:?}: one holding every slot \
+             waits for them all, one that would fit beside the first never passes the one \
+             ahead of it, and one told to hold more slots than there are holds them all",
+            pair[0].began(),
+            pair[1].began()
+        );
+    }
+}
+
+#[test]
 fn each_item_of_a_cached_fanned_task_is_replayed_on_its_own() {
     let root = root("fanned-cached");
     let plan = squares("square");

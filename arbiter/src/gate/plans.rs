@@ -41,13 +41,15 @@ pub const REPAIRS: [&str; 4] = [
 ];
 
 // A plan of the tasks named, each task run once per item fanned out over its
-// list when the plan holds it: each law apart, and each program apart.
+// list when the plan holds it: each law apart, and each program apart, a
+// program holding a slot for each worker its run is spread over.
 pub fn planned(name: &str, tasks: &[&str]) -> Result<Plan, InvalidPlan> {
     let fan_outs: Vec<FanOut> = [
         FanOut::of::<LawName, LawFindings>("find_law_instances", |law| law.name.clone()),
         FanOut::of::<Subprocess, SubprocessExit>("run_subprocess", |subprocess| {
             subprocess.name.clone()
-        }),
+        })
+        .holding(Subprocess::slots),
     ]
     .into_iter()
     .filter(|fan_out| tasks.contains(&fan_out.task.as_str()))

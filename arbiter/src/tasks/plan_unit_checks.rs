@@ -210,6 +210,7 @@ fn plan_unit_checks(
                     }
                     match (&tests.workers, &tool.workers) {
                         (Some(stated), Some(words)) => {
+                            subprocess.workers = Some(*stated.get_ref());
                             let stated = stated.get_ref().to_string();
                             let added = words.iter().map(|word| word.replace(WORKERS, &stated));
                             subprocess.arguments.extend(added);
@@ -997,6 +998,15 @@ mod tests {
                 line("test_typescript in web", "web", "vitest"),
             ],
             "only the run of the tests is given workers, and only in a unit stating them"
+        );
+        assert_eq!(
+            planned
+                .checks
+                .iter()
+                .map(|check| check.subprocess.slots())
+                .collect::<Vec<_>>(),
+            [1, 1, 4, 1, 1],
+            "a run given workers holds a slot for each, and any other run one"
         );
         assert_eq!(
             planned.notes,
