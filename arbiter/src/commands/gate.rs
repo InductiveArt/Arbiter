@@ -11,16 +11,61 @@ use crate::logic::core::toolchains::machine_inherits;
 use crate::report::dashboard;
 use crate::report::files;
 
+// What a call of the gate asks for: repairs first, no stored result read,
+// how many checks may run at once when the call says, and the folder.
+#[derive(Debug, PartialEq)]
+struct Asked {
+    fixing: bool,
+    cold: bool,
+    slots: Option<usize>,
+    folder: String,
+}
+
+// The call's words read once, each for what it is: a word that is no option
+// is the folder, and a second one is refused, never passed over.
+fn asked(words: &[String]) -> Result<Asked, String> {
+    let mut asked = Asked {
+        fixing: false,
+        cold: false,
+        slots: None,
+        folder: ".".to_string(),
+    };
+    let mut folder = None;
+    let mut words = words.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        match word {
+            "--fix" => asked.fixing = true,
+            "--cold" => asked.cold = true,
+            "--slots" => {
+                let slots = words.next().and_then(|slots| slots.parse().ok());
+                asked.slots = Some(
+                    slots
+                        .filter(|slots| *slots > 0)
+                        .ok_or("--slots takes how many checks may run at once, a number from 1")?,
+                );
+            }
+            word => {
+                if let Some(first) = folder.replace(word) {
+                    return Err(format!("one folder at a time: {first}, then {word}"));
+                }
+            }
+        }
+    }
+    asked.folder = folder.unwrap_or(".").to_string();
+    Ok(asked)
+}
+
 pub fn run(arguments: &[String]) -> ExitCode {
     if let Some(command @ "gate") = arguments.first().map(String::as_str) {
-        let cold = arguments.iter().any(|argument| argument == "--cold");
-        let fixing = arguments.iter().any(|argument| argument == "--fix");
-        let asked = arguments
-            .iter()
-            .skip(1)
-            .find(|argument| !argument.starts_with("--"))
-            .cloned()
-            .unwrap_or_else(|| ".".to_string());
+        let Asked {
+            fixing,
+            cold,
+            slots,
+            folder: asked,
+        } = match asked(&arguments[1..]) {
+            Ok(asked) => asked,
+            Err(reason) => return told(command, &reason),
+        };
         let root = match gate::run::root(&asked) {
             Ok(root) => root,
             Err(reason) => return told(command, &reason),
@@ -53,6 +98,11 @@ pub fn run(arguments: &[String]) -> ExitCode {
         };
         // This binary performs every attempt of the gate's plans.
         let runner = Runner::new().task_arguments(&["attempt"]);
+        // One check a core where the call says nothing.
+        let runner = match slots {
+            Some(slots) => runner.slots(slots),
+            None => runner,
+        };
         let run = match gate::run::run(&root, &environments, fixing, cold, runner) {
             Ok(run) => run,
             Err(reason) => return told(command, &reason),
@@ -97,4 +147,48 @@ fn refused(command: &str, gaps: &[String]) -> Result<(), ExitCode> {
         command,
         "a machine gap is no finding; close it, then run the gate again",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::asked;
+    use super::Asked;
+
+    fn call(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    #[test]
+    fn a_call_is_read_word_by_word_and_a_word_it_cannot_place_is_refused() {
+        assert_eq!(
+            asked(&call(&[])),
+            Ok(Asked {
+                fixing: false,
+                cold: false,
+                slots: None,
+                folder: ".".to_string(),
+            }),
+            "a bare call gates here, a check a core"
+        );
+        assert_eq!(
+            asked(&call(&["--slots", "7", "--fix", "repo", "--cold"])),
+            Ok(Asked {
+                fixing: true,
+                cold: true,
+                slots: Some(7),
+                folder: "repo".to_string(),
+            }),
+            "the number after --slots is its own, never the folder"
+        );
+        for slots in [&["--slots"][..], &["--slots", "0"], &["--slots", "."]] {
+            assert_eq!(
+                asked(&call(slots)),
+                Err("--slots takes how many checks may run at once, a number from 1".to_string())
+            );
+        }
+        assert_eq!(
+            asked(&call(&["one", "two"])),
+            Err("one folder at a time: one, then two".to_string())
+        );
+    }
 }

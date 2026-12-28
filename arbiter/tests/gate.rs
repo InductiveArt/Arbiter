@@ -357,6 +357,55 @@ fn the_dials_are_read_unit_by_unit_and_fixtures_never() {
 }
 
 #[test]
+fn a_call_with_an_option_its_command_is_not_taught_with_teaches_the_grammar_and_runs_nothing() {
+    let dir = folder("untaught");
+    let called = |words: &[&str]| {
+        let ran = std::process::Command::new(binary())
+            .args(words)
+            .current_dir(&dir)
+            .output()
+            .expect("arbiter starts");
+        (
+            ran.status.code(),
+            String::from_utf8_lossy(&ran.stdout).into_owned(),
+            String::from_utf8_lossy(&ran.stderr).into_owned(),
+        )
+    };
+    for words in [
+        &["gate", "--help"][..],
+        &["gate", "--fixx", "."],
+        &["gate", ".", "-h"],
+        &["adopt", "--help"],
+        &["ledger", "sign", "--cold", "."],
+        &["--help"],
+    ] {
+        let (exit, taught, told) = called(words);
+        assert_eq!(exit, Some(2), "{words:?} is no result");
+        assert!(
+            taught.contains("gate [--fix] [--cold] [--slots <n>]"),
+            "{words:?} is answered with the grammar: {taught}"
+        );
+        assert_eq!(
+            told.contains("takes no option"),
+            words.contains(&"--fixx") || words.contains(&"--cold"),
+            "only an option that is no call for help is named: {told}"
+        );
+    }
+    assert_eq!(
+        fs::read_dir(&dir).expect("the folder reads").count(),
+        0,
+        "nothing ran: no store, no report, no agent layer"
+    );
+    let (exit, _, told) = called(&["gate", "--slots", "many", "."]);
+    assert_eq!(exit, Some(2));
+    assert_eq!(
+        told,
+        "gate: --slots takes how many checks may run at once, a number from 1\n"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn no_two_tasks_the_task_executable_serves_share_a_name() {
     let mut seen = HashSet::new();
     for task in listed() {

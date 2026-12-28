@@ -8,6 +8,15 @@ use task_runner::attempt::task_process::run_task_process;
 fn main() -> ExitCode {
     sigpipe();
     let arguments: Vec<String> = env::args().skip(1).collect();
+    // An option the command is not taught with is refused before anything
+    // runs: passed over, it would start the command as if never said.
+    if let Some(option) = commands::table::untaught(&arguments) {
+        if option != commands::table::HELP && option != commands::table::HELP_SHORT {
+            eprintln!("arbiter: {} takes no option {option}", arguments[0]);
+        }
+        commands::table::taught();
+        return ExitCode::from(2);
+    }
     match arguments.first().map(String::as_str) {
         Some("fix") => {
             eprintln!("fix became a mode: arbiter gate --fix");
@@ -23,6 +32,10 @@ fn main() -> ExitCode {
         // The gate's runner starts this binary once per attempt, so the one
         // binary both runs a plan and performs its attempts.
         Some("attempt") => run_task_process(&arguments[1..], &listed()),
+        Some(commands::table::HELP | commands::table::HELP_SHORT) => {
+            commands::table::taught();
+            ExitCode::from(2)
+        }
         Some(command) => {
             eprintln!("arbiter: no command named {command}");
             commands::table::taught();
