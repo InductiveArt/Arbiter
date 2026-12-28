@@ -7,7 +7,6 @@ use crate::gate;
 use crate::gate::preflight::preflight;
 use crate::gate::preflight::unheld;
 use crate::gate::seeds;
-use crate::logic::core::toolchains::machine_inherits;
 use crate::report::dashboard;
 use crate::report::files;
 
@@ -118,7 +117,6 @@ pub fn run(arguments: &[String]) -> ExitCode {
         }
         seeds::seeded(run.root());
         let place = files::written(&run);
-        let _ = crate::court::write(&run);
         println!("{}", dashboard::verdict(command, &run, place.as_deref()));
         return if run.clean() {
             ExitCode::SUCCESS

@@ -77,13 +77,7 @@ pub fn run(
     let gated = of_plan::gate_run(&values, &record, stood_before(&record).as_ref())?;
     Ok(match repaired {
         None => gated,
-        Some((record, repairs)) => {
-            let mut gated = gated.repaired(repairs);
-            let mut steps = of_plan::steps(&record);
-            steps.append(&mut gated.steps);
-            gated.steps = steps;
-            gated
-        }
+        Some((_, repairs)) => gated.repaired(repairs),
     })
 }
 

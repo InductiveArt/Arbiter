@@ -7,13 +7,11 @@ use crate::domain::unrun_check::UnrunCheck;
 use crate::logic::core::graph::Graph;
 use crate::logic::ledger::LedgerAccount;
 use crate::report::cause::Ran;
-use crate::report::run_tree::Node;
 
 // One gate run as its report is written from: the graph it read, how each
 // check ended in each unit, each check whose program ran with why it did,
 // what the gate told along the way, each check the user's word left unrun,
-// every finding in the order of its file and line, the ledger's account, and
-// the steps the run took with their cost.
+// every finding in the order of its file and line, and the ledger's account.
 pub struct GateRun {
     pub graph: Graph,
     pub outcomes: Vec<CheckOutcome>,
@@ -22,7 +20,6 @@ pub struct GateRun {
     pub unrun: Vec<UnrunCheck>,
     pub findings: Vec<Finding>,
     pub ledger: LedgerAccount,
-    pub steps: Vec<Node>,
 }
 
 impl GateRun {

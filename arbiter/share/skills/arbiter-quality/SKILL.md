@@ -198,9 +198,8 @@ under `inner`; `arbiter rules` on any rule it decides prints its form, and
 knows the library or its place), `licenses.toml` (the license allow list),
 `reference.json` and `contracts/` (what `ledger sign` recorded) - all
 committed. `last/` is the newest run, overwritten every time, never
-committed: the report, the findings as JSON lines, the court page
-(`court.html`, self-contained) and its snapshot (`graph.json`) - the one
-contract any console draws from. `warm/` is the store the gate heats by running; `--cold` reads
+committed: the report, and the findings and each check's outcome as JSON
+lines. `warm/` is the store the gate heats by running; `--cold` reads
 none of it, and deleting the folder is the full chill. It knows a run by its
 program and its unit's input cone, never by where the repository stands:
 copied whole into another copy of the repository (a worktree, a fresh

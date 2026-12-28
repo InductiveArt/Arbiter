@@ -336,12 +336,15 @@ impl Repository {
             .env("PATH", SYSTEM)
             .output()
             .expect("arbiter runs");
-        let snapshot = fs::read_to_string(self.root.join(".arbiter/last/graph.json"))
-            .expect("the run left its snapshot");
+        let lines = fs::read_to_string(self.root.join(".arbiter/last/findings.jsonl"))
+            .expect("the run left its lines");
         Run {
             exit: ran.status.code(),
             told: String::from_utf8_lossy(&ran.stdout).into_owned(),
-            snapshot: serde_json::from_str(&snapshot).expect("the snapshot is JSON"),
+            lines: lines
+                .lines()
+                .map(|line| serde_json::from_str(line).expect("each line is JSON"))
+                .collect(),
         }
     }
 }
@@ -375,26 +378,23 @@ fn emptied(folder: &Path) {
 }
 
 // What one run of the gate left: how it exited, what it printed, and the
-// snapshot it wrote.
+// lines it wrote, one for each finding and each check's outcome.
 struct Run {
     exit: Option<i32>,
     told: String,
-    snapshot: Value,
+    lines: Vec<Value>,
 }
 
 impl Run {
-    fn each(&self, list: &str) -> &[Value] {
-        self.snapshot[list]
-            .as_array()
-            .expect("the snapshot holds the list")
+    fn each<'run>(&'run self, kind: &'run str) -> impl Iterator<Item = &'run Value> {
+        self.lines.iter().filter(move |line| line["kind"] == kind)
     }
 
     // Each check by its name, its unit and whether it passed, in the order
     // of the names.
     fn outcomes(&self) -> Vec<(&str, &str, bool)> {
         let mut outcomes: Vec<(&str, &str, bool)> = self
-            .each("outcomes")
-            .iter()
+            .each("outcome")
             .map(|outcome| {
                 (
                     text(&outcome["check"]),
@@ -418,18 +418,16 @@ impl Run {
 
     // The checks a program was started for: each one not taken warm.
     fn started(&self) -> Vec<&str> {
-        self.each("outcomes")
-            .iter()
+        self.each("outcome")
             .filter(|outcome| outcome["warm"] == false)
             .map(|outcome| text(&outcome["check"]))
             .collect()
     }
 
-    // What the one unit's check of that name printed.
+    // What the one unit's failed check of that name printed.
     fn output(&self, check: &str) -> &str {
         let outcome = self
-            .each("outcomes")
-            .iter()
+            .each("outcome")
             .find(|outcome| outcome["check"] == check)
             .expect("the check ran");
         text(&outcome["output"])
@@ -445,8 +443,7 @@ impl Run {
 
     // Each finding by its rule, its file and its line.
     fn findings(&self) -> Vec<(&str, &str, usize)> {
-        self.each("findings")
-            .iter()
+        self.each("finding")
             .map(|finding| {
                 (
                     text(&finding["rule"]),
@@ -459,5 +456,5 @@ impl Run {
 }
 
 fn text(value: &Value) -> &str {
-    value.as_str().expect("the snapshot holds text there")
+    value.as_str().expect("the line holds text there")
 }
