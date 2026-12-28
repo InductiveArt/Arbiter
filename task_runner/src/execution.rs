@@ -2,6 +2,7 @@ pub(crate) mod decision;
 pub mod event;
 pub mod observer;
 pub mod run_folder;
+pub mod run_history;
 pub(crate) mod run_scheduler;
 pub mod runner;
 pub(crate) mod site;

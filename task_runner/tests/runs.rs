@@ -20,6 +20,7 @@ use task_runner::execution::run_folder::OUTPUTS_DIR;
 use task_runner::execution::run_folder::RUNNING_FILE;
 use task_runner::execution::run_folder::RUNS_DIR;
 use task_runner::execution::run_folder::RUN_FILE;
+use task_runner::execution::run_history;
 use task_runner::execution::runner::Runner;
 use task_runner::protocol::attempt_folder::RECORD_FILE;
 use task_runner::protocol::attempt_folder::STDERR_FILE;
@@ -1005,6 +1006,48 @@ fn a_cached_task_is_replayed_from_the_store_on_the_same_inputs_and_computed_on_o
         .expect("the root is seeded");
     assert!(!third.attempt("costly").expect("ran").replayed);
     assert_ne!(third_store.get::<Costly>(), second_store.get::<Costly>());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_runs_kept_before_one_are_read_back_newest_first_with_what_each_task_left() {
+    let root = root("history");
+    let plan = Plan::new("gate", &listed(), &["costly"]).expect("valid");
+    let run = |repo: &str| {
+        runner()
+            .run(&plan, seeded(repo, true), &root)
+            .expect("the root is seeded")
+    };
+    let (first, first_store) = run("repo");
+    let (second, second_store) = run("other");
+    let (third, _) = run("third");
+    assert_eq!(
+        run_history::before(&first).count(),
+        0,
+        "the first run has none"
+    );
+    let before: Vec<RunReport> = run_history::before(&third).collect();
+    assert_eq!(
+        before.iter().map(RunReport::run).collect::<Vec<_>>(),
+        [second.run(), first.run()],
+        "each run begun before it, the newest first"
+    );
+    assert_eq!(
+        before
+            .iter()
+            .map(|record| run_history::left::<Costly>(record, "costly"))
+            .collect::<Vec<_>>(),
+        [second_store.get::<Costly>(), first_store.get::<Costly>()],
+        "an earlier run still tells what its task left, after a later run left another"
+    );
+    assert!(
+        run_history::left::<Costly>(&before[0], "unknown").is_none(),
+        "a task the run never ran left nothing"
+    );
+    assert!(
+        run_history::left::<Told>(&before[0], "costly").is_none(),
+        "what a task left reads as its own type alone"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
