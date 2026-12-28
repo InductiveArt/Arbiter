@@ -15,7 +15,7 @@
   (`biome-ignore`, `@ts-expect-error`, `noqa`, `pyright: ignore`, `#[allow]`,
   a skipped test) is the user's decision: ask before adding one, and say why.
   `arbiter ledger sign` and a unit's `published`, `non_hermetic_tests`,
-  `invokes` and `tests` entries (`setup`, `teardown`,
+  `invokes`, `reads` and `tests` entries (`setup`, `teardown`,
   `environment_variables`, `workers`) are the user's signature: never run
   or write them yourself. An entry of `suppressions.toml` or `conventions.toml` is theirs
   too: draft it, and they sign by committing.

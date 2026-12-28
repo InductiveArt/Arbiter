@@ -19,8 +19,9 @@ use program_runner::digest::Digest;
 // a program started in the unit looks for its settings and its lock by name
 // up the folders, so a result stands on each one found there and on none
 // beside. A repository of its own counts as one file of the unit holding its
-// folder: data the unit's checks may read. Nothing is read from disk: the
-// listing already holds each digest.
+// folder: data the unit's checks may read. A unit holds as well each listed
+// file under a path its entry says it reads, which no import would show.
+// Nothing is read from disk: the listing already holds each digest.
 pub fn cones(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitCone> {
     let listed: BTreeMap<&Path, &str> = repo
         .units
@@ -42,6 +43,12 @@ pub fn cones(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitCone> {
             for found in above.filter_map(|folder| standing.get(folder)).flatten() {
                 let digest = listed.get(found).copied().unwrap_or_default();
                 holds.insert(found.to_path_buf(), digest.to_string());
+            }
+            for read in repo.reads.iter().filter(|read| read.unit == at) {
+                let under = listed
+                    .iter()
+                    .filter(|(file, _)| file.starts_with(&read.path));
+                holds.extend(under.map(|(file, digest)| (file.to_path_buf(), digest.to_string())));
             }
             holds
         })
@@ -160,6 +167,7 @@ mod tests {
     use crate::logic::core::definition::Definition;
     use crate::logic::core::edge::Edge;
     use crate::logic::core::repository::Repo;
+    use crate::logic::core::stated_read::StatedRead;
     use crate::logic::core::unit_use::UnitUse;
     use program_runner::file::File;
 
@@ -440,6 +448,39 @@ mod tests {
             digests(&changed, runs())[3],
             "a change in the unit run reaches the unit running it"
         );
+    }
+
+    #[test]
+    fn a_unit_holds_each_file_under_a_path_it_is_said_to_read_and_no_file_beside() {
+        let digest = |files: &[(&str, &str)], reads: &[&str]| -> String {
+            let reads = reads.iter().map(|path| StatedRead {
+                unit: 3,
+                path: PathBuf::from(path),
+                line: 2,
+            });
+            let repo = Repo {
+                reads: reads.collect(),
+                ..repo(files)
+            };
+            cones(&repo, &[], &[]).remove(3).cone.digest
+        };
+        let said = ["a/src", "README.md"];
+        assert_ne!(digest(&FILES, &said), digest(&FILES, &[]));
+        for read in ["a/src/a.rs", "README.md"] {
+            assert_eq!(digest(&FILES, &[]), digest(&edited(read), &[]));
+            assert_ne!(
+                digest(&FILES, &said),
+                digest(&edited(read), &said),
+                "{read} is under a path `b` is said to read"
+            );
+        }
+        for beside in ["a/deep/src/d.rs", "src/top.rs"] {
+            assert_eq!(
+                digest(&FILES, &said),
+                digest(&edited(beside), &said),
+                "{beside} is under no path `b` is said to read"
+            );
+        }
     }
 
     #[test]

@@ -30,6 +30,11 @@ const UNITS_SEED: &str = "\
 # # unit is using it: visibility, deps, the order of the units and what a
 # # change reaches all hold the use, and the ledger counts the entry.
 # invokes = [\"apps/tool\"]
+# # The paths this unit reads where no import shows it: a file, or a folder
+# # for every file under it, from the unit's folder, or from the repo root
+# # after `//`. Each file there is held in the unit's cone, so a change to
+# # one runs the unit's checks again, and the ledger counts the entry.
+# reads = [\"//fixtures/tables\", \"//web/package-lock.json\"]
 #
 # [units.\"libs/example\".tests]
 # # Its tests need a system the tree brings up. The setup is started before
@@ -39,7 +44,8 @@ const UNITS_SEED: &str = "\
 # # ARBITER_ENVIRONMENT_VARIABLES names; of the shell's own, only what
 # # every program inherits reaches them. The tests stay warm over an
 # # unchanged cone, so what the system is built from belongs in a unit this
-# # one imports or invokes, and the ledger counts each entry.
+# # one imports or invokes, or under a path it reads, and the ledger counts
+# # each entry.
 # setup = [\"docker\", \"compose\", \"up\", \"--build\", \"--wait\"]
 # teardown = [\"docker\", \"compose\", \"down\", \"--volumes\"]
 # environment_variables = { PLATFORM_URL = \"http://localhost:8080\" }

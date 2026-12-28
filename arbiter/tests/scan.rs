@@ -1587,6 +1587,112 @@ fn saying_a_unit_runs_another_is_stale_when_none_sits_there_or_an_import_reaches
     let _ = fs::remove_dir_all(&imported);
 }
 
+// The unit `prober` with a test reading two files by path from where it
+// stands: one the unit `tool` holds, one the folder above every unit does.
+fn reading(name: &str, said: &str) -> std::path::PathBuf {
+    running(
+        name,
+        said,
+        &[
+            (
+                "prober/tests/test_probe.py",
+                "from pathlib import Path\n\nROOT = Path(__file__).parents[2]\n\n\n\
+                 def test_rates():\n    \
+                 assert (ROOT / \"tool\" / \"tables\" / \"rates.csv\").read_text()\n    \
+                 assert (ROOT / \"notes\" / \"told.txt\").read_text()\n    \
+                 assert (Path(__file__).parent / \"own.txt\").read_text()\n",
+            ),
+            ("prober/tests/own.txt", "own\n"),
+            ("tool/tables/rates.csv", "rate\n1\n"),
+            ("notes/told.txt", "told\n"),
+        ],
+    )
+}
+
+const READS: [&str; 2] = ["undeclared-read", "stale-unit-declaration"];
+
+#[test]
+fn a_file_reached_by_path_beyond_the_unit_s_cone_is_named_until_the_cone_holds_it() {
+    let reached = |target: &str, line: u32| {
+        (
+            "prober/tests/test_probe.py".to_string(),
+            Some(line),
+            format!(
+                "reaches {target} by path, which the cone of prober does not hold: \
+                 a change there leaves its checks warm"
+            ),
+        )
+    };
+    let unsaid = reading("reads-unsaid", "");
+    assert_eq!(
+        under(&unsaid, &READS),
+        [
+            reached("tool/tables/rates.csv", 7),
+            reached("notes/told.txt", 8)
+        ],
+        "a file of the unit itself is in its cone; one of another unit, or of none, is not"
+    );
+    let _ = fs::remove_dir_all(&unsaid);
+
+    let run = reading("reads-run", RUNS);
+    assert_eq!(
+        under(&run, &READS),
+        [reached("notes/told.txt", 8)],
+        "a unit stood on is in the cone whole"
+    );
+    let _ = fs::remove_dir_all(&run);
+
+    let said = reading(
+        "reads-said",
+        "[units.\"prober\"]\nreads = [\"//notes\", \"//tool/tables/rates.csv\"]\n",
+    );
+    assert!(
+        under(&said, &READS).is_empty(),
+        "{:?}",
+        under(&said, &READS)
+    );
+    assert_eq!(
+        counted(&said)
+            .into_iter()
+            .map(|(_, line, text, kind)| (line, text, kind))
+            .collect::<Vec<_>>(),
+        [
+            (2, "reads prober //notes".to_string(), "stated"),
+            (
+                2,
+                "reads prober //tool/tables/rates.csv".to_string(),
+                "stated"
+            )
+        ],
+        "what the unit is said to read is the user's word, and counted"
+    );
+    let _ = fs::remove_dir_all(&said);
+}
+
+#[test]
+fn saying_a_unit_reads_a_path_is_stale_when_nothing_is_listed_there_or_the_unit_holds_it() {
+    let stale = reading(
+        "reads-stale",
+        "[units.\"prober\"]\nreads = [\"//notes\", \"//gone\", \"tests\", \"//tool/tables\"]\n",
+    );
+    assert_eq!(
+        under(&stale, &READS),
+        [
+            (
+                ".arbiter/units.toml".to_string(),
+                Some(2),
+                "prober says it reads //gone and nothing is listed there".to_string()
+            ),
+            (
+                ".arbiter/units.toml".to_string(),
+                Some(2),
+                "prober says it reads tests, which the unit holds itself".to_string()
+            )
+        ]
+    );
+    let _ = fs::remove_dir_all(&stale);
+}
+
 #[test]
 fn a_suppression_quiets_nothing_beside_the_entry_saying_the_unit_is_run() {
     let quieted = "[[suppression]]\nrule = \"unused-dependency\"\nlanguage = \"python\"\n\

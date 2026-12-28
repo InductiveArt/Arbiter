@@ -11,6 +11,7 @@ use crate::logic::core::definition::Def;
 use crate::logic::core::definition::Definition;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::language::Language;
+use crate::logic::core::place::Place;
 use crate::logic::core::reader::Reader;
 use crate::logic::core::reading_cache::ReadingCache;
 use crate::logic::core::repository::Repo;
@@ -46,6 +47,9 @@ pub trait Pack {
     // Every suppression the files read so far hold.
     fn suppressions(&self) -> Vec<Suppression>;
 
+    // Each file read so far that reaches a place by path, with its places.
+    fn places(&self) -> &[(PathBuf, Vec<Place>)];
+
     // What was kept of the files read so far, written out so another process
     // can hold it.
     fn written(&self) -> Result<Value, String>;
@@ -71,6 +75,8 @@ struct Kept<Reading> {
     // The violations of each file that has any, beside its path.
     violations: Vec<(PathBuf, Vec<Violation>)>,
     suppressions: Vec<Suppression>,
+    // The places of each file that reaches any, beside its path.
+    places: Vec<(PathBuf, Vec<Place>)>,
 }
 
 impl<R: Reader + 'static> Packed<R> {
@@ -81,6 +87,7 @@ impl<R: Reader + 'static> Packed<R> {
                 readings: Vec::new(),
                 violations: Vec::new(),
                 suppressions: Vec::new(),
+                places: Vec::new(),
             },
         }
     }
@@ -115,6 +122,9 @@ impl<R: Reader + 'static> Pack for Packed<R> {
                 .push((file.to_path_buf(), read.violations));
         }
         self.kept.suppressions.extend(read.suppressions);
+        if !read.places.is_empty() {
+            self.kept.places.push((file.to_path_buf(), read.places));
+        }
         read.definitions
     }
 
@@ -136,6 +146,10 @@ impl<R: Reader + 'static> Pack for Packed<R> {
 
     fn suppressions(&self) -> Vec<Suppression> {
         self.kept.suppressions.clone()
+    }
+
+    fn places(&self) -> &[(PathBuf, Vec<Place>)] {
+        &self.kept.places
     }
 
     fn written(&self) -> Result<Value, String> {

@@ -9,6 +9,7 @@ use serde::Serialize;
 use crate::domain::foreign_repository::ForeignRepository;
 use crate::domain::unit::Unit;
 use crate::logic::core::generated::Mark;
+use crate::logic::core::stated_read::StatedRead;
 use crate::logic::core::unit_use::UnitUse;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -27,6 +28,8 @@ pub struct Repo {
     // Each use of one unit by another that no import shows and the user
     // states: the unit runs the other as a program.
     pub stated: Vec<UnitUse>,
+    // Each path a unit reads that no import shows and the user states.
+    pub reads: Vec<StatedRead>,
     // Every word of the commands each unit runs, as the files of the
     // languages say them: a program run is a use of the package installing
     // it, whichever language declares that package.

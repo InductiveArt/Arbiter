@@ -5,6 +5,7 @@ pub mod economy;
 pub mod folders;
 pub mod hermeticity;
 pub mod licenses;
+pub mod reads;
 pub mod suppressions;
 pub mod versions;
 
@@ -21,6 +22,7 @@ use economy::economy_law;
 use folders::folders_law;
 use hermeticity::hermeticity_law;
 use licenses::licenses_law;
+use reads::reads_law;
 use suppressions::suppressions_law;
 use versions::versions_law;
 
@@ -41,6 +43,7 @@ pub fn all() -> Vec<Law> {
         boundaries_law(),
         folders_law(),
         hermeticity_law(),
+        reads_law(),
         licenses_law(),
         versions_law(),
         suppressions_law(),
