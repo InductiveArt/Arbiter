@@ -15,13 +15,16 @@ use crate::logic::packs::typescript::language::ADAPTER;
 use crate::logic::packs::typescript::packages::companions;
 use crate::logic::packs::typescript::packages::packaged;
 use crate::logic::packs::typescript::packages::Declared;
+use crate::logic::packs::typescript::peers::peered;
 use crate::logic::packs::typescript::programs::packages_run;
 use crate::logic::packs::typescript::read::imports::imports;
 use crate::logic::packs::typescript::reading::Reading;
 
 // The mirror of an undeclared package: one a manifest declares and no file of
-// the unit reaches is pulled and trusted for nothing. A record entry quieting
-// one keeps it; an entry quieting nothing is stale.
+// the unit reaches is pulled and trusted for nothing. A package the unit
+// imports or runs reaches each package it names as its peer: the unit
+// provides that one for it. A record entry quieting one keeps it; an entry
+// quieting nothing is stale.
 pub fn instances(
     readings: &[Reading],
     root: &Path,
@@ -70,6 +73,7 @@ pub fn instances(
         }
     }
     let run = packages_run(root, repo, declared);
+    let peered = peered(root, repo);
     let owns: HashSet<String> = declared
         .values()
         .filter_map(|entry| entry.own.clone())
@@ -85,12 +89,18 @@ pub fn instances(
         let name = repo.unit_name(*unit);
         let seen = reached.get(unit);
         let within = |package: &str| seen.is_some_and(|set| set.contains(package));
+        let ran = |package: &str| run.get(unit).is_some_and(|set| set.contains(package));
+        let provided_to = |package: &str| {
+            let naming = peered.get(package).into_iter().flatten();
+            naming.into_iter().any(|by| within(by) || ran(by))
+        };
         for package in entry.dev.iter().collect::<BTreeSet<_>>() {
             if provided.contains(package)
                 || owns.contains(package)
                 || within(package)
                 || entry.peers.contains(package)
-                || run.get(unit).is_some_and(|set| set.contains(package))
+                || ran(package)
+                || provided_to(package)
             {
                 continue;
             }

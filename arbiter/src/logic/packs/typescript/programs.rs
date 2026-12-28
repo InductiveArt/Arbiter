@@ -1,15 +1,12 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
-use std::fs;
 use std::path::Path;
 
 use serde_json::Value;
 
 use crate::logic::core::repository::Repo;
-use crate::logic::packs::typescript::installed::installed;
-use crate::logic::packs::typescript::language::LOCKFILES;
-use crate::logic::packs::typescript::language::MANIFEST;
 use crate::logic::packs::typescript::lockfiles::programs;
+use crate::logic::packs::typescript::package_index::index;
 use crate::logic::packs::typescript::packages::Declared;
 
 // Where a package manager links the programs of a unit's packages, as a
@@ -47,39 +44,10 @@ pub fn packages_run(
     run
 }
 
-// The packages installing each program, as the repository's lockfiles say,
-// and as each package installed beside a manifest says itself: a lock may
-// say only that a package installs a program, and never its name.
+// The packages installing each program: a lock may say only that a package
+// installs a program, and never its name, which the package installed says.
 fn installers(root: &Path, repo: &Repo) -> HashMap<String, HashSet<String>> {
-    let mut installers: HashMap<String, HashSet<String>> = HashMap::new();
-    let beside = repo
-        .manifests
-        .iter()
-        .filter(|manifest| manifest.file_name().is_some_and(|name| name == MANIFEST));
-    for manifest in beside {
-        let folder = manifest.parent().unwrap_or(Path::new(""));
-        for package in installed(&root.join(folder)) {
-            for (program, package) in installs(&package) {
-                installers.entry(program).or_default().insert(package);
-            }
-        }
-    }
-    for lock in &repo.lockfiles {
-        let name = lock
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_default();
-        if !LOCKFILES.contains(&name.as_str()) {
-            continue;
-        }
-        let Ok(text) = fs::read_to_string(root.join(lock)) else {
-            continue;
-        };
-        for (program, package) in programs(&name, &text) {
-            installers.entry(program).or_default().insert(package);
-        }
-    }
-    installers
+    index(root, repo, installs, programs)
 }
 
 // The programs a package's manifest says it installs, each with the package:
