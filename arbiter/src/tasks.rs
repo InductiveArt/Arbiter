@@ -11,6 +11,7 @@ pub mod read_checks;
 pub mod read_dials;
 pub mod read_graph;
 pub mod repair_units;
+pub mod run_subprocess_as_built;
 
 use task_runner::declaration::task::Task;
 
@@ -27,7 +28,7 @@ use crate::tasks::read_checks::read_checks_task;
 use crate::tasks::read_dials::read_dials_task;
 use crate::tasks::read_graph::read_graph_task;
 use crate::tasks::repair_units::repair_units_task;
-use program_runner::run_subprocess::run_subprocess_task;
+use crate::tasks::run_subprocess_as_built::run_subprocess_as_built_task;
 
 // Every task this binary defines for the runner, the ones the gate's plans
 // are made of, listed one by one so a search for its name lands on its file.
@@ -44,9 +45,7 @@ pub fn listed() -> Vec<Task> {
         digest_unit_cones_task(),
         plan_unit_checks_task(),
         list_check_subprocesses_task(),
-        // The one task whose results are kept: it tells what a program is
-        // run by, so a build that changed none of it finds them again.
-        run_subprocess_task().built_from(env!("ARBITER_PROGRAMS_BUILT_FROM")),
+        run_subprocess_as_built_task(),
         read_checks_task(),
         account_ledger_task(),
     ]

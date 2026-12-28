@@ -334,13 +334,13 @@ fn a_fixing_run_reads_what_its_repairs_leave() {
         fs::write(root.join(file), content).expect("the folder is writable");
     }
     let asked = root.to_string_lossy().to_string();
-    let gated = arbiter::gate::run::root(&asked).expect("the folder exists");
+    let (gated, within) = arbiter::gate::run::root(&asked).expect("the folder exists");
 
     let prepared =
         || arbiter::gate::environments::prepared(&gated).expect("the environments are prepared");
 
-    let fixed =
-        arbiter::gate::run::run(&gated, &prepared(), true, true, runner()).expect("the gate runs");
+    let fixed = arbiter::gate::run::run(&gated, &within, &prepared(), true, true, runner())
+        .expect("the gate runs");
     let user = fs::read_to_string(root.join("src/user.rs")).expect("the file stays readable");
     assert!(
         !user.contains("::*"),
@@ -355,8 +355,8 @@ fn a_fixing_run_reads_what_its_repairs_leave() {
         "the run reads the file as the repairs left it"
     );
 
-    let again =
-        arbiter::gate::run::run(&gated, &prepared(), true, true, runner()).expect("the gate runs");
+    let again = arbiter::gate::run::run(&gated, &within, &prepared(), true, true, runner())
+        .expect("the gate runs");
     assert!(
         again
             .findings
@@ -383,11 +383,11 @@ fn a_file_a_gate_read_is_not_read_again_until_it_changes_or_a_cold_gate_reads_ev
     let computed = "import importlib\n\nimportlib.import_module(\"demo.\" + \"kind\")\n";
     fs::write(root.join("load.py"), computed).expect("the folder is writable");
     let asked = root.to_string_lossy().to_string();
-    let gated = arbiter::gate::run::root(&asked).expect("the folder exists");
+    let (gated, within) = arbiter::gate::run::root(&asked).expect("the folder exists");
     let named = |cold: bool| -> bool {
         let prepared =
             arbiter::gate::environments::prepared(&gated).expect("the environments are prepared");
-        arbiter::gate::run::run(&gated, &prepared, false, cold, runner())
+        arbiter::gate::run::run(&gated, &within, &prepared, false, cold, runner())
             .expect("the gate runs")
             .findings
             .iter()

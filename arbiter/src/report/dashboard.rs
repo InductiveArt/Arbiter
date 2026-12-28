@@ -13,8 +13,9 @@ use crate::report::gate_run::GateRun;
 // What the gate tells before its verdict: the units and files read and the
 // folders left to their own gate, each check's tally, each check's findings,
 // the ledger's two counts, why programs ran, every note, each check standing
-// on a setup the user declared, and each check left unrun with what the user
-// wrote its tests need.
+// on a setup the user declared, each check left unrun with what the user
+// wrote its tests need, and how many checks beyond the path asked about no
+// stored result answered for.
 pub fn told(command: &str, run: &GateRun) -> Vec<String> {
     let mut told = Vec::new();
     let foreign = &run.graph.repo.foreign;
@@ -100,7 +101,23 @@ pub fn told(command: &str, run: &GateRun) -> Vec<String> {
             unrun.needs
         )
     }));
+    if !run.unasked.is_empty() {
+        told.push(format!(
+            "{command}: {} are left unasked, no stored result answering for them; the report \
+             names each",
+            beyond(run)
+        ));
+    }
     told
+}
+
+// How many checks the gate left unasked, and the path they lie beyond.
+fn beyond(run: &GateRun) -> String {
+    format!(
+        "{} checks beyond {}",
+        run.unasked.len(),
+        run.asked.display()
+    )
 }
 
 // How many causes the dashboard tells; the report tells each.
@@ -141,17 +158,25 @@ fn why(command: &str, ran: &[Ran]) -> Vec<String> {
 
 // The last line: clean, or how many checks failed and how many findings were
 // found, and where the report holding them is. Either way it names each check
-// left unrun, so it never reads as a proof of what was not run.
+// left unrun and counts those left unasked, so it never reads as a proof of
+// what was not run: clean is said of the path asked about while a check
+// beyond it is unjudged.
 pub fn verdict(command: &str, run: &GateRun, place: Option<&Path>) -> String {
-    let unrun = if run.unrun.is_empty() {
+    let mut unrun = if run.unrun.is_empty() {
         String::new()
     } else {
         let named: Vec<String> = run.unrun.iter().map(UnrunCheck::named).collect();
         format!("; not run: {}", named.join(", "))
     };
+    let within = if run.unasked.is_empty() {
+        String::new()
+    } else {
+        unrun.push_str(&format!("; not judged: {}", beyond(run)));
+        format!(" within {}", run.asked.display())
+    };
     if run.clean() {
         return format!(
-            "{command}: clean — {} checks, no findings{unrun}",
+            "{command}: clean{within} — {} checks, no findings{unrun}",
             run.outcomes.len()
         );
     }

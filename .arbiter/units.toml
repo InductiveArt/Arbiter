@@ -50,7 +50,7 @@ deps = [
 ]
 
 [units."arbiter".inner."src/tasks.rs"]
-deps = ["src/tasks", "//task_runner/src/declaration", "//program_runner"]
+deps = ["src/tasks", "//task_runner/src/declaration"]
 
 [units."arbiter".inner."src/gate"]
 deps = [

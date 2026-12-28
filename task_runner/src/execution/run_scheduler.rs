@@ -16,7 +16,6 @@ use crate::declaration::plan::Plan;
 use crate::declaration::read::Read;
 use crate::declaration::read::ReadInput;
 use crate::declaration::read::When;
-use crate::declaration::task::Task;
 use crate::execution::decision::Decision;
 use crate::kernel::clock::unix_nanos;
 use crate::record::completion::Completion;
@@ -119,8 +118,8 @@ impl<'a> RunScheduler<'a> {
         self.invocations[invocation].at
     }
 
-    // The slots an invocation holds while it runs: what its fanned task
-    // tells of its item, and one for the invocation of a plan task.
+    // The slots an invocation holds at least while it runs: what its fanned
+    // task tells of its item, and one for the invocation of a plan task.
     pub fn slots_of(&self, invocation: usize) -> usize {
         let made = &self.invocations[invocation];
         let fan_out = self.plan.fan_out(made.at);
@@ -128,6 +127,14 @@ impl<'a> RunScheduler<'a> {
             (Some(fan_out), Some(item)) => fan_out.slots_of(&item.value),
             _ => 1,
         }
+    }
+
+    // Whether an invocation holds the slots a run measured it to need: an
+    // item of a fanned task told so, never the invocation of a plan task.
+    pub fn measured(&self, invocation: usize) -> bool {
+        let made = &self.invocations[invocation];
+        let fan_out = self.plan.fan_out(made.at);
+        made.item.is_some() && fan_out.is_some_and(FanOut::is_measured)
     }
 
     // How early an invocation goes while no run has seen it run: what its
@@ -341,7 +348,7 @@ impl<'a> RunScheduler<'a> {
         };
         let items = match self.store.value(fan_out.list.id) {
             None => Err("no list was handed".to_string()),
-            Some(list) => items_of(list).and_then(|items| keyed(fan_out, items)),
+            Some(list) => list.items().and_then(|items| keyed(fan_out, items)),
         };
         let items = match items {
             Ok(items) => items,
@@ -387,7 +394,7 @@ impl<'a> RunScheduler<'a> {
         let key = task
             .caching
             .replays()
-            .then(|| self.key(task, &self.read_inputs(invocation)));
+            .then(|| task.cache_key(&self.identity, &self.read_inputs(invocation)));
         self.invocations[invocation].asked = true;
         out.push(Decision::Attempt {
             invocation,
@@ -512,43 +519,6 @@ impl<'a> RunScheduler<'a> {
             }
         }
     }
-
-    // What an output is cached under: the task's code, the task's name and
-    // every input but those that only place the work, so the same code on the
-    // same inputs finds it again wherever it is placed.
-    fn key(&self, task: &Task, inputs: &[ReadInput]) -> TaskCacheKey {
-        let keyed: Vec<(&Read, &ReadInput)> = task
-            .reads
-            .iter()
-            .zip(inputs)
-            .filter(|(read, _)| read.keyed)
-            .collect();
-        let whens: Vec<String> = keyed
-            .iter()
-            .map(|(read, _)| format!("{:?}", read.when))
-            .collect();
-        let outcomes: Vec<Option<String>> = keyed
-            .iter()
-            .map(|(_, input)| {
-                input
-                    .completion
-                    .as_ref()
-                    .map(|completion| format!("{:?}", completion.outcome))
-            })
-            .collect();
-        // The code is the task executable, or what the task tells in its
-        // place: each has its own part, so neither is read as the other.
-        let told = task.built_from.as_deref().map(str::as_bytes);
-        let executable = told.is_none().then(|| self.identity.as_str().as_bytes());
-        let mut parts: Vec<Option<&[u8]>> = vec![executable, told, Some(task.name.as_bytes())];
-        let inputs = keyed.iter().map(|(_, input)| *input);
-        for ((when, input), outcome) in whens.iter().zip(inputs).zip(&outcomes) {
-            parts.push(Some(when.as_bytes()));
-            parts.push(input.value.as_ref().map(|value| &*value.bytes));
-            parts.push(outcome.as_deref().map(str::as_bytes));
-        }
-        TaskCacheKey::of(&parts)
-    }
 }
 
 // What a reader's outcome already is, from how its producers finished, or
@@ -605,16 +575,6 @@ fn input_for(
         },
         When::Finished => ReadInput { value, completion },
     }
-}
-
-// The items of a list, each as a value of its own.
-fn items_of(list: &EncodedValue) -> Result<Vec<EncodedValue>, String> {
-    let items: Vec<serde_json::Value> =
-        serde_json::from_slice(&list.bytes).map_err(|error| error.to_string())?;
-    items
-        .iter()
-        .map(|item| EncodedValue::encoded(item).map_err(|error| error.to_string()))
-        .collect()
 }
 
 // Each item with the key it goes by. Two items sharing a key would share a
@@ -1206,18 +1166,18 @@ mod tests {
         let plan = Plan::new("gate", &[scan()], &["scan"]).expect("valid");
         let (scheduler, _) = begun(&plan);
         let inputs = scheduler.read_inputs(0);
-        let once = scheduler.key(&plan.tasks[0], &inputs);
-        let twice = scheduler.key(&plan.tasks[0], &inputs);
+        let once = plan.tasks[0].cache_key(&scheduler.identity, &inputs);
+        let twice = plan.tasks[0].cache_key(&scheduler.identity, &inputs);
         assert_eq!(once, twice);
         assert_eq!(once.as_str().len(), 64);
         let other = vec![ReadInput {
             value: Some(EncodedValue::encoded(&Root("other".to_string())).expect("encodes")),
             completion: None,
         }];
-        assert_ne!(scheduler.key(&plan.tasks[0], &other), once);
+        assert_ne!(plan.tasks[0].cache_key(&scheduler.identity, &other), once);
         let (rebuilt, _) = RunScheduler::new(&plan, seeds(), Identity::of(b"8"), RunId::next());
         assert_ne!(
-            rebuilt.key(&plan.tasks[0], &inputs),
+            plan.tasks[0].cache_key(&rebuilt.identity, &inputs),
             once,
             "another binary computes anew"
         );
@@ -1230,7 +1190,7 @@ mod tests {
                 Plan::new("gate", &[scan().built_from(built_from)], &["scan"]).expect("valid");
             let (scheduler, _) =
                 RunScheduler::new(&plan, seeds(), Identity::of(binary), RunId::next());
-            scheduler.key(&plan.tasks[0], &scheduler.read_inputs(0))
+            plan.tasks[0].cache_key(&scheduler.identity, &scheduler.read_inputs(0))
         };
         assert_eq!(
             key("sources one", b"7"),
@@ -1246,7 +1206,7 @@ mod tests {
         let (untold, _) = RunScheduler::new(&plan, seeds(), Identity::of(b"7"), RunId::next());
         assert_ne!(
             key("7", b"7"),
-            untold.key(&plan.tasks[0], &untold.read_inputs(0)),
+            plan.tasks[0].cache_key(&untold.identity, &untold.read_inputs(0)),
             "what a task tells never meets what a binary is"
         );
     }

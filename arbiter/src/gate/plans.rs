@@ -42,9 +42,10 @@ pub const REPAIRS: [&str; 4] = [
 
 // A plan of the tasks named, each task run once per item fanned out over its
 // list when the plan holds it: each law apart, and each program apart, a
-// program holding a slot for each worker its run is spread over, going as
-// early as a first gate has it go, and alone on the machine where it stands
-// on a system set up for it.
+// program holding as many slots as the cores a run saw it use, never fewer
+// than the workers its run is spread over, and every slot while no run saw
+// it, going as early as a first gate has it go, and alone on the machine
+// where it stands on a system set up for it.
 pub fn planned(name: &str, tasks: &[&str]) -> Result<Plan, InvalidPlan> {
     let fan_outs: Vec<FanOut> = [
         FanOut::of::<LawName, LawFindings>("find_law_instances", |law| law.name.clone()),
@@ -52,6 +53,7 @@ pub fn planned(name: &str, tasks: &[&str]) -> Result<Plan, InvalidPlan> {
             subprocess.name.clone()
         })
         .holding(Subprocess::slots)
+        .measured()
         .leading(lead)
         .locking(Subprocess::lock),
     ]

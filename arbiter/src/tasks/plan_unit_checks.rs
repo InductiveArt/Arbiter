@@ -1,3 +1,5 @@
+mod asked;
+
 use std::cell::LazyCell;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -14,6 +16,7 @@ use crate::domain::environments::Environments;
 use crate::domain::folder::Folder;
 use crate::domain::found_units::FoundUnits;
 use crate::domain::planned_checks::PlannedChecks;
+use crate::domain::scope::Scope;
 use crate::domain::tool_run::ToolRun;
 use crate::domain::unit::shown;
 use crate::domain::unit::Unit;
@@ -27,29 +30,43 @@ use crate::logic::core::declarations::Tests;
 use crate::logic::core::generated::written;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::word::Word;
+use crate::tasks::plan_unit_checks::asked::asked;
+use crate::tasks::run_subprocess_as_built::run_subprocess_as_built_task;
+use program_runner::subprocess::Subprocess;
 
 // What planning reads: the listed folder, the units found in it, the
-// ecosystems, each unit's input cone, and the environments prepared.
+// ecosystems, each unit's input cone, the environments prepared, and what
+// the gate is asked to judge.
 type PlanReads = (
     In<Folder>,
     In<FoundUnits>,
     In<Vec<Ecosystem>>,
     In<Vec<UnitCone>>,
     In<Environments>,
+    In<Scope>,
 );
 
 pub fn plan_unit_checks_task() -> Task {
     Task::new(
         "plan_unit_checks",
-        |context: &mut TaskContext, (folder, found, ecosystems, cones, environments): PlanReads| {
-            plan_unit_checks(
+        |context: &mut TaskContext, reads: PlanReads| {
+            let (folder, found, ecosystems, cones, environments, scope) = reads;
+            let planned = plan_unit_checks(
                 context,
                 &folder,
                 &found.units,
                 &ecosystems,
                 &cones,
                 &environments,
-            )
+            )?;
+            let programs = run_subprocess_as_built_task();
+            let kept = |program: &Subprocess| {
+                let store = scope.store.as_deref();
+                store.is_some_and(|store| programs.keeps(program, store))
+            };
+            let judged = asked(planned, &scope, &cones, &kept);
+            context.measure("unasked", judged.unasked.len() as f64);
+            Ok::<PlannedChecks, TaskFailure>(judged)
         },
     )
     .line(
@@ -64,7 +81,9 @@ pub fn plan_unit_checks_task() -> Task {
          a unit to what it must not drift from by, with the cone its result stands on, and a \
          note for each unit an ecosystem plans nothing in, a language cannot hold yet, whose \
          environment could not be prepared, whose tests are left unrun, or stating workers \
-         its tool takes none of; it starts nothing",
+         its tool takes none of; of these the gate judges each check whose result stands on a \
+         file at or under the path it is asked about, and each other one the store keeps the \
+         result of, and leaves the rest unasked; it starts nothing",
     )
 }
 
@@ -253,6 +272,7 @@ fn plan_unit_checks(
         checks,
         notes,
         unrun,
+        unasked: Vec::new(),
     })
 }
 
@@ -1007,7 +1027,7 @@ mod tests {
                 .map(|check| check.subprocess.slots())
                 .collect::<Vec<_>>(),
             [1, 1, 4, 1, 1],
-            "a run given workers holds a slot for each, and any other run one"
+            "a run given workers holds a slot for each at least, and any other run one"
         );
         assert_eq!(
             planned

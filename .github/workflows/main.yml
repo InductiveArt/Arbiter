@@ -80,7 +80,9 @@ jobs:
       # compiled for the gate alone.
       - run: cargo build --frozen
         working-directory: arbiter
-      - run: target/debug/arbiter gate .
+      # This machine runs nothing else: the gate is given every core, where
+      # it would leave one to the rest.
+      - run: target/debug/arbiter gate --slots "$(nproc)" .
       - if: failure()
         run: cat .arbiter/last/report.md
       - id: version

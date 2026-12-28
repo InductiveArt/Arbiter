@@ -14,6 +14,7 @@ use crate::domain::folder::Folder;
 use crate::domain::planned_checks::PlannedChecks;
 use crate::domain::read_checks::ReadChecks;
 use crate::domain::repairs::Repairs;
+use crate::domain::scope::Scope;
 use crate::domain::unit_cone::UnitCone;
 use crate::gate::environments::placed;
 use crate::gate::plans;
@@ -23,32 +24,39 @@ use crate::report::cause::Standing;
 use crate::report::gate_run::GateRun;
 use crate::report::of_plan;
 
-// The folder the gate judges whole when asked about any folder inside it:
-// within the repository holding the folder, up to its `.git`, the nearest
-// folder holding `.arbiter/`; else the repository; else the folder itself,
-// as a first gate outside any repository.
-pub fn root(asked: &str) -> Result<PathBuf, String> {
-    let folder = PathBuf::from(asked)
+// The folder the gate judges when asked about a path, and the path from
+// it: within the repository holding the path, up to its `.git`, the nearest
+// folder holding `.arbiter/`, else the repository. Outside any repository
+// nothing bounds the way up, and a folder above may hold an `.arbiter/`
+// that gates nothing, arbiter's own home among them: the folder asked about
+// is the whole, or the folder of a file.
+pub fn root(asked: &str) -> Result<(PathBuf, PathBuf), String> {
+    let at = PathBuf::from(asked)
         .canonicalize()
-        .map_err(|_| format!("no folder at {asked}"))?;
-    let repository = folder.ancestors().find(|above| above.join(".git").exists());
-    let gated = folder
-        .ancestors()
-        .filter(|above| repository.is_none_or(|repository| above.starts_with(repository)))
-        .find(|above| above.join(".arbiter").is_dir())
-        .or(repository)
-        .unwrap_or(&folder)
-        .to_path_buf();
-    Ok(gated)
+        .map_err(|_| format!("nothing at {asked}"))?;
+    let repository = at.ancestors().find(|above| above.join(".git").exists());
+    let gated = match repository {
+        Some(repository) => at
+            .ancestors()
+            .take_while(|above| above.starts_with(repository))
+            .find(|above| above.join(".arbiter").is_dir())
+            .unwrap_or(repository),
+        None => at.ancestors().find(|above| above.is_dir()).unwrap_or(&at),
+    };
+    let path = at.strip_prefix(gated).unwrap_or(Path::new(""));
+    Ok((gated.to_path_buf(), path.to_path_buf()))
 }
 
-// One gate over a repository and the environments prepared for it: when
+// One gate over a repository and the environments prepared for it, asked
+// about the path given from it, the empty path asking for the whole: when
 // fixing its repairs, then the gate's plan over what they left, and the run
 // the report is written from. The runner given performs every attempt; its
-// runs and cache are kept in the repository's store. A plan that cannot run,
-// or a task that did not pass, leaves no run.
+// runs and cache are kept in the repository's store, which a cold gate
+// reads nothing from, a result kept for a check it is not asked for among
+// it. A plan that cannot run, or a task that did not pass, leaves no run.
 pub fn run(
     folder: &Path,
+    asked: &Path,
     environments: &Environments,
     fixing: bool,
     cold: bool,
@@ -60,6 +68,10 @@ pub fn run(
             folder.display()
         )
     })?;
+    let scope = Scope {
+        path: asked.to_path_buf(),
+        store: (!cold).then(|| store.clone()),
+    };
     let runner = if cold { runner.cold() } else { runner };
     // A cold gate reads nothing a run before it kept, a file's reading
     // among it: the gate's own run keeps them anew.
@@ -67,13 +79,14 @@ pub fn run(
         let _ = fs::remove_file(ReadingCache::place(folder));
     }
     let repaired = if fixing {
-        let (record, values) = ran(&runner, plans::repairs(), folder, &store, environments)?;
+        let repairs = plans::repairs();
+        let (record, values) = ran(&runner, repairs, folder, &scope, &store, environments)?;
         let repairs = values.get::<Repairs>().ok_or_else(|| unfinished(&record))?;
         Some((record, repairs))
     } else {
         None
     };
-    let (record, values) = ran(&runner, plans::gate(), folder, &store, environments)?;
+    let (record, values) = ran(&runner, plans::gate(), folder, &scope, &store, environments)?;
     let gated = of_plan::gate_run(&values, &record, stood_before(&record).as_ref())?;
     Ok(match repaired {
         None => gated,
@@ -89,22 +102,19 @@ pub fn stood_before(record: &RunReport) -> Option<Standing> {
         let planned: PlannedChecks = run_history::left(&earlier, "plan_unit_checks")?;
         let read: ReadChecks = run_history::left(&earlier, "read_checks")?;
         let cones: Vec<UnitCone> = run_history::left(&earlier, "digest_unit_cones")?;
-        Some(Standing::of(
-            &planned.checks,
-            &read.verdicts,
-            cones,
-            &earlier,
-        ))
+        let standing = Standing::of(&planned.checks, &read.verdicts, cones, &earlier);
+        Some(standing.leaving(&planned.unasked))
     })
 }
 
-// The plan run over the folder, its prepared environments and where it
-// stands on this machine, refused as a
+// The plan run over the folder, what the gate is asked to judge of it, its
+// prepared environments and where it stands on this machine, refused as a
 // whole when it cannot run, and as unfinished when a task did not pass.
 fn ran(
     runner: &Runner,
     plan: Result<Plan, InvalidPlan>,
     folder: &Path,
+    scope: &Scope,
     store: &Path,
     environments: &Environments,
 ) -> Result<(RunReport, RunStore), String> {
@@ -114,6 +124,7 @@ fn ran(
         .put(&Folder {
             path: folder.to_path_buf(),
         })
+        .and_then(|()| seeds.put(scope))
         .and_then(|()| seeds.put(environments))
         .and_then(|()| seeds.put(&placed(folder, environments)))
         .map_err(|error| format!("the seed does not encode: {error}"))?;
@@ -147,21 +158,41 @@ mod tests {
     use super::root;
 
     #[test]
-    fn a_folder_inside_a_repository_is_judged_as_the_whole_repository() {
+    fn a_path_is_asked_about_within_the_nearest_gated_folder_of_its_repository_and_never_above_it()
+    {
         let made = std::env::temp_dir().join(format!("arbiter-root-{}", std::process::id()));
         let _ = fs::remove_dir_all(&made);
         fs::create_dir_all(made.join("system/dataset/src")).expect("the folder is writable");
+        fs::write(made.join("system/dataset/src/lib.x"), "").expect("the file is writable");
+        fs::create_dir_all(made.join(".arbiter")).expect("the folder is writable");
         let top = made.canonicalize().expect("the folder exists");
         let deep = top.join("system/dataset/src");
-        let at = |path: &Path| root(&path.to_string_lossy()).expect("the folder exists");
+        let at = |path: &Path| {
+            let (gated, asked) = root(&path.to_string_lossy()).expect("the path exists");
+            (gated, asked.to_string_lossy().to_string())
+        };
 
-        assert_eq!(at(&deep), deep, "outside any repository, the folder itself");
-        fs::create_dir_all(top.join(".git")).expect("the folder is writable");
-        assert_eq!(at(&deep), top, "inside a repository, the repository");
-        fs::create_dir_all(top.join("system/.arbiter")).expect("the folder is writable");
         assert_eq!(
             at(&deep),
-            top.join("system"),
+            (deep.clone(), String::new()),
+            "outside any repository the folder itself, whatever a folder above holds"
+        );
+        assert_eq!(
+            at(&deep.join("lib.x")),
+            (deep.clone(), "lib.x".to_string()),
+            "and the folder of a file"
+        );
+        fs::create_dir_all(top.join(".git")).expect("the folder is writable");
+        assert_eq!(
+            at(&deep),
+            (top.clone(), "system/dataset/src".to_string()),
+            "inside a repository, the repository"
+        );
+        assert_eq!(at(&top), (top.clone(), String::new()), "the whole of it");
+        fs::create_dir_all(top.join("system/.arbiter")).expect("the folder is writable");
+        assert_eq!(
+            at(&deep.join("lib.x")),
+            (top.join("system"), "dataset/src/lib.x".to_string()),
             "the nearest gated folder within the repository"
         );
         let _ = fs::remove_dir_all(&top);

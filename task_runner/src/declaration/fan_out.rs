@@ -10,8 +10,8 @@ use crate::value::value_type::ValueType;
 // The key an item goes by, read from the item's value.
 type ItemKeyFn = Arc<dyn Fn(&EncodedValue) -> Result<String, String> + Send + Sync>;
 
-// A count read from the item's value: the slots it holds while it runs, or
-// how early it goes.
+// A count read from the item's value: the slots it holds at least while it
+// runs, or how early it goes.
 type ItemCountFn = Arc<dyn Fn(&EncodedValue) -> usize + Send + Sync>;
 
 // The file an item holds locked while it runs, read from the item's value.
@@ -21,9 +21,10 @@ type ItemLockFn = Arc<dyn Fn(&EncodedValue) -> Option<PathBuf> + Send + Sync>;
 // the same order: the task, the item it reads, the list that item is taken
 // from, what one run leaves, the list those are gathered into, the key each
 // item goes by in the record, so an item keeps its name however the list
-// around it changes, how many slots an item holds while it runs, how early
-// an item goes while no run has seen it run, and the file an item holds
-// locked while it runs.
+// around it changes, how many slots an item holds at least while it runs,
+// whether it holds the slots a run measured it to need, how early an item
+// goes while no run has seen it run, and the file an item holds locked while
+// it runs.
 #[derive(Clone)]
 pub struct FanOut {
     pub task: String,
@@ -33,6 +34,7 @@ pub struct FanOut {
     pub gathered: ValueType,
     key: ItemKeyFn,
     slots: ItemCountFn,
+    measured: bool,
     lead: ItemCountFn,
     lock: ItemLockFn,
 }
@@ -54,14 +56,18 @@ impl FanOut {
                     .map_err(|error| error.to_string())
             }),
             slots: Arc::new(|_| 1),
+            measured: false,
             lead: Arc::new(|_| 0),
             lock: Arc::new(|_| None),
         }
     }
 
-    // An item holds as many slots as this tells of it, where its run is
-    // itself several things at a time: a run counted as one would put that
-    // many more on the machine than its slots say. An item nothing is told
+    // An item holds at least as many slots as this tells of it, where its
+    // run is stated to be several things at a time: a run counted as one
+    // would put that many more on the machine than its slots say. What is
+    // stated stands where a measure reads lower, as it does of a run whose
+    // work is done by what it starts elsewhere, a container among them,
+    // which no measure of its own processes sees. An item nothing is told
     // of holds one.
     pub fn holding<T: Any + DeserializeOwned>(
         mut self,
@@ -70,6 +76,18 @@ impl FanOut {
         self.slots = Arc::new(move |item: &EncodedValue| {
             item.decoded::<T>().map_or(1, |item| slots(&item).max(1))
         });
+        self
+    }
+
+    // An item's run is itself several things at a time, as many as it
+    // turns out: it holds as many slots as the cores a run before measured
+    // it using, and every slot while no run has seen it, when it may use
+    // them all, never fewer than it is told to hold. Its slots are the
+    // machine's where the runner shares them, so what it uses is counted
+    // against every run there. An item not measured holds what it is told
+    // to, of its run's own.
+    pub fn measured(mut self) -> FanOut {
+        self.measured = true;
         self
     }
 
@@ -106,9 +124,14 @@ impl FanOut {
         (self.key)(item)
     }
 
-    // The slots an item holds while it runs.
+    // The slots an item holds at least while it runs.
     pub(crate) fn slots_of(&self, item: &EncodedValue) -> usize {
         (self.slots)(item)
+    }
+
+    // Whether an item holds the slots a run measured it to need.
+    pub(crate) fn is_measured(&self) -> bool {
+        self.measured
     }
 
     // How early an item goes while no run has seen it run.

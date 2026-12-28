@@ -1,3 +1,4 @@
+use std::env;
 use std::hint::black_box;
 use std::io;
 use std::io::Write;
@@ -52,6 +53,8 @@ use crate::test_tasks::values::Total;
 use crate::test_tasks::values::Turns;
 use crate::test_tasks::values::Undone;
 use crate::test_tasks::values::Unsummed;
+use crate::test_tasks::values::Variable;
+use crate::test_tasks::values::VariableValue;
 
 // Tasks with no purpose but to show the runner at work: a gate's shape, a
 // repair tried and checked, a list squared item by item and summed, and one
@@ -454,6 +457,19 @@ pub fn unsummed() -> Task {
     )
 }
 
+// What the process of the attempt holds under the variable named, told
+// beside each number.
+pub fn variable() -> Task {
+    Task::new(
+        "variable",
+        |_: &mut TaskContext, (variable, _): (In<Variable>, In<Number>)| {
+            Ok::<VariableValue, TaskFailure>(VariableValue {
+                value: env::var(&variable.name).ok(),
+            })
+        },
+    )
+}
+
 pub fn listed() -> Vec<Task> {
     vec![
         scan(),
@@ -492,5 +508,6 @@ pub fn listed() -> Vec<Task> {
         paced_square(),
         sum(),
         unsummed(),
+        variable(),
     ]
 }

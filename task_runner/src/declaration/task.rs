@@ -1,6 +1,7 @@
 use std::any::type_name;
 use std::any::Any;
 use std::any::TypeId;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,6 +15,13 @@ use crate::declaration::pull::Pull;
 use crate::declaration::read::Read;
 use crate::declaration::read::ReadInput;
 use crate::record::task_failure::TaskFailure;
+use crate::value::encoded_value::EncodedValue;
+use crate::value::identity::Identity;
+use crate::value::kept_folders::CACHE_DIR;
+use crate::value::kept_folders::OUTPUTS_DIR;
+use crate::value::task_cache::TaskCache;
+use crate::value::task_cache_key::TaskCacheKey;
+use crate::value::task_output_store::TaskOutputStore;
 use crate::value::value_type::ValueType;
 
 // The body as the process running it holds it: inputs in, encoded output out.
@@ -108,6 +116,82 @@ impl Task {
     pub fn built_from(mut self, code: &str) -> Task {
         self.built_from = Some(code.to_string());
         self
+    }
+
+    // What an output is cached under: the task's code, the task's name and
+    // every input but those that only place the work, so the same code on the
+    // same inputs finds it again wherever it is placed.
+    pub(crate) fn cache_key(&self, executable: &Identity, inputs: &[ReadInput]) -> TaskCacheKey {
+        let keyed: Vec<(&Read, &ReadInput)> = self
+            .reads
+            .iter()
+            .zip(inputs)
+            .filter(|(read, _)| read.keyed)
+            .collect();
+        let whens: Vec<String> = keyed
+            .iter()
+            .map(|(read, _)| format!("{:?}", read.when))
+            .collect();
+        let outcomes: Vec<Option<String>> = keyed
+            .iter()
+            .map(|(_, input)| {
+                input
+                    .completion
+                    .as_ref()
+                    .map(|completion| format!("{:?}", completion.outcome))
+            })
+            .collect();
+        // The code is the task executable, or what the task tells in its
+        // place: each has its own part, so neither is read as the other.
+        let told = self.built_from.as_deref().map(str::as_bytes);
+        let executable = told.is_none().then(|| executable.as_str().as_bytes());
+        let mut parts: Vec<Option<&[u8]>> = vec![executable, told, Some(self.name.as_bytes())];
+        let inputs = keyed.iter().map(|(_, input)| *input);
+        for ((when, input), outcome) in whens.iter().zip(inputs).zip(&outcomes) {
+            parts.push(Some(when.as_bytes()));
+            parts.push(input.value.as_ref().map(|value| &*value.bytes));
+            parts.push(outcome.as_deref().map(str::as_bytes));
+        }
+        TaskCacheKey::of(&parts)
+    }
+
+    // Whether the root keeps what the task left on the value: an output a
+    // run in the root would take from there, running nothing. It is asked
+    // before any run asks for the output, of a task reading the value, as
+    // an item of its list where it is fanned, and nothing else its output
+    // is cached under. A task telling nothing it is built from is kept
+    // under the executable running it, which only a run knows: of it, and
+    // of a task reading more, the answer is no.
+    pub fn keeps<T: Any + Serialize>(&self, value: &T, root: &Path) -> bool {
+        let read = ValueType::of::<T>();
+        let alone = |other: &Read| other.value_type == read || !other.keyed;
+        if self.built_from.is_none() || !self.caching.replays() || !self.reads.iter().all(alone) {
+            return false;
+        }
+        let Some(value) = EncodedValue::encoded(&[value])
+            .ok()
+            .and_then(|list| list.items().ok()?.pop())
+        else {
+            return false;
+        };
+        let inputs: Vec<ReadInput> = self
+            .reads
+            .iter()
+            .map(|other| ReadInput {
+                value: (other.value_type == read).then(|| value.clone()),
+                completion: None,
+            })
+            .collect();
+        // The executable is no part of the key of a task telling what it is
+        // built from.
+        let key = self.cache_key(&Identity::of(&[]), &inputs);
+        TaskCache::at(root.join(CACHE_DIR))
+            .get(&key)
+            .is_some_and(|hash| {
+                TaskOutputStore::at(root.join(OUTPUTS_DIR))
+                    .read(&hash)
+                    .is_ok()
+            })
     }
 
     pub(crate) fn perform(

@@ -8,6 +8,7 @@ use task_runner::contract::RunReport;
 use crate::domain::cone::Cone;
 use crate::domain::read_checks::CheckVerdict;
 use crate::domain::unit_check::UnitCheck;
+use crate::domain::unit_cone::held;
 use crate::domain::unit_cone::UnitCone;
 use program_runner::subprocess::Subprocess;
 
@@ -15,10 +16,10 @@ use program_runner::subprocess::Subprocess;
 const PROGRAMS: &str = "run_subprocess";
 
 // What one gate's checks stood on: each check's program as it was planned,
-// with its own cone when it has one, whether the check passed and the key
-// its result was kept under when the run kept it, and each unit's input
-// cone. Two gates' standings tell
-// what moved between them.
+// with its own cone when it has one, whether the check passed, which a
+// check the gate left unasked tells nothing of, and the key its result was
+// kept under when the run kept it, and each unit's input cone. Two gates'
+// standings tell what moved between them.
 pub struct Standing {
     programs: BTreeMap<String, Kept>,
     cones: BTreeMap<PathBuf, UnitCone>,
@@ -28,7 +29,7 @@ struct Kept {
     subprocess: Subprocess,
     cone: Option<Cone>,
     unit: PathBuf,
-    passed: bool,
+    passed: Option<bool>,
     key: Option<String>,
 }
 
@@ -62,6 +63,9 @@ pub enum Cause {
     // Everything is as it was, and it failed in the gate before: only a
     // check that passed is answered for.
     Failed,
+    // Everything is as it was, and the gate before was not asked for it and
+    // found no stored result answering.
+    Unasked,
     // Everything is as it was, and no stored result answered: the gate was
     // cold, or the gate before left none.
     Unkept,
@@ -106,7 +110,7 @@ impl Standing {
                 .zip(verdicts)
                 .map(|(check, verdict)| {
                     let kept = Kept {
-                        passed: verdict.passed,
+                        passed: Some(verdict.passed),
                         key: key(&check.subprocess.name),
                         subprocess: check.subprocess.clone(),
                         cone: check.cone.clone(),
@@ -120,6 +124,22 @@ impl Standing {
                 .map(|cone| (cone.unit.clone(), cone))
                 .collect(),
         }
+    }
+
+    // The standing with each check the gate left unasked beside those it
+    // judged: planned as they were, with no verdict and no key.
+    pub fn leaving(mut self, unasked: &[UnitCheck]) -> Standing {
+        for check in unasked {
+            let kept = Kept {
+                passed: None,
+                key: None,
+                subprocess: check.subprocess.clone(),
+                cone: check.cone.clone(),
+                unit: check.unit.clone(),
+            };
+            self.programs.insert(check.subprocess.name.clone(), kept);
+        }
+        self
     }
 
     // Why the check's program ran in this gate, told against the gate
@@ -158,7 +178,8 @@ impl Standing {
         }
         match (&then.key, &now.key) {
             (Some(then), Some(now)) if then != now => Cause::Arbiter,
-            (None, _) if !then.passed => Cause::Failed,
+            (None, _) if then.passed == Some(false) => Cause::Failed,
+            (None, _) if then.passed.is_none() => Cause::Unasked,
             _ => Cause::Unkept,
         }
     }
@@ -174,21 +195,8 @@ impl Standing {
             Some(own) => own,
             None => &self.cones.get(&kept.unit)?.cone,
         };
-        (Some(&cone.digest) == kept.subprocess.cone.as_ref()).then(|| self.held(cone))
-    }
-
-    // Every file of the cone: each it holds, and each a unit it stands on
-    // holds.
-    fn held<'cones>(&'cones self, cone: &'cones Cone) -> BTreeMap<&'cones Path, &'cones str> {
-        let stood_on = cone
-            .stands_on
-            .iter()
-            .filter_map(|unit| Some(&self.cones.get(unit)?.cone));
-        std::iter::once(cone)
-            .chain(stood_on)
-            .flat_map(|cone| cone.holds.iter())
-            .map(|(file, digest)| (file.as_path(), digest.as_str()))
-            .collect()
+        (Some(&cone.digest) == kept.subprocess.cone.as_ref())
+            .then(|| held(cone, &self.cones).collect())
     }
 }
 
@@ -243,6 +251,10 @@ impl fmt::Display for Cause {
             Cause::First => write!(line, "no gate before planned it"),
             Cause::Arbiter => write!(line, "what arbiter runs a program by is another build"),
             Cause::Failed => write!(line, "it failed in the gate before"),
+            Cause::Unasked => write!(
+                line,
+                "the gate before was not asked for it, and no stored result answered"
+            ),
             Cause::Unkept => write!(
                 line,
                 "no stored result answered: the gate was cold, or the gate before left none"
@@ -478,6 +490,21 @@ mod tests {
 
     #[test]
     fn a_gate_before_whose_cones_told_no_file_was_another_arbiter_s() {
+        let cones = vec![
+            cone("app", "a1l1", &[("app/main.x", "a1")], &["lib"]),
+            cone("lib", "l1", &[("lib/lib.x", "l1")], &[]),
+        ];
+        let unasked =
+            Standing::of(&[], &[], cones, &record(&[])).leaving(&[check("app", "a1l1", &[])]);
+        assert_eq!(
+            told(Some(&unasked), &standing("a1", "l1", &[], Some("k1"))),
+            "the gate before was not asked for it, and no stored result answered"
+        );
+        assert_eq!(
+            told(Some(&unasked), &standing("a2", "l1", &[], Some("k1"))),
+            "app/main.x changed",
+            "a check left unasked still tells what moved since"
+        );
         let untold = Standing::of(
             &[check("app", "old", &[])],
             &verdict(true),

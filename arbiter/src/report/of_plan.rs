@@ -14,6 +14,8 @@ use crate::domain::law::LawFindings;
 use crate::domain::planned_checks::PlannedChecks;
 use crate::domain::read_checks::CheckVerdict;
 use crate::domain::read_checks::ReadChecks;
+use crate::domain::scope::Scope;
+use crate::domain::unasked_check::UnaskedCheck;
 use crate::domain::unit_check::UnitCheck;
 use crate::domain::unit_cone::UnitCone;
 use crate::logic::core::graph_data::GraphData;
@@ -55,6 +57,12 @@ pub fn gate_run(
         .collect();
     let checked = ended(&planned.checks, &read.verdicts, record)?;
     let standing = Standing::of(&planned.checks, &read.verdicts, cones, record);
+    let scope = left::<Scope>(store)?;
+    let unasked = planned.unasked.iter().map(|check| UnaskedCheck {
+        check: check.check.clone(),
+        unit: check.unit.clone(),
+        language: check.language.clone(),
+    });
     let ran = planned
         .checks
         .iter()
@@ -81,6 +89,8 @@ pub fn gate_run(
         ran,
         notes,
         unrun: planned.unrun,
+        asked: scope.path,
+        unasked: unasked.collect(),
         findings,
         ledger,
     })

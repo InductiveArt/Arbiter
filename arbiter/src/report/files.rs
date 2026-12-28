@@ -18,13 +18,20 @@ pub fn written(run: &GateRun) -> Option<PathBuf> {
     let folder = run.root().join(".arbiter").join("last");
     fs::create_dir_all(&folder).ok()?;
     fs::write(folder.join(".gitignore"), "*\n").ok()?;
-    let report = report(&run.outcomes, &run.findings) + &causes(&run.ran);
+    let report = report(&run.outcomes, &run.findings) + &causes(&run.ran) + &unasked(run);
     fs::write(folder.join("report.md"), report).ok()?;
-    fs::write(
-        folder.join("findings.jsonl"),
-        lines(&run.outcomes, &run.findings),
-    )
-    .ok()?;
+    let mut lines = lines(&run.outcomes, &run.findings);
+    for unasked in &run.unasked {
+        let entry = serde_json::json!({
+            "kind": "unasked",
+            "check": unasked.check,
+            "unit": shown(&unasked.unit),
+            "pack": unasked.language,
+        });
+        lines.push_str(&entry.to_string());
+        lines.push('\n');
+    }
+    fs::write(folder.join("findings.jsonl"), lines).ok()?;
     Some(folder.join("report.md"))
 }
 
@@ -59,6 +66,20 @@ pub fn report(outcomes: &[CheckOutcome], findings: &[Finding]) -> String {
         }
     }
     report
+}
+
+// One section naming each check the gate left unasked, under the path they
+// lie beyond. Nothing where the gate judged every check.
+fn unasked(run: &GateRun) -> String {
+    if run.unasked.is_empty() {
+        return String::new();
+    }
+    let mut told = format!("\n## not judged: beyond {}\n\n", run.asked.display());
+    for unasked in &run.unasked {
+        told.push_str(&unasked.named());
+        told.push('\n');
+    }
+    told
 }
 
 // One section for each cause programs ran under, the cause whose checks took

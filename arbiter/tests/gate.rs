@@ -20,6 +20,7 @@ use arbiter::domain::law::LawFindings;
 use arbiter::domain::law::LawName;
 use arbiter::domain::read_checks::ReadChecks;
 use arbiter::domain::repairs::Repairs;
+use arbiter::domain::scope::Scope;
 use arbiter::domain::unit::Unit;
 use arbiter::domain::unrun_check::UnrunCheck;
 use arbiter::gate::plans::planned;
@@ -36,6 +37,7 @@ use program_runner::file::File;
 use program_runner::place::Place;
 use program_runner::subprocess::Subprocess;
 use program_runner::subprocess::SubprocessExit;
+use task_runner::protocol::attempt_environment::SLOTS_HELD;
 
 use task_runner::context::task_context::TaskContext;
 use task_runner::contract::RunId;
@@ -511,8 +513,10 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          a unit to what it must not drift from by, with the cone its result stands on, and a \
          note for each unit an ecosystem plans nothing in, a language cannot hold yet, whose \
          environment could not be prepared, whose tests are left unrun, or stating workers \
-         its tool takes none of; it starts nothing\n  \
-         reads   Folder, FoundUnits, Vec<Ecosystem>, Vec<UnitCone>, Environments\n  \
+         its tool takes none of; of these the gate judges each check whose result stands on a \
+         file at or under the path it is asked about, and each other one the store keeps the \
+         result of, and leaves the rest unasked; it starts nothing\n  \
+         reads   Folder, FoundUnits, Vec<Ecosystem>, Vec<UnitCone>, Environments, Scope\n  \
          leaves  PlannedChecks\n  \
          limits  no time limit, one attempt, computed every run\n\
          \n\
@@ -690,8 +694,8 @@ fn repository(name: &str, written: &[(&str, &str)]) -> PathBuf {
     root
 }
 
-// The seeds a gate is run from: the folder, where it stands, and no
-// environment prepared.
+// The seeds a gate is run from: the folder, where it stands, no
+// environment prepared, and the whole of it asked about.
 fn seeded(repository: &Path) -> RunStore {
     let mut seeds = RunStore::new();
     seeds
@@ -708,6 +712,7 @@ fn seeded(repository: &Path) -> RunStore {
     seeds
         .put(&Environments::default())
         .expect("the environments encode");
+    seeds.put(&Scope::default()).expect("the scope encodes");
     seeds
 }
 
@@ -1045,10 +1050,61 @@ fn replayed(report: &RunReport, plan: &str) -> Vec<String> {
         .collect()
 }
 
+// The plan of a gate's programs run by the runner given, the tests of each
+// unit being the program told, in the store given: the report of the run
+// and what it left.
+fn tests_run(
+    plan: &str,
+    repository: &Path,
+    program: &str,
+    runner: Runner,
+    store: &Path,
+) -> (RunReport, RunStore) {
+    let mut ecosystems = load_ecosystems().expect("the records are read");
+    let words = |words: &[&str]| words.iter().map(|word| word.to_string()).collect();
+    for ecosystem in &mut ecosystems {
+        ecosystem.tools.retain(|tool| tool.name == "test_rust");
+        for tool in &mut ecosystem.tools {
+            tool.run = words(&["sh", "-c", program, "spread"]);
+            tool.workers = Some(words(&["{workers}"]));
+            tool.findings = None;
+        }
+    }
+    let plan = planned(
+        plan,
+        &[
+            "find_units",
+            "read_graph",
+            "digest_unit_cones",
+            "plan_unit_checks",
+            "list_check_subprocesses",
+            "run_subprocess",
+        ],
+    )
+    .expect("the tasks wire into a plan");
+    let mut seeds = seeded(repository);
+    seeds.put(&ecosystems).expect("the ecosystems encode");
+    runner.run(&plan, seeds, store).expect("the plan is run")
+}
+
+// The last attempt at each program of a run, by its path, in the order
+// they began.
+fn programs_run(report: &RunReport) -> Vec<(&str, &TaskAttempt)> {
+    let mut programs: Vec<(&str, &TaskAttempt)> = report
+        .invocation("run_subprocess")
+        .expect("the programs ran")
+        .instances
+        .iter()
+        .filter_map(|item| Some((item.id().path.as_str(), item.attempts.last()?)))
+        .collect();
+    programs.sort_by_key(|(_, attempt)| attempt.began().expect("an attempt records it"));
+    programs
+}
+
 #[test]
-fn the_run_of_a_unit_s_tests_holds_a_slot_for_each_worker_its_entry_states() {
+fn a_program_no_gate_saw_run_holds_every_slot_and_one_measured_its_cores_or_its_workers_if_more() {
     let repository = repository(
-        "workers",
+        "measured",
         &[
             ("Cargo.toml", "[package]\nname = \"top\"\n"),
             ("src/lib.rs", "pub fn one() {}\n"),
@@ -1062,44 +1118,12 @@ fn the_run_of_a_unit_s_tests_holds_a_slot_for_each_worker_its_entry_states() {
             ),
         ],
     );
-    let mut ecosystems = load_ecosystems().expect("the records are read");
-    let words = |words: &[&str]| words.iter().map(|word| word.to_string()).collect();
-    for ecosystem in &mut ecosystems {
-        ecosystem.tools.retain(|tool| tool.name == "test_rust");
-        for tool in &mut ecosystem.tools {
-            tool.run = words(&["sh", "-c", "sleep 0.3", "spread"]);
-            tool.workers = Some(words(&["{workers}"]));
-            tool.findings = None;
-        }
-    }
-    let plan = planned(
-        "held",
-        &[
-            "find_units",
-            "read_graph",
-            "digest_unit_cones",
-            "plan_unit_checks",
-            "list_check_subprocesses",
-            "run_subprocess",
-        ],
-    )
-    .expect("the tasks wire into a plan");
-    let mut seeds = seeded(&repository);
-    seeds.put(&ecosystems).expect("the ecosystems encode");
-    let (report, _) = runner()
-        .slots(2)
-        .run(&plan, seeds, &folder("runs"))
-        .expect("the plan is run");
-
+    let store = folder("runs");
     let began = |attempt: &TaskAttempt| attempt.began().expect("an attempt records it");
-    let mut tests: Vec<(&str, &TaskAttempt)> = report
-        .invocation("run_subprocess")
-        .expect("the programs ran")
-        .instances
-        .iter()
-        .filter_map(|item| Some((item.id().path.as_str(), item.attempts.last()?)))
-        .collect();
-    tests.sort_by_key(|(_, attempt)| began(attempt));
+    let ended = |attempt: &TaskAttempt| began(attempt) + attempt.resources().wall();
+
+    let (first, _) = tests_run("held", &repository, "sleep 0.3", runner().slots(2), &store);
+    let tests = programs_run(&first);
     assert_eq!(
         tests.iter().map(|(path, _)| *path).collect::<Vec<_>>(),
         [
@@ -1111,13 +1135,73 @@ fn the_run_of_a_unit_s_tests_holds_a_slot_for_each_worker_its_entry_states() {
          and the tests of the top unit, listed first, after them"
     );
     for pair in tests.windows(2) {
-        let ended = began(pair[0].1) + pair[0].1.resources().wall();
         assert!(
-            ended <= began(pair[1].1),
-            "tests ended at {ended:?} and the next began at {:?}: on two slots a run \
-             spread over two workers holds both, so none runs beside it",
+            ended(pair[0].1) <= began(pair[1].1),
+            "tests ended at {:?} and the next began at {:?}: a program no run measured \
+             holds every slot, so none runs beside it",
+            ended(pair[0].1),
             began(pair[1].1)
         );
+    }
+
+    // Other words, so no stored result answers; the same names, so each is
+    // the program the first run measured.
+    let (second, _) = tests_run("held", &repository, "sleep 0.4", runner().slots(3), &store);
+    let tests: BTreeMap<&str, &TaskAttempt> = programs_run(&second).into_iter().collect();
+    assert!(
+        tests.values().all(|attempt| !attempt.replayed),
+        "a program of other words is run"
+    );
+    let a = tests["held/run_subprocess@test_rust in libs/a"];
+    let b = tests["held/run_subprocess@test_rust in libs/b"];
+    let top = tests["held/run_subprocess@test_rust in ."];
+    let beside = |one: &TaskAttempt, other: &TaskAttempt| {
+        began(one) < ended(other) && began(other) < ended(one)
+    };
+    assert!(
+        !beside(a, b),
+        "asleep, each was measured using one core, and each holds the two slots of the \
+         workers its entry states: of three slots the two never run side by side"
+    );
+    assert!(
+        beside(top, a) || beside(top, b),
+        "the tests stating no workers, measured using one core, run in the slot left"
+    );
+    let _ = fs::remove_dir_all(&repository);
+    let _ = fs::remove_dir_all(&store);
+}
+
+#[test]
+fn a_check_s_program_finds_the_slots_the_gate_holds_for_it_so_a_gate_it_starts_asks_for_none() {
+    let repository = repository(
+        "slots-told",
+        &[
+            ("Cargo.toml", "[package]\nname = \"top\"\n"),
+            ("src/lib.rs", "pub fn one() {}\n"),
+        ],
+    );
+    let store = folder("runs");
+    let slots = folder("slots");
+    let (_, left) = tests_run(
+        "told",
+        &repository,
+        &format!("printf %s \"${SLOTS_HELD}\""),
+        runner().sharing_slots(&slots),
+        &store,
+    );
+    let exits = left
+        .get::<Vec<SubprocessExit>>()
+        .expect("the programs left their exits");
+    assert_eq!(
+        exits
+            .iter()
+            .map(|exit| exit.stdout.as_str())
+            .collect::<Vec<_>>(),
+        [slots.to_string_lossy()],
+        "the folder of the slots held passes into the environment a program is run in"
+    );
+    for folder in [&repository, &store, &slots] {
+        let _ = fs::remove_dir_all(folder);
     }
 }
 
@@ -1139,32 +1223,11 @@ fn tests_standing_on_a_setup_wait_for_the_machine_s_one_system_before_they_begin
             ),
         ],
     );
-    let mut ecosystems = load_ecosystems().expect("the records are read");
-    for ecosystem in &mut ecosystems {
-        ecosystem.tools.retain(|tool| tool.name == "test_rust");
-        for tool in &mut ecosystem.tools {
-            tool.run = ["sh", "-c", "sleep 0.3"].map(String::from).to_vec();
-            tool.findings = None;
-        }
-    }
-    let plan = planned(
-        "alone",
-        &[
-            "find_units",
-            "read_graph",
-            "digest_unit_cones",
-            "plan_unit_checks",
-            "list_check_subprocesses",
-            "run_subprocess",
-        ],
-    )
-    .expect("the tasks wire into a plan");
-    let mut seeds = seeded(&repository);
-    seeds.put(&ecosystems).expect("the ecosystems encode");
-    let (report, _) = runner()
-        .slots(3)
-        .run(&plan, seeds, &folder("runs"))
-        .expect("the plan is run");
+    // A first run measures each, so the next holds one slot for each and
+    // only the machine's one system keeps two apart.
+    let store = folder("runs");
+    tests_run("alone", &repository, "sleep 0.1", runner().slots(3), &store);
+    let (report, _) = tests_run("alone", &repository, "sleep 0.3", runner().slots(3), &store);
 
     let began = |attempt: &TaskAttempt| attempt.began().expect("an attempt records it");
     let ended = |attempt: &TaskAttempt| began(attempt) + attempt.resources().wall();
@@ -1175,8 +1238,13 @@ fn tests_standing_on_a_setup_wait_for_the_machine_s_one_system_before_they_begin
         .iter()
         .filter_map(|item| Some((item.id().path.as_str(), item.attempts.last()?)))
         .collect();
-    let first = tests["alone/run_subprocess@test_rust in libs/a"];
-    let second = tests["alone/run_subprocess@test_rust in libs/b"];
+    // Whichever of the two the first run saw take longer goes first.
+    let mut set_up = [
+        tests["alone/run_subprocess@test_rust in libs/a"],
+        tests["alone/run_subprocess@test_rust in libs/b"],
+    ];
+    set_up.sort_by_key(|attempt| began(attempt));
+    let [first, second] = set_up;
     let beside = tests["alone/run_subprocess@test_rust in ."];
     assert!(
         ended(first) <= began(second),
@@ -1468,6 +1536,138 @@ fn the_gate_tells_why_each_check_s_program_ran_against_the_gate_before() {
         tells("6 checks in 2 units: libs/a/src/lib.rs changed")
             && tells("1 checks in 1 units: it failed in the gate before"),
         "each cause is told once, with the checks it ran: {told:?}"
+    );
+    let _ = fs::remove_dir_all(&repository);
+    let _ = fs::remove_dir_all(&runs);
+}
+
+#[test]
+fn a_gate_asked_about_a_path_judges_what_stands_on_it_and_what_the_store_answers_for_so_gates_add_up(
+) {
+    let repository = repository(
+        "asked",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"top\"\n\n[dependencies]\na = { path = \"libs/a\" }\n",
+            ),
+            ("src/lib.rs", "use a::a;\n\npub fn one() {\n    a();\n}\n"),
+            ("libs/a/Cargo.toml", "[package]\nname = \"a\"\n"),
+            ("libs/a/src/lib.rs", "pub fn a() {}\n"),
+            ("libs/b/Cargo.toml", "[package]\nname = \"b\"\n"),
+            ("libs/b/src/lib.rs", "pub fn b() {}\n"),
+        ],
+    );
+    let mut ecosystems = load_ecosystems().expect("the records are read");
+    let tools = ecosystems
+        .iter_mut()
+        .flat_map(|ecosystem| ecosystem.tools.iter_mut());
+    for tool in tools {
+        tool.run = vec!["true".to_string()];
+        tool.findings = None;
+    }
+    let plan = gate_plan();
+    let runs = folder("runs");
+    let gate = |path: &str, cold: bool| {
+        let mut seeds = seeded(&repository);
+        seeds.put(&ecosystems).expect("the ecosystems encode");
+        let scope = Scope {
+            path: PathBuf::from(path),
+            store: (!cold).then(|| runs.clone()),
+        };
+        seeds.put(&scope).expect("the scope encodes");
+        let runner = if cold { runner().cold() } else { runner() };
+        let (record, store) = runner.run(&plan, seeds, &runs).expect("the plan is run");
+        let mut run = of_plan::gate_run(&store, &record, stood_before(&record).as_ref())
+            .expect("every value is left");
+        // What the laws find in so small a crate is no part of this.
+        run.findings.clear();
+        run
+    };
+    // The units whose checks ran, were answered for by the store, and were
+    // left unasked.
+    let stood = |run: &GateRun| -> [Vec<String>; 3] {
+        let units = |warm: bool| {
+            let mut units: Vec<String> = run
+                .outcomes
+                .iter()
+                .filter(|outcome| outcome.warm == warm)
+                .map(|outcome| outcome.unit.display().to_string())
+                .collect();
+            units.sort();
+            units.dedup();
+            units
+        };
+        let mut unasked: Vec<String> = run
+            .unasked
+            .iter()
+            .map(|unasked| unasked.unit.display().to_string())
+            .collect();
+        unasked.sort();
+        unasked.dedup();
+        [units(false), units(true), unasked]
+    };
+    let named =
+        |units: &[&str]| -> Vec<String> { units.iter().map(|unit| unit.to_string()).collect() };
+
+    let first = gate("libs/b", false);
+    assert_eq!(
+        stood(&first),
+        [named(&["libs/b"]), named(&[]), named(&["", "libs/a"])],
+        "a unit nothing stands on is judged alone, and nothing is kept yet for the others"
+    );
+    assert_eq!(
+        dashboard::verdict("gate", &first, None),
+        "gate: clean within libs/b — 3 checks, no findings; not judged: 6 checks beyond libs/b"
+    );
+    let told = dashboard::told("gate", &first);
+    assert!(
+        told.iter().any(|line| line.starts_with(
+            "gate: 6 checks beyond libs/b are left unasked, no stored result answering"
+        )),
+        "{told:?}"
+    );
+
+    let second = gate("libs/a", false);
+    assert_eq!(
+        stood(&second),
+        [named(&["", "libs/a"]), named(&["libs/b"]), named(&[])],
+        "a unit is judged with each unit standing on it, and the store answers for the rest"
+    );
+    assert_eq!(
+        dashboard::verdict("gate", &second, None),
+        "gate: clean — 9 checks, no findings",
+        "two gates that judged every check between them say what one gate of the whole says"
+    );
+    let whole = gate("", false);
+    assert_eq!(
+        stood(&whole),
+        [named(&[]), named(&["", "libs/a", "libs/b"]), named(&[])],
+        "and the gate of the whole runs nothing after them"
+    );
+
+    fs::write(
+        repository.join("libs/b/src/lib.rs"),
+        "pub fn b() {}\n\npub fn more() {}\n",
+    )
+    .expect("the file is rewritten");
+    assert_eq!(
+        stood(&gate("libs/a", false)),
+        [named(&[]), named(&["", "libs/a"]), named(&["libs/b"])],
+        "a file changed beyond the path leaves its checks unasked, never answered for"
+    );
+    let after = gate("", false);
+    assert_eq!(stood(&after)[0], named(&["libs/b"]));
+    assert!(
+        after.ran.iter().all(|ran| ran.cause.to_string()
+            == "the gate before was not asked for it, and no stored result answered"),
+        "a check runs because the gate before left it unasked, and says so: {:?}",
+        after.ran
+    );
+    assert_eq!(
+        stood(&gate("libs/a", true)),
+        [named(&["", "libs/a"]), named(&[]), named(&["libs/b"])],
+        "a cold gate reads no store: it runs what it is asked for and answers for nothing else"
     );
     let _ = fs::remove_dir_all(&repository);
     let _ = fs::remove_dir_all(&runs);

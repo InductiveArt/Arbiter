@@ -17,30 +17,35 @@ use crate::declaration::plan::Plan;
 use crate::execution::event::Event;
 use crate::execution::observer::Observer;
 use crate::execution::observer::Quiet;
-use crate::execution::run_folder::CACHE_DIR;
 use crate::execution::run_folder::RUNNING_FILE;
 use crate::execution::run_folder::RUNS_DIR;
 use crate::execution::run_folder::RUN_FILE;
 use crate::execution::run_folder::SEEDS_DIR;
-use crate::execution::run_history::took;
+use crate::execution::run_history::measures;
+use crate::execution::run_history::remember;
 use crate::execution::run_scheduler::RunScheduler;
 use crate::execution::site::Site;
+use crate::execution::slots::shared;
+use crate::execution::slots::Slots;
 use crate::execution::sweep::sweep;
 use crate::execution::task_executor::TaskExecutor;
 use crate::execution::task_executor::Timing;
 use crate::kernel::signal::stop_on_signal;
+use crate::protocol::attempt_environment::SLOTS_HELD;
 use crate::record::refusal::Refusal;
 use crate::record::refusal::RefusalReason;
 use crate::runtime::process_runtime::ProcessRuntime;
 use crate::runtime::task_runtime::TaskRuntime;
 use crate::value::identity::Identity;
+use crate::value::kept_folders::CACHE_DIR;
 use crate::value::run_store::RunStore;
 use crate::value::task_cache::TaskCache;
 
 // How often the run looks at its attempts between events.
 const TICK: Duration = Duration::from_millis(2);
 
-// What runs plans: this many attempts at once, each as a process of the
+// What runs plans: this many attempts at once, their slots shared with the
+// other runs on the machine where it names the folder, each as a process of the
 // task executable handed these words before its folder, that must begin its
 // body within the startup allowance, stopped by a request and then by force
 // after the grace, its output kept on disk up to the cap, this many runs kept
@@ -56,6 +61,7 @@ pub struct Runner {
     cap: u64,
     cold: bool,
     stops_on_signal: bool,
+    shared_slots: Option<PathBuf>,
     identity: OnceLock<Identity>,
 }
 
@@ -79,12 +85,23 @@ impl Runner {
             cap: 16 << 20,
             cold: false,
             stops_on_signal: false,
+            shared_slots: None,
             identity: OnceLock::new(),
         }
     }
 
     pub fn slots(mut self, slots: usize) -> Runner {
         self.slots = slots.max(1);
+        self
+    }
+
+    // The slots a measured item holds are the machine's: each is a file of
+    // the folder, held locked while the item holds the slot, so the runs
+    // sharing the folder, in any process, never have more of such work out
+    // between them than one of them has slots. A run an item holding them
+    // started stands on those and shares none.
+    pub fn sharing_slots(mut self, folder: impl Into<PathBuf>) -> Runner {
+        self.shared_slots = Some(folder.into());
         self
     }
 
@@ -243,11 +260,17 @@ impl Runner {
             self.runtime(),
             site,
             cache,
-            self.slots,
+            Slots::new(
+                self.slots,
+                shared(
+                    self.shared_slots.clone(),
+                    env::var_os(SLOTS_HELD).as_deref(),
+                ),
+            ),
             timing,
             observer,
         )
-        .knowing(took(&root.join(RUNS_DIR)));
+        .knowing(measures(root));
         let (invocations, store) = executor.execute(decisions, stop_token).records();
         let mut usage = Usage::default();
         for attempt in invocations.iter().flat_map(|invocation| {
@@ -292,6 +315,7 @@ impl Runner {
             slots: u64::try_from(self.slots).unwrap_or(u64::MAX),
         };
         let _ = report.write(&dir.join(RUN_FILE));
+        let _ = remember(root);
         let _ = fs::remove_file(&marker);
         observer.event(Event::Finished { report: &report });
         sweep(root, self.keep);

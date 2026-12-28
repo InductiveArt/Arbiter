@@ -11,7 +11,7 @@ what they decide.
 
 | Command | Does | Changes files |
 |---|---|---|
-| `arbiter gate .` | run every check and every law over the whole repository the folder sits in, each unit's tools in the environment its lock prepares, with toolchains arbiter provides itself; red names what stands between the code and clean. Warm by default: a unit green under an unchanged input cone skips its tools. `--cold` reads no store; `--fix` is the same run, repairs first: packs mend their own findings, tools apply safe fixes; `--slots <n>` lets n checks run at once where it would be one a core, the run of a unit's tests counting once for each worker its entry states. Where checks wait for one another, the one an earlier gate saw take longest starts first. A check no gate has seen run goes ahead of those: a unit's tests before any other check, and tests spread over workers before the rest. An option the command is not taught with is refused and nothing runs. Asked to stop or interrupted, the gate stops every program it started, and a suite's teardown still runs. | with `--fix` |
+| `arbiter gate .` | hold every law over the whole repository the path sits in and run each check whose result stands on a file at or under the path, every check where the path is the repository's own folder; a check beyond the path is answered for by a stored result or left unasked, and the verdict counts those; each unit's tools in the environment its lock prepares, with toolchains arbiter provides itself; red names what stands between the code and clean. Warm by default: a unit green under an unchanged input cone skips its tools. `--cold` reads no store; `--fix` is the same run, repairs first: packs mend their own findings, tools apply safe fixes; `--slots <n>` gives the gate n slots where it would have one a core but one, which it leaves to whatever else the machine runs. A check holds as many slots as the cores a gate before measured it using, never fewer than the workers its unit's entry states, and every slot while no gate has measured it, so a first gate runs its checks one after another. The gates running on one machine share the slots: together they run no more than one of them would, and one waits for another's checks rather than run beside them. Where checks wait for one another, the one an earlier gate saw take longest starts first. A check no gate has seen run goes ahead of those: a unit's tests before any other check, and tests spread over workers before the rest. An option the command is not taught with is refused and nothing runs. Asked to stop or interrupted, the gate stops every program it started, and a suite's teardown still runs. | with `--fix` |
 | `arbiter find [rule] .` | every tool-free finding, as JSON lines, in seconds; a rule names one law's instances. | no |
 | `arbiter find references <name> .` | every definition of a name and each resolved use. | no |
 | `arbiter find deps [unit|path]` | what one unit stands on, declared against resolved; a folder or file at its own grain, its children drafted as units.toml entries; bare, the whole graph as mermaid. | no |
@@ -43,8 +43,9 @@ Before the first edit of a session, and when asked how the code stands:
    (one `##` section per failed check and per file, each tool's whole output,
    then one per cause programs ran under, with every file and check)
    and `.arbiter/last/findings.jsonl` (the same material as data).
-3. Clean: say so in one line, with every check its verdict names as not run,
-   and go on: a check not run proved nothing. Otherwise name what stands
+3. Clean: say so in one line, with every check its verdict names as not run
+   or counts as not judged, and go on: a check not run or not judged proved
+   nothing. Otherwise name what stands
    between the code and a clean gate, ask whether to set up first or do the
    task, and follow their call.
 
@@ -124,8 +125,14 @@ Who may use what, one rung at a time; each rung has one holder.
    repeat until only findings you understand remain. Re-read any file the fix
    rewrote before editing it again - the mend phase splits crowded imports
    and tools reformat.
-2. Before saying the work is done, run `arbiter gate .` and `npm run build`
-   (or the repository's build entry) and report both results verbatim.
+2. While working in one place, `arbiter gate <path>` judges what stands on
+   that path alone: the checks of its unit and of each unit standing on it,
+   and every law. What it kept, the next gate finds, so gates over different
+   paths add up to the gate of the whole. A verdict saying `within <path>`
+   or `not judged` is no verdict on the repository.
+3. Before saying the work is done, run `arbiter gate .` at the repository's
+   own folder and `npm run build` (or the repository's build entry) and
+   report both results verbatim.
 
 ## Expected fixes
 

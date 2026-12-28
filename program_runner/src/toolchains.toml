@@ -33,6 +33,8 @@ inherited = [
     "CARGO_HOME", "RUSTUP_HOME", "DEVELOPER_DIR", "SDKROOT",
     "SSH_AUTH_SOCK", "GIT_SSH_COMMAND",
     "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY",
+    # The slots the gate holds for the program: a gate it starts asks for none.
+    "TASK_RUNNER_SLOTS_HELD",
 ]
 
 [[toolchain]]
