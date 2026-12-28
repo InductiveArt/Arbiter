@@ -343,6 +343,7 @@ mod tests {
             language: "rust".to_string(),
             unit: PathBuf::from(unit),
             subprocess: program(&name, at),
+            cone: None,
             reading: Some(CheckReading::Findings {
                 reader: Reader::CargoJson,
                 root: Some(Box::new(program(&format!("root of {name}"), at))),
@@ -369,6 +370,7 @@ mod tests {
             language: language.to_string(),
             unit: PathBuf::from(unit),
             subprocess: program(&format!("stale-generated in {unit}"), Path::new(unit)),
+            cone: None,
             reading: Some(CheckReading::GeneratedCode),
         }
     }

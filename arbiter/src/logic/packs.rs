@@ -98,7 +98,7 @@ pub fn drift_checks(
         }
         let folder = root.join(&unit.path);
         for language in &languages {
-            for mut check in language.drift_checks(root, &folder, &own_cone.digest, notes) {
+            for mut check in language.drift_checks(root, &folder, &own_cone.cone.digest, notes) {
                 let around = environments.around(&unit.path);
                 let ahead = environments.ahead(&unit.path);
                 if let Some(repair) = &mut check.repair {

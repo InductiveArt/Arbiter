@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use task_runner::contract::RunReport;
 
+use crate::domain::cone::Cone;
 use crate::domain::read_checks::CheckVerdict;
 use crate::domain::subprocess::Subprocess;
 use crate::domain::unit_check::UnitCheck;
@@ -14,8 +15,9 @@ use crate::domain::unit_cone::UnitCone;
 const PROGRAMS: &str = "run_subprocess";
 
 // What one gate's checks stood on: each check's program as it was planned,
-// with whether the check passed and the key its result was kept under when
-// the run kept it, and each unit's input cone. Two gates' standings tell
+// with its own cone when it has one, whether the check passed and the key
+// its result was kept under when the run kept it, and each unit's input
+// cone. Two gates' standings tell
 // what moved between them.
 pub struct Standing {
     programs: BTreeMap<String, Kept>,
@@ -24,6 +26,7 @@ pub struct Standing {
 
 struct Kept {
     subprocess: Subprocess,
+    cone: Option<Cone>,
     unit: PathBuf,
     passed: bool,
     key: Option<String>,
@@ -47,7 +50,7 @@ pub enum Cause {
     First,
     // What its result stands on moved: what the program is started with, by
     // its parts, the files of its cone, added and removed ones among them,
-    // or files it stands on that no cone of its unit names.
+    // or a cone no gate told the files of.
     Moved {
         parts: Vec<&'static str>,
         files: Vec<PathBuf>,
@@ -105,6 +108,7 @@ impl Standing {
                         passed: verdict.passed,
                         key: key(&check.subprocess.name),
                         subprocess: check.subprocess.clone(),
+                        cone: check.cone.clone(),
                         unit: check.unit.clone(),
                     };
                     (check.subprocess.name.clone(), kept)
@@ -127,7 +131,7 @@ impl Standing {
             return Cause::First;
         };
         // A cone telling no file was kept by an arbiter that told none.
-        let untold = |cone: &UnitCone| cone.holds.is_empty();
+        let untold = |of: &UnitCone| of.cone.holds.is_empty();
         if earlier.cones.get(&then.unit).is_some_and(untold) {
             return Cause::Arbiter;
         }
@@ -158,19 +162,27 @@ impl Standing {
         }
     }
 
-    // Every file the program's result stands on, when its cone is its
-    // unit's input cone: a check held to another cone names none.
-    fn held_under(&self, kept: &Kept) -> Option<BTreeMap<&Path, &str>> {
-        let cone = self.cones.get(&kept.unit)?;
+    // Every file the program's result stands on: the files of the check's
+    // own cone, or of its unit's input cone when it has none of its own. A
+    // program carrying the digest of neither names none.
+    fn held_under<'held>(
+        &'held self,
+        kept: &'held Kept,
+    ) -> Option<BTreeMap<&'held Path, &'held str>> {
+        let cone = match &kept.cone {
+            Some(own) => own,
+            None => &self.cones.get(&kept.unit)?.cone,
+        };
         (Some(&cone.digest) == kept.subprocess.cone.as_ref()).then(|| self.held(cone))
     }
 
-    // Every file the cone holds: its unit's, and each unit's it stands on.
-    fn held<'cones>(&'cones self, cone: &'cones UnitCone) -> BTreeMap<&'cones Path, &'cones str> {
+    // Every file of the cone: each it holds, and each a unit it stands on
+    // holds.
+    fn held<'cones>(&'cones self, cone: &'cones Cone) -> BTreeMap<&'cones Path, &'cones str> {
         let stood_on = cone
             .stands_on
             .iter()
-            .filter_map(|unit| self.cones.get(unit));
+            .filter_map(|unit| Some(&self.cones.get(unit)?.cone));
         std::iter::once(cone)
             .chain(stood_on)
             .flat_map(|cone| cone.holds.iter())
@@ -279,6 +291,7 @@ mod tests {
 
     use super::Cause;
     use super::Standing;
+    use crate::domain::cone::Cone;
     use crate::domain::read_checks::CheckVerdict;
     use crate::domain::subprocess::Subprocess;
     use crate::domain::unit_check::UnitCheck;
@@ -287,12 +300,14 @@ mod tests {
     fn cone(unit: &str, digest: &str, holds: &[(&str, &str)], stands_on: &[&str]) -> UnitCone {
         UnitCone {
             unit: PathBuf::from(unit),
-            digest: digest.to_string(),
-            holds: holds
-                .iter()
-                .map(|(file, digest)| (PathBuf::from(file), digest.to_string()))
-                .collect(),
-            stands_on: stands_on.iter().map(PathBuf::from).collect(),
+            cone: Cone {
+                digest: digest.to_string(),
+                holds: holds
+                    .iter()
+                    .map(|(file, digest)| (PathBuf::from(file), digest.to_string()))
+                    .collect(),
+                stands_on: stands_on.iter().map(PathBuf::from).collect(),
+            },
         }
     }
 
@@ -315,6 +330,7 @@ mod tests {
                 setup: Vec::new(),
                 teardown: Vec::new(),
             },
+            cone: None,
             reading: None,
         }
     }
@@ -468,6 +484,41 @@ mod tests {
         assert_eq!(
             standing("a1", "l1", &[], Some("k2")).cause(Some(&untold), "test in app"),
             Cause::Arbiter
+        );
+    }
+
+    #[test]
+    fn a_check_standing_on_a_cone_of_its_own_ran_for_the_file_that_moved_in_it() {
+        // The check of `app` standing on one contract, and on the unit's
+        // files where its cone stands on the unit.
+        let stood = |digest: &str, contract: &str, app: &str, stands_on: &[&str]| {
+            let own = cone("", digest, &[("api/shop.proto", contract)], stands_on).cone;
+            let held = UnitCheck {
+                cone: Some(own),
+                ..check("app", digest, &[])
+            };
+            Standing::of(
+                &[held],
+                &verdict(true),
+                vec![cone("app", app, &[("app/main.x", app)], &[])],
+                &record(&[("test in app", Some("k"))]),
+            )
+        };
+        assert_eq!(
+            told(
+                Some(&stood("d1", "c1", "a1", &[])),
+                &stood("d2", "c2", "a2", &[])
+            ),
+            "api/shop.proto changed",
+            "a file of its unit is none of its cone"
+        );
+        assert_eq!(
+            told(
+                Some(&stood("d1", "c1", "a1", &["app"])),
+                &stood("d2", "c1", "a2", &["app"])
+            ),
+            "app/main.x changed",
+            "a file of a unit its cone stands on is a file of its cone"
         );
     }
 

@@ -62,6 +62,7 @@ mod tests {
             language: "rust".to_string(),
             unit: PathBuf::new(),
             subprocess: program(name),
+            cone: None,
             reading,
         }
     }

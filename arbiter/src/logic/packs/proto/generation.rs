@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use crate::domain::file::File;
 use crate::domain::subprocess::STAGED;
 use crate::domain::unit_check::CheckReading;
+use crate::logic::core::cone::cone_of;
 use crate::logic::core::digest::Digest;
 use crate::logic::core::drift::named;
 use crate::logic::core::drift::Drift;
@@ -20,7 +21,7 @@ use crate::logic::core::generated::wrote;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
 use crate::logic::packs::proto::buf::buf;
-use crate::logic::packs::proto::contracts::cone;
+use crate::logic::packs::proto::contracts::held;
 use crate::logic::packs::proto::language::MANIFEST;
 
 const CHECK: &str = "stale-generated";
@@ -36,27 +37,24 @@ pub const GENERATION: &str = "buf.gen.yaml";
 // as any other. Its cone is what the generation reads: the contracts of each
 // workspace it reads from, any of which a generated one may import, and the
 // generation config. A plugin run here is read too, from the files of the
-// machine, so the unit's own cone joins it then; plugins all run on a
-// registry's servers leave the same contracts never generated twice,
-// whatever else the unit holds.
+// machine, so the cone stands on the unit then, by the digest of the unit's
+// own cone; plugins all run on a registry's servers leave the same
+// contracts never generated twice, whatever else the unit holds.
 pub fn check(root: &Path, folder: &Path, own_cone: &str) -> Option<DriftCheck> {
     let generation = folder.join(GENERATION);
     let config = fs::read_to_string(&generation).ok()?;
     let name = named(CHECK, root, folder);
     let unit = folder.strip_prefix(root).unwrap_or(folder);
     let workspaces = workspaces(root, unit, &config);
-    let read = cone(
+    let read = held(
         root,
         &workspaces.iter().map(PathBuf::as_path).collect::<Vec<_>>(),
         &generation,
     );
     let cone = if remote_only(&config) {
-        read
+        cone_of(read, &[])
     } else {
-        let mut digest = Digest::new();
-        digest.eat(read.as_bytes());
-        digest.eat(own_cone.as_bytes());
-        digest.hex()
+        cone_of(read, &[(unit, own_cone)])
     };
     let staging = Path::new(STAGED).join(unit);
     let generating = |words: &[&str], cone: Option<&str>| {
@@ -68,8 +66,9 @@ pub fn check(root: &Path, folder: &Path, own_cone: &str) -> Option<DriftCheck> {
         check: CHECK,
         subprocess: generating(
             &["generate", "--output", &staging.to_string_lossy()],
-            Some(&cone),
+            Some(&cone.digest),
         ),
+        cone,
         reading: Some(CheckReading::GeneratedCode),
         repair: Some(generating(&["generate"], None)),
     })
@@ -347,11 +346,12 @@ mod tests {
     use crate::domain::file::File;
     use crate::domain::unit::Unit;
     use crate::domain::unit_check::CheckReading;
+    use crate::logic::core::cone::cone_of;
     use crate::logic::core::digest::Digest;
     use crate::logic::core::drift::Drift;
     use crate::logic::core::files::files_under;
     use crate::logic::core::repository::Repo;
-    use crate::logic::packs::proto::contracts::cone;
+    use crate::logic::packs::proto::contracts::held;
 
     const REMOTE: &str = "version: v2\nplugins:\n  - remote: buf.build/bufbuild/es\n    out: gen\n";
 
@@ -406,24 +406,25 @@ mod tests {
         planted(&root, "plain/buf.yaml", "version: v2\n");
         let unit = root.join("api");
 
-        let held = check(&root, &unit, "own").expect("the unit generates");
+        let checked = check(&root, &unit, "own").expect("the unit generates");
 
-        assert_eq!(held.check, "stale-generated");
-        assert_eq!(held.subprocess.name, "stale-generated in api");
-        assert_eq!(held.subprocess.folder, Path::new("api"));
+        assert_eq!(checked.check, "stale-generated");
+        assert_eq!(checked.subprocess.name, "stale-generated in api");
+        assert_eq!(checked.subprocess.folder, Path::new("api"));
         assert_eq!(
-            held.subprocess.arguments[2..],
+            checked.subprocess.arguments[2..],
             ["generate", "--output", "{staged}/api"],
             "the code is staged where the unit sits in the listed folder"
         );
-        assert!(held.subprocess.stages());
+        assert!(checked.subprocess.stages());
         assert_eq!(
-            held.subprocess.cone,
-            Some(cone(&root, &[&unit], &unit.join("buf.gen.yaml"))),
+            checked.cone,
+            cone_of(held(&root, &[&unit], &unit.join("buf.gen.yaml")), &[]),
             "the cone of a remote generation is the contracts and config it reads"
         );
-        assert_eq!(held.reading, Some(CheckReading::GeneratedCode));
-        let repair = held.repair.expect("a generation is repaired in place");
+        assert_eq!(checked.subprocess.cone, Some(checked.cone.digest.clone()));
+        assert_eq!(checked.reading, Some(CheckReading::GeneratedCode));
+        let repair = checked.repair.expect("a generation is repaired in place");
         assert_eq!(repair.name, "stale-generated in api");
         assert_eq!(repair.folder, Path::new("api"));
         assert_eq!(repair.arguments[2..], ["generate"]);
@@ -499,20 +500,33 @@ mod tests {
         let unit = root.join("api");
         let cone_with = |config: &str, own: &str| {
             planted(&root, "api/buf.gen.yaml", config);
-            check(&root, &unit, own)
-                .expect("the unit generates")
-                .subprocess
-                .cone
+            check(&root, &unit, own).expect("the unit generates").cone
         };
         assert_ne!(
-            cone_with(LOCAL, "own"),
-            cone_with(LOCAL, "own changed"),
+            cone_with(LOCAL, "own").digest,
+            cone_with(LOCAL, "own changed").digest,
             "a plugin run here reads the unit's files and lockfiles"
+        );
+        assert_eq!(
+            cone_with(LOCAL, "own").stands_on,
+            [Path::new("api")],
+            "which its cone tells by standing on the unit"
         );
         assert_eq!(
             cone_with(REMOTE, "own"),
             cone_with(REMOTE, "own changed"),
             "a plugin on a registry's servers reads none of them"
+        );
+        assert!(cone_with(REMOTE, "own").stands_on.is_empty());
+        assert_eq!(
+            cone_with(LOCAL, "own").holds.keys().collect::<Vec<_>>(),
+            [
+                Path::new("api/buf.gen.yaml"),
+                Path::new("api/buf.lock"),
+                Path::new("api/buf.yaml"),
+                Path::new("api/shop.proto"),
+            ],
+            "each file the generation reads is told by its path from the listed folder"
         );
         let _ = fs::remove_dir_all(&root);
     }

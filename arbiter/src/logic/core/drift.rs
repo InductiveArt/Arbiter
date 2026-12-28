@@ -1,18 +1,21 @@
 use std::path::Path;
 use std::path::PathBuf;
 
+use crate::domain::cone::Cone;
 use crate::domain::subprocess::Subprocess;
 use crate::domain::unit::shown;
 use crate::domain::unit_check::CheckReading;
 
 // One program telling whether a unit drifted from what it is held to: the
-// check it runs for, the program, how what it leaves is read when how it
-// exits does not tell alone, and the program writing the unit's own again
-// when the drift is one a program repairs. The language only says what to
+// check it runs for, the program, the cone its result stands on, whose
+// digest the program carries, how what it leaves is read when how it exits
+// does not tell alone, and the program writing the unit's own again when the
+// drift is one a program repairs. The language only says what to
 // run: whoever plans the check runs it.
 pub struct DriftCheck {
     pub check: &'static str,
     pub subprocess: Subprocess,
+    pub cone: Cone,
     pub reading: Option<CheckReading>,
     pub repair: Option<Subprocess>,
 }

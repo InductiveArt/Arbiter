@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
 use crate::domain::place::REPOSITORY;
 use crate::domain::unit::shown;
+use crate::logic::core::cone::cone_of;
 use crate::logic::core::digest::Digest;
 use crate::logic::core::drift::named;
 use crate::logic::core::drift::DriftCheck;
@@ -37,15 +39,16 @@ pub fn check(root: &Path, folder: &Path, notes: &mut Vec<String>) -> Option<Drif
         ));
         return None;
     }
-    let cone = cone(root, &[folder], &image);
+    let cone = cone_of(held(root, &[folder], &image), &[]);
     let unit = folder.strip_prefix(root).unwrap_or(folder);
     Some(DriftCheck {
         check: CHECK,
         subprocess: buf(&["breaking", "--against", &placed(root, &image)]).subprocess(
             named(CHECK, root, folder),
             unit,
-            Some(&cone),
+            Some(&cone.digest),
         ),
+        cone,
         reading: None,
         repair: None,
     })
@@ -88,45 +91,31 @@ fn placed(root: &Path, file: &Path) -> String {
     named.to_string_lossy().into_owned()
 }
 
-// One digest over everything buf reads of the contracts under each folder,
-// and one file read beside them: for every folder its module config, its
-// lock and every contract under it, each by its path from the folder, then
-// the file beside, by its path from the listed folder, each with its
-// content, the contracts in the order of their paths. A file not there
-// counts by its path alone.
-pub fn cone(root: &Path, folders: &[&Path], beside: &Path) -> String {
-    let mut digest = Digest::new();
-    for folder in folders {
-        let mut contracts: Vec<PathBuf> = files_under(folder, folder)
+// Every file buf reads of the contracts under each folder, and one file read
+// beside them: for every folder its module config, its lock and every
+// contract under it, then the file beside, each by its path from the listed
+// folder and the digest of its content. A file not there is held by its path
+// alone.
+pub fn held(root: &Path, folders: &[&Path], beside: &Path) -> BTreeMap<PathBuf, String> {
+    let read = folders.iter().flat_map(|folder| {
+        let contracts = files_under(folder, folder)
             .into_iter()
-            .filter(|file| handles(&file.to_string_lossy()))
-            .collect();
-        contracts.sort();
-        for file in [MANIFEST, LOCK]
+            .filter(|file| handles(&file.to_string_lossy()));
+        [MANIFEST, LOCK]
             .map(PathBuf::from)
             .into_iter()
             .chain(contracts)
-        {
-            eaten(&mut digest, &file, &folder.join(&file));
-        }
-    }
-    eaten(
-        &mut digest,
-        beside.strip_prefix(root).unwrap_or(beside),
-        beside,
-    );
-    digest.hex()
-}
-
-// One file fed to the digest: the path it goes by, then its content, each
-// closed so no two files read as one.
-fn eaten(digest: &mut Digest, named: &Path, file: &Path) {
-    digest.eat(named.to_string_lossy().as_bytes());
-    digest.eat(&[0]);
-    if let Ok(content) = fs::read(file) {
-        digest.eat(&content);
-    }
-    digest.eat(&[0]);
+            .map(move |file| folder.join(file))
+    });
+    read.chain([beside.to_path_buf()])
+        .map(|file| {
+            let content = fs::read(&file).map(|content| Digest::of(&content));
+            (
+                file.strip_prefix(root).unwrap_or(&file).to_path_buf(),
+                content.unwrap_or_default(),
+            )
+        })
+        .collect()
 }
 
 // Where the signed contracts of the unit live, named by the unit's own path.
@@ -150,8 +139,9 @@ mod tests {
     use std::path::PathBuf;
 
     use super::check;
-    use super::cone;
+    use super::held;
     use super::references;
+    use crate::logic::core::cone::cone_of;
     use crate::logic::core::repository::Repo;
 
     fn repository(name: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -180,14 +170,14 @@ mod tests {
         );
         let mut notes = Vec::new();
 
-        let held = check(&root, &root.join("signed"), &mut notes).expect("the unit is held");
+        let checked = check(&root, &root.join("signed"), &mut notes).expect("the unit is held");
 
         let image = root.join(".arbiter/contracts/signed.binpb");
-        assert_eq!(held.check, "inter-language-break");
-        assert_eq!(held.subprocess.name, "inter-language-break in signed");
-        assert_eq!(held.subprocess.program, "npx");
+        assert_eq!(checked.check, "inter-language-break");
+        assert_eq!(checked.subprocess.name, "inter-language-break in signed");
+        assert_eq!(checked.subprocess.program, "npx");
         assert_eq!(
-            held.subprocess.arguments[2..],
+            checked.subprocess.arguments[2..],
             [
                 "breaking",
                 "--against",
@@ -195,14 +185,26 @@ mod tests {
             ],
             "the image is named from the repository, wherever it stands"
         );
-        assert_eq!(held.subprocess.folder, Path::new("signed"));
+        assert_eq!(checked.subprocess.folder, Path::new("signed"));
         assert_eq!(
-            held.subprocess.cone,
-            Some(cone(&root, &[&root.join("signed")], &image))
+            checked.cone,
+            cone_of(held(&root, &[&root.join("signed")], &image), &[]),
+            "its cone is the contracts and the image, and no unit's files"
         );
-        assert!(held.reading.is_none(), "how buf exits tells the break");
+        assert_eq!(
+            checked.cone.holds.keys().collect::<Vec<_>>(),
+            [
+                Path::new(".arbiter/contracts/signed.binpb"),
+                Path::new("signed/buf.lock"),
+                Path::new("signed/buf.yaml"),
+                Path::new("signed/shop.proto"),
+            ],
+            "each file is told by its path from the listed folder"
+        );
+        assert_eq!(checked.subprocess.cone, Some(checked.cone.digest.clone()));
+        assert!(checked.reading.is_none(), "how buf exits tells the break");
         assert!(
-            held.repair.is_none(),
+            checked.repair.is_none(),
             "only the user's signature repairs it"
         );
         assert!(notes.is_empty());
@@ -218,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn the_cone_moves_with_a_contract_the_lock_or_the_file_beside_and_with_nothing_else() {
+    fn what_is_held_moves_with_a_contract_the_lock_or_the_file_beside_and_with_nothing_else() {
         let root = repository(
             "cone",
             &[
@@ -229,16 +231,16 @@ mod tests {
             ],
         );
         let beside = root.join("image.binpb");
-        let first = cone(&root, &[&root], &beside);
+        let first = held(&root, &[&root], &beside);
         assert_eq!(
-            cone(&root, &[&root], &beside),
+            held(&root, &[&root], &beside),
             first,
-            "the same files digest the same"
+            "the same files are held the same"
         );
 
         fs::write(root.join("gen/shop_pb.ts"), "edited").expect("a file is written");
         assert_eq!(
-            cone(&root, &[&root], &beside),
+            held(&root, &[&root], &beside),
             first,
             "generated code is not read"
         );
@@ -248,15 +250,15 @@ mod tests {
             "syntax = \"proto3\";\nmessage A {}\n",
         )
         .expect("a file is written");
-        let contract = cone(&root, &[&root], &beside);
+        let contract = held(&root, &[&root], &beside);
         assert_ne!(contract, first);
 
         fs::write(root.join("buf.lock"), "deps: []\n").expect("a file is written");
-        let lock = cone(&root, &[&root], &beside);
+        let lock = held(&root, &[&root], &beside);
         assert_ne!(lock, contract);
 
         fs::write(&beside, "signed again").expect("a file is written");
-        assert_ne!(cone(&root, &[&root], &beside), lock);
+        assert_ne!(held(&root, &[&root], &beside), lock);
         let _ = fs::remove_dir_all(&root);
     }
 
