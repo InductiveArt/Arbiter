@@ -1230,6 +1230,109 @@ fn a_package_a_script_runs_is_reached_by_the_name_of_the_program_it_installs() {
 }
 
 #[test]
+fn a_package_a_reached_package_names_as_its_peer_is_reached_through_it() {
+    let written = Written::new(
+        "peer-reached",
+        &[
+            (
+                "web/package.json",
+                r#"{
+                  "name": "web",
+                  "scripts": { "lint": "lint src" },
+                  "devDependencies": {
+                    "@demo/lint": "1.0.0", "@demo/lint-types": "1.0.0", "@demo/kit": "1.0.0",
+                    "@demo/base": "1.0.0", "@demo/idle": "1.0.0", "@demo/idle-helper": "1.0.0"
+                  }
+                }"#,
+            ),
+            (
+                "web/package-lock.json",
+                r#"{ "packages": {
+                  "node_modules/@demo/lint": {
+                    "version": "1.0.0", "bin": { "lint": "bin/lint.js" },
+                    "peerDependencies": { "@demo/lint-types": ">=1" },
+                    "peerDependenciesMeta": { "@demo/lint-types": { "optional": true } }
+                  },
+                  "node_modules/@demo/lint-types": { "version": "1.0.0" },
+                  "node_modules/@demo/kit": {
+                    "version": "1.0.0", "peerDependencies": { "@demo/base": "^1" }
+                  },
+                  "node_modules/@demo/base": { "version": "1.0.0" },
+                  "node_modules/@demo/idle": {
+                    "version": "1.0.0", "peerDependencies": { "@demo/idle-helper": "^1" }
+                  },
+                  "node_modules/@demo/idle-helper": { "version": "1.0.0" }
+                } }"#,
+            ),
+            (
+                "web/src/index.ts",
+                "import { kit } from \"@demo/kit\";\n\nexport const value = kit;\n",
+            ),
+        ],
+    );
+
+    let mut told = written.told("unused-dependency");
+    told.sort();
+    assert_eq!(
+        told,
+        [
+            "web/package.json @demo/idle is declared, and nothing in the unit reaches it",
+            "web/package.json @demo/idle-helper is declared, and nothing in the unit reaches it",
+        ],
+        "the helper of a program a script runs and the peer of a package imported are used \
+         through them, and the peer of a package nothing reaches is reached by nothing"
+    );
+}
+
+#[test]
+fn a_peer_is_named_by_a_pnpm_lock_and_by_the_package_installed() {
+    let lock = "lockfileVersion: '9.0'\n\npackages:\n\n  \
+                '@demo/lint@1.0.0':\n    resolution: {integrity: sha512-a}\n    \
+                hasBin: true\n    peerDependencies:\n      \
+                '@demo/lint-types': '>=1'\n      plain-helper: '*'\n    \
+                peerDependenciesMeta:\n      '@demo/lint-types':\n        optional: true\n\n  \
+                '@demo/lint-types@1.0.0':\n    resolution: {integrity: sha512-b}\n\n  \
+                plain-helper@1.0.0:\n    resolution: {integrity: sha512-c}\n\n  \
+                optional@1.0.0:\n    resolution: {integrity: sha512-d}\n";
+    let written = Written::new(
+        "peer-pnpm",
+        &[
+            (
+                "web/package.json",
+                r#"{
+                  "name": "web",
+                  "scripts": { "lint": "lint src", "shape": "shape src" },
+                  "devDependencies": {
+                    "@demo/lint": "1.0.0", "@demo/lint-types": "1.0.0", "plain-helper": "1.0.0",
+                    "optional": "1.0.0", "@demo/shape": "1.0.0", "@demo/shape-rules": "1.0.0"
+                  }
+                }"#,
+            ),
+            ("web/pnpm-lock.yaml", lock),
+            (
+                "web/node_modules/@demo/lint/package.json",
+                r#"{ "name": "@demo/lint", "bin": { "lint": "bin/lint.js" } }"#,
+            ),
+            (
+                "web/node_modules/@demo/shape/package.json",
+                r#"{
+                  "name": "@demo/shape", "bin": { "shape": "bin/shape.js" },
+                  "peerDependencies": { "@demo/shape-rules": "*" }
+                }"#,
+            ),
+            ("web/src/index.ts", "export const value = 1;\n"),
+        ],
+    );
+
+    assert_eq!(
+        written.told("unused-dependency"),
+        ["web/package.json optional is declared, and nothing in the unit reaches it"],
+        "a word under another key of the lock names no peer, and a package no lock holds \
+         names its peers itself once installed"
+    );
+}
+
+#[test]
 fn a_program_a_pnpm_lock_leaves_unnamed_is_named_by_the_package_installed() {
     let lock = "lockfileVersion: '9.0'\n\npackages:\n\n  \
                 '@demo/router-cli@1.0.0':\n    resolution: {integrity: sha512-a}\n    \

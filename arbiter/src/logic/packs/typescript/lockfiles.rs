@@ -1,11 +1,12 @@
 use crate::logic::core::git::locked_version;
 
-// A package as a lockfile resolves it: its version, and the programs it
-// installs.
+// A package as a lockfile resolves it: its version, the programs it
+// installs, and the packages it names as its peers.
 struct Locked {
     name: String,
     version: String,
     programs: Vec<String>,
+    peers: Vec<String>,
 }
 
 // The packages a lockfile resolves, each with its version.
@@ -18,14 +19,23 @@ pub fn locked(name: &str, text: &str) -> Vec<(String, String)> {
 
 // The programs a lockfile's packages install, each with its package.
 pub fn programs(name: &str, text: &str) -> Vec<(String, String)> {
+    told(name, text, |package| package.programs)
+}
+
+// The peers a lockfile's packages name, each with the package naming it.
+pub fn peers(name: &str, text: &str) -> Vec<(String, String)> {
+    told(name, text, |package| package.peers)
+}
+
+// What each package of a lockfile tells, each with the package telling it.
+fn told(name: &str, text: &str, tells: fn(Locked) -> Vec<String>) -> Vec<(String, String)> {
     packages(name, text)
         .into_iter()
         .flat_map(|package| {
-            let name = package.name;
-            package
-                .programs
+            let name = package.name.clone();
+            tells(package)
                 .into_iter()
-                .map(move |program| (program, name.clone()))
+                .map(move |told| (told, name.clone()))
         })
         .collect()
 }
@@ -39,16 +49,22 @@ fn packages(name: &str, text: &str) -> Vec<Locked> {
     }
 }
 
+// How far in a pnpm lock a peer of a package stands: under `packages:`, its
+// package and that package's `peerDependencies:`.
+const PNPM_PEER: usize = 6;
+
 // pnpm writes YAML: under `packages:`, each key is name@version, quoted when
 // scoped, any peer qualifiers in parentheses; older locks prefix a slash. A
 // package from git has its address and commit for a version, which may hold
 // an at sign of its own, so the name ends at the first one past a scope's.
 // It says only that a package installs a program, and never its name: until
 // the package is installed and says it, the program is taken to be named as
-// the package, without the scope.
+// the package, without the scope. A package's peers are the keys one step
+// under its `peerDependencies:`.
 fn pnpm_packages(text: &str) -> Vec<Locked> {
     let mut found: Vec<Locked> = Vec::new();
     let mut inside = false;
+    let mut peers = false;
     for line in text.lines() {
         if !line.starts_with(' ') && !line.trim().is_empty() {
             inside = line.trim_end() == "packages:";
@@ -56,6 +72,19 @@ fn pnpm_packages(text: &str) -> Vec<Locked> {
         }
         if !inside {
             continue;
+        }
+        let depth = line.len() - line.trim_start().len();
+        if peers && depth == PNPM_PEER {
+            let peer = line.trim().split_once(':').map(|(peer, _)| peer);
+            if let (Some(peer), Some(package)) = (peer, found.last_mut()) {
+                package
+                    .peers
+                    .push(peer.trim_matches(['\'', '"']).to_string());
+            }
+            continue;
+        }
+        if depth < PNPM_PEER {
+            peers = line.trim() == "peerDependencies:";
         }
         if line.trim() == "hasBin: true" {
             if let Some(package) = found.last_mut() {
@@ -80,6 +109,7 @@ fn pnpm_packages(text: &str) -> Vec<Locked> {
             name: key[..at].to_string(),
             version: key[at + 1..].to_string(),
             programs: Vec::new(),
+            peers: Vec::new(),
         });
     }
     found
@@ -90,7 +120,8 @@ fn pnpm_packages(text: &str) -> Vec<Locked> {
 // A copy nested inside another package's node_modules is that party's own and
 // unreachable from any unit, so only single-segment paths count as resolved.
 // A package from git is resolved to an address ending in its commit. Each
-// program a package installs is a key of its "bin".
+// program a package installs is a key of its "bin", and each peer it names
+// a key of its "peerDependencies".
 fn npm_packages(text: &str) -> Vec<Locked> {
     let Ok(parsed) = serde_json::from_str::<serde_json::Value>(text) else {
         return Vec::new();
@@ -121,14 +152,17 @@ fn npm_packages(text: &str) -> Vec<Locked> {
         };
         let name = &key[position + "node_modules/".len()..];
         let resolved = entry.get("resolved").and_then(serde_json::Value::as_str);
+        let keys = |table: &str| -> Vec<String> {
+            let table = entry.get(table).and_then(serde_json::Value::as_object);
+            table
+                .map(|table| table.keys().cloned().collect())
+                .unwrap_or_default()
+        };
         found.push(Locked {
             name: name.to_string(),
             version: locked_version(version, resolved),
-            programs: entry
-                .get("bin")
-                .and_then(serde_json::Value::as_object)
-                .map(|programs| programs.keys().cloned().collect())
-                .unwrap_or_default(),
+            programs: keys("bin"),
+            peers: keys("peerDependencies"),
         });
     }
     found
@@ -137,6 +171,7 @@ fn npm_packages(text: &str) -> Vec<Locked> {
 #[cfg(test)]
 mod tests {
     use super::locked;
+    use super::peers;
     use super::programs;
 
     #[test]
@@ -213,6 +248,40 @@ mod tests {
                 ("lodash".to_string(), "4.18.0".to_string()),
                 ("lodash".to_string(), "4.17.21".to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn a_peer_is_named_with_the_package_naming_it_in_either_lock() {
+        let named = |peer: &str, package: &str| (peer.to_string(), package.to_string());
+        let npm = r#"{ "packages": {
+          "node_modules/@demo/lint": {
+            "version": "1.0.0",
+            "peerDependencies": { "@demo/lint-types": ">=1", "plain": "*" },
+            "peerDependenciesMeta": { "@demo/lint-types": { "optional": true } }
+          },
+          "node_modules/lodash": { "version": "4.17.21" }
+        } }"#;
+        assert_eq!(
+            peers("package-lock.json", npm),
+            [
+                named("@demo/lint-types", "@demo/lint"),
+                named("plain", "@demo/lint")
+            ]
+        );
+        let pnpm =
+            "packages:\n\n  '@demo/lint@1.0.0':\n    resolution: {integrity: sha512-a}\n    \
+                    peerDependencies:\n      '@demo/lint-types': '>=1'\n      plain: '*'\n    \
+                    peerDependenciesMeta:\n      '@demo/lint-types':\n        optional: true\n\n  \
+                    lodash@4.17.21:\n    resolution: {integrity: sha512-b}\n    \
+                    dependencies:\n      inner: 1.0.0\n";
+        assert_eq!(
+            peers("pnpm-lock.yaml", pnpm),
+            [
+                named("@demo/lint-types", "@demo/lint"),
+                named("plain", "@demo/lint")
+            ],
+            "only what stands under a package's peers is a peer of it"
         );
     }
 
