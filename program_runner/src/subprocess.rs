@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::config::Config;
 use crate::file::File;
+use crate::home::home;
 
 // The word a program is handed the folder of its config files by.
 pub const PACK: &str = "{pack}";
@@ -74,6 +75,13 @@ impl Subprocess {
     pub fn slots(&self) -> usize {
         let workers = self.workers.map_or(1, NonZeroU32::get);
         usize::try_from(workers).unwrap_or(usize::MAX)
+    }
+
+    // The file its run holds locked on this machine: the one place for a
+    // system set up, since two set up at once would meet on its ports. A
+    // program with no setup holds none.
+    pub fn lock(&self) -> Option<PathBuf> {
+        (!self.setup.is_empty()).then(|| home().join("setup.lock"))
     }
 
     // Whether a word hands the program a staging folder.

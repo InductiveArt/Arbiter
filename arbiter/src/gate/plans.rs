@@ -42,8 +42,9 @@ pub const REPAIRS: [&str; 4] = [
 
 // A plan of the tasks named, each task run once per item fanned out over its
 // list when the plan holds it: each law apart, and each program apart, a
-// program holding a slot for each worker its run is spread over and going as
-// early as a first gate has it go.
+// program holding a slot for each worker its run is spread over, going as
+// early as a first gate has it go, and alone on the machine where it stands
+// on a system set up for it.
 pub fn planned(name: &str, tasks: &[&str]) -> Result<Plan, InvalidPlan> {
     let fan_outs: Vec<FanOut> = [
         FanOut::of::<LawName, LawFindings>("find_law_instances", |law| law.name.clone()),
@@ -51,7 +52,8 @@ pub fn planned(name: &str, tasks: &[&str]) -> Result<Plan, InvalidPlan> {
             subprocess.name.clone()
         })
         .holding(Subprocess::slots)
-        .leading(lead),
+        .leading(lead)
+        .locking(Subprocess::lock),
     ]
     .into_iter()
     .filter(|fan_out| tasks.contains(&fan_out.task.as_str()))
@@ -62,10 +64,8 @@ pub fn planned(name: &str, tasks: &[&str]) -> Result<Plan, InvalidPlan> {
 // How early a program goes while no gate has seen it run, a first gate
 // above all: the run of a unit's tests ahead of every other program, tests
 // being what takes long, and among those the ones their unit's entry spreads
-// over workers, which nobody states for a quick suite. A suite standing on a
-// system set up for it is put no earlier for that: the machine holds one
-// such system at a time, and a second would wait for the first with its
-// slots held. Once a gate has seen a program run, how long it took decides.
+// over workers, which nobody states for a quick suite. Once a gate has seen
+// a program run, how long it took decides.
 fn lead(subprocess: &Subprocess) -> usize {
     match (subprocess.runs_tests, subprocess.workers) {
         (false, _) => 0,

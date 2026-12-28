@@ -26,6 +26,7 @@ use crate::execution::run_scheduler::RunScheduler;
 use crate::execution::site::Site;
 use crate::kernel::clock::nanos;
 use crate::kernel::clock::unix_nanos;
+use crate::kernel::file_lock::try_locked;
 use crate::kernel::signal::terminated;
 use crate::protocol::attempt_folder::input_file;
 use crate::protocol::attempt_folder::ORDER_FILE;
@@ -51,14 +52,15 @@ pub struct Timing {
     pub tick: Duration,
 }
 
-// An attempt wanted and waiting for the slots it holds while it runs, with
-// how long its invocation took when a run before last ran it, and how early
-// it is told to go while none has.
+// An attempt wanted and waiting for the slots it holds while it runs and for
+// the file it holds locked meanwhile, with how long its invocation took when
+// a run before last ran it, and how early it is told to go while none has.
 struct Queued {
     invocation: usize,
     attempt: u32,
     key: Option<TaskCacheKey>,
     slots: usize,
+    lock: Option<PathBuf>,
     since: Instant,
     took: Option<Duration>,
     lead: usize,
@@ -80,13 +82,15 @@ impl Queued {
     }
 }
 
-// An attempt out in the runtime: which task and slots, its folder, the key its
-// output is cached under, when it was queued and started, when its body could
-// begin, how long it may take from then, and whether it has been told to stop.
+// An attempt out in the runtime: which task and slots, the file it holds
+// locked, its folder, the key its output is cached under, when it was queued
+// and started, when its body could begin, how long it may take from then, and
+// whether it has been told to stop.
 struct Live<H> {
     attempt_id: TaskAttemptId,
     invocation: usize,
     slots: Vec<usize>,
+    locked: Option<fs::File>,
     dir: PathBuf,
     key: Option<TaskCacheKey>,
     handle: H,
@@ -176,7 +180,12 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
             if self.poll_ended() || self.scheduler.settled() {
                 continue;
             }
-            assert!(!self.out.is_empty(), "a valid plan settles every task");
+            // With every slot free, an attempt still waiting waits for a
+            // file another on the machine holds locked.
+            assert!(
+                !self.out.is_empty() || !self.queue.is_empty(),
+                "a valid plan settles every task"
+            );
             thread::sleep(self.timing.tick);
         }
         self.scheduler
@@ -260,6 +269,7 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
             key,
             // One holding more than there are holds them all.
             slots: self.scheduler.slots_of(invocation).min(self.slots),
+            lock: self.scheduler.lock_of(invocation),
             since: Instant::now(),
             took: self
                 .took
@@ -302,26 +312,48 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
     }
 
     // Attempts go out in the order they wait in, the longest first and each
-    // once the slots it holds are free: none passes the one ahead of it, so
+    // once the slots it holds are free: none passes one waiting for slots, so
     // an attempt holding many is never kept waiting by a stream of attempts
-    // holding one.
+    // holding one. An attempt whose file another holds locked is passed by
+    // those behind it and takes no slot: it waits for the machine, and the
+    // slots it would idle on run what can.
     fn fill(&mut self) {
-        while self
-            .queue
-            .front()
-            .is_some_and(|queued| queued.slots <= self.free.len())
-        {
-            let queued = self.queue.pop_front().expect("a queued attempt was seen");
+        let mut passed = 0;
+        while let Some(queued) = self.queue.get(passed) {
+            if queued.slots > self.free.len() {
+                break;
+            }
+            let locked = match &queued.lock {
+                None => Ok(None),
+                Some(file) => match try_locked(file) {
+                    Ok(None) => {
+                        passed += 1;
+                        continue;
+                    }
+                    Ok(held) => Ok(held),
+                    Err(error) => Err(format!("{} does not lock: {error}", file.display())),
+                },
+            };
+            let queued = self
+                .queue
+                .remove(passed)
+                .expect("a queued attempt was seen");
             let slots = (0..queued.slots)
                 .filter_map(|_| self.free.pop_first())
                 .collect();
-            self.launch(queued, slots);
+            self.launch(queued, slots, locked);
         }
     }
 
     // Starts an attempt: the order is written into its folder and the runtime
-    // is told the folder. An attempt that cannot start fails like any other.
-    fn launch(&mut self, queued: Queued, slots: Vec<usize>) {
+    // is told the folder. An attempt that cannot start, or whose file could
+    // not be locked, fails like any other.
+    fn launch(
+        &mut self,
+        queued: Queued,
+        slots: Vec<usize>,
+        locked: Result<Option<fs::File>, String>,
+    ) {
         let Queued {
             invocation,
             attempt,
@@ -343,8 +375,12 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
             .map_err(|error| error.to_string());
         let began = SystemTime::now();
         let spawned = Instant::now();
-        match placed.and_then(|()| self.runtime.start(&dir)) {
-            Ok(handle) => {
+        let started = locked.and_then(|locked| {
+            placed?;
+            Ok((self.runtime.start(&dir)?, locked))
+        });
+        match started {
+            Ok((handle, locked)) => {
                 self.observer.event(Event::Started {
                     attempt_id: &attempt_id,
                     slot,
@@ -353,6 +389,7 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
                     attempt_id,
                     invocation,
                     slots,
+                    locked,
                     dir,
                     key,
                     handle,
@@ -448,6 +485,7 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
             attempt_id,
             invocation,
             slots,
+            locked,
             dir,
             key,
             queued,
@@ -460,6 +498,8 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
         let slot = slots.first().copied().unwrap_or_default();
         let held = slots.len();
         self.free.extend(slots);
+        // The attempt ended, so the file it held is another's to lock.
+        drop(locked);
         let record = TaskAttempt::read(&dir.join(RECORD_FILE)).ok();
         // When the body began: as the mark was seen, or, for a process that
         // marked it and ended between two looks, as its own record tells.

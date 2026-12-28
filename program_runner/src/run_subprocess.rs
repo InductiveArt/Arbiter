@@ -16,7 +16,6 @@ use task_runner::record::task_failure::TaskFailure;
 
 use crate::digest::Digest;
 use crate::file::File;
-use crate::home::home;
 use crate::place::Place;
 use crate::subprocess::Subprocess;
 use crate::subprocess::SubprocessExit;
@@ -99,13 +98,6 @@ pub fn run_subprocess_in(
             .map_err(|error| unread(&place.repository, &error))?,
     };
     let arguments = handed(context, subprocess, place, kept)?;
-    // One system stands on a machine at a time: two set up at once would
-    // meet on its ports. The lock is let go when the run ends.
-    let _alone = if subprocess.setup.is_empty() {
-        None
-    } else {
-        Some(alone()?)
-    };
     let mut variables: BTreeMap<String, String> = subprocess
         .variables
         .iter()
@@ -255,16 +247,6 @@ fn handed_variables(written: &str) -> Result<BTreeMap<String, String>, String> {
             _ => Err(line.to_string()),
         })
         .collect()
-}
-
-// The machine's one place for a system set up, held until dropped.
-fn alone() -> Result<fs::File, TaskFailure> {
-    let home = home();
-    let lock = home.join("setup.lock");
-    fs::create_dir_all(&home).map_err(|error| unwritten(&home, &error))?;
-    let held = fs::File::create(&lock).map_err(|error| unwritten(&lock, &error))?;
-    held.lock().map_err(|error| unwritten(&lock, &error))?;
-    Ok(held)
 }
 
 // The words handed to the program, each folder a word of the place stands

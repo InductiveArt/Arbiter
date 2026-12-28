@@ -1121,6 +1121,79 @@ fn the_run_of_a_unit_s_tests_holds_a_slot_for_each_worker_its_entry_states() {
 }
 
 #[test]
+fn tests_standing_on_a_setup_wait_for_the_machine_s_one_system_before_they_begin() {
+    let repository = repository(
+        "one-system",
+        &[
+            ("Cargo.toml", "[package]\nname = \"top\"\n"),
+            ("src/lib.rs", "pub fn one() {}\n"),
+            ("libs/a/Cargo.toml", "[package]\nname = \"a\"\n"),
+            ("libs/a/src/lib.rs", "pub fn a() {}\n"),
+            ("libs/b/Cargo.toml", "[package]\nname = \"b\"\n"),
+            ("libs/b/src/lib.rs", "pub fn b() {}\n"),
+            (
+                ".arbiter/units.toml",
+                "[units.\"libs/a\".tests]\nsetup = ['true']\n\
+                 [units.\"libs/b\".tests]\nsetup = ['true']\n",
+            ),
+        ],
+    );
+    let mut ecosystems = load_ecosystems().expect("the records are read");
+    for ecosystem in &mut ecosystems {
+        ecosystem.tools.retain(|tool| tool.name == "test_rust");
+        for tool in &mut ecosystem.tools {
+            tool.run = ["sh", "-c", "sleep 0.3"].map(String::from).to_vec();
+            tool.findings = None;
+        }
+    }
+    let plan = planned(
+        "alone",
+        &[
+            "find_units",
+            "read_graph",
+            "digest_unit_cones",
+            "plan_unit_checks",
+            "list_check_subprocesses",
+            "run_subprocess",
+        ],
+    )
+    .expect("the tasks wire into a plan");
+    let mut seeds = seeded(&repository);
+    seeds.put(&ecosystems).expect("the ecosystems encode");
+    let (report, _) = runner()
+        .slots(3)
+        .run(&plan, seeds, &folder("runs"))
+        .expect("the plan is run");
+
+    let began = |attempt: &TaskAttempt| attempt.began().expect("an attempt records it");
+    let ended = |attempt: &TaskAttempt| began(attempt) + attempt.resources().wall();
+    let tests: BTreeMap<&str, &TaskAttempt> = report
+        .invocation("run_subprocess")
+        .expect("the programs ran")
+        .instances
+        .iter()
+        .filter_map(|item| Some((item.id().path.as_str(), item.attempts.last()?)))
+        .collect();
+    let first = tests["alone/run_subprocess@test_rust in libs/a"];
+    let second = tests["alone/run_subprocess@test_rust in libs/b"];
+    let beside = tests["alone/run_subprocess@test_rust in ."];
+    assert!(
+        ended(first) <= began(second),
+        "tests set up ended at {:?} and the next set up began at {:?}: the machine holds \
+         one system at a time, and the tests waiting for it have not begun, so they hold \
+         no slot",
+        ended(first),
+        began(second)
+    );
+    assert!(
+        began(beside) < ended(first),
+        "tests standing on no setup began at {:?}, beside the ones set up, which ended at {:?}",
+        began(beside),
+        ended(first)
+    );
+}
+
+#[test]
 fn a_program_that_exited_with_0_is_taken_from_the_cache_until_its_unit_s_cone_moves_and_any_other_runs_again(
 ) {
     let repository = repository(

@@ -1,6 +1,7 @@
 use std::any::TypeId;
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::time::SystemTime;
 
 use crate::contract::run_record::Ended;
@@ -138,6 +139,17 @@ impl<'a> RunScheduler<'a> {
         match (fan_out, &made.item) {
             (Some(fan_out), Some(item)) => fan_out.lead_of(&item.value),
             _ => 0,
+        }
+    }
+
+    // The file an invocation holds locked while it runs: what its fanned
+    // task tells of its item, and none for the invocation of a plan task.
+    pub fn lock_of(&self, invocation: usize) -> Option<PathBuf> {
+        let made = &self.invocations[invocation];
+        let fan_out = self.plan.fan_out(made.at);
+        match (fan_out, &made.item) {
+            (Some(fan_out), Some(item)) => fan_out.lock_of(&item.value),
+            _ => None,
         }
     }
 
