@@ -28,15 +28,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install
       # Cargo builds each third party once: the folder is kept under the
-      # digest of the locks and of every file under third_party, and a run on
-      # others builds whole, as a run with nothing kept does. Cargo holds a
+      # digest of the toolchain and of every file under third_party, then of
+      # the locks. A run on other locks starts from a folder built from the
+      # same third parties, and cargo builds what the locks changed: a
+      # version bump changes a lock and no third party. A run on other third
+      # parties builds whole, as a run with nothing kept does: cargo holds a
       # third party's files to their checksums only when it compiles it, so
       # a folder kept across a change there would hide the change. The
       # binaries a release carries are built by another job, from nothing.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target
-          key: target-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '*/Cargo.lock', 'third_party/**') }}
+          key: target-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'third_party/**') }}-${{ hashFiles('*/Cargo.lock') }}
+          restore-keys: target-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'third_party/**') }}-
       # The gate is warm where an earlier run left its store: a program is
       # replayed only under the arbiter and the input cone it ran under, so a
       # change to arbiter itself still runs everything. Every run keeps the
@@ -48,13 +52,15 @@ jobs:
             ~/.arbiter
           key: warm-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: warm-${{ runner.os }}-
-      - run: cargo build --frozen --release
+      # The gate is run by the build its own tests start, so nothing is
+      # compiled for the gate alone.
+      - run: cargo build --frozen
         working-directory: arbiter
-      - run: target/release/arbiter gate .
+      - run: target/debug/arbiter gate .
       - if: failure()
         run: cat .arbiter/last/report.md
       - id: version
-        run: echo "version=$(target/release/arbiter | head -1 | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(target/debug/arbiter | head -1 | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
 
   draft:
     needs: gate
