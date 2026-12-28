@@ -9,7 +9,7 @@ use crate::context::task_context::TaskContext;
 use crate::contract::RunRecord;
 use crate::declaration::read::ReadInput;
 use crate::declaration::task::Task;
-use crate::kernel::signal::stop_on_terminate;
+use crate::kernel::signal::stop_on_signal;
 use crate::protocol::attempt_folder::ORDER_FILE;
 use crate::protocol::attempt_folder::OUTPUT_FILE;
 use crate::protocol::attempt_folder::RECORD_FILE;
@@ -38,7 +38,7 @@ fn perform_attempt(args: &[String], tasks: &[Task]) -> u8 {
             return 2;
         }
     };
-    stop_on_terminate();
+    stop_on_signal();
     let _ = fs::write(dir.join(STARTED_FILE), b"");
     let mut context = TaskContext::new(order.attempt_id.clone(), StopToken::new(), dir.clone());
     let performed = match tasks.iter().find(|task| task.name == order.task) {
