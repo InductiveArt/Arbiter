@@ -170,3 +170,15 @@ pub struct Total {
 pub struct Unsummed {
     pub reason: String,
 }
+
+// A variable of the environment, by its name.
+#[derive(Serialize, Deserialize)]
+pub struct Variable {
+    pub name: String,
+}
+
+// What a process held under a variable, none where it held nothing.
+#[derive(Serialize, Deserialize, PartialEq, Debug)]
+pub struct VariableValue {
+    pub value: Option<String>,
+}

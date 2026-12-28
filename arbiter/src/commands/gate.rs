@@ -1,5 +1,6 @@
-use std::path::Path;
+use std::num::NonZeroUsize;
 use std::process::ExitCode;
+use std::thread;
 
 use task_runner::execution::runner::Runner;
 
@@ -9,7 +10,14 @@ use crate::gate::preflight::unheld;
 use crate::gate::seeds;
 use crate::report::dashboard;
 use crate::report::files;
+use program_runner::home::home;
 use program_runner::toolchains::machine_inherits;
+
+// The slots of a gate whose call says nothing: one a core but one, which is
+// left to whatever else the machine runs, and one on a machine of one.
+fn sparing_one(cores: usize) -> usize {
+    cores.saturating_sub(1).max(1)
+}
 
 // What a call of the gate asks for: repairs first, no stored result read,
 // how many checks may run at once when the call says, and the folder.
@@ -66,13 +74,14 @@ pub fn run(arguments: &[String]) -> ExitCode {
             Ok(asked) => asked,
             Err(reason) => return told(command, &reason),
         };
-        let root = match gate::run::root(&asked) {
-            Ok(root) => root,
+        let (root, path) = match gate::run::root(&asked) {
+            Ok(placed) => placed,
             Err(reason) => return told(command, &reason),
         };
-        if Path::new(&asked).canonicalize().ok().as_deref() != Some(root.as_path()) {
+        if !path.as_os_str().is_empty() {
             println!(
-                "{command}: {asked} sits in {}; the verdict is the whole of it",
+                "{command}: {} sits in {}; the gate judges the checks standing on it, and every law",
+                path.display(),
                 root.display()
             );
         }
@@ -96,16 +105,15 @@ pub fn run(arguments: &[String]) -> ExitCode {
             Ok(environments) => environments,
             Err(exit) => return exit,
         };
-        // This binary performs every attempt of the gate's plans.
+        // This binary performs every attempt of the gate's plans, and the
+        // gates of the machine share the slots their programs run in.
         let runner = Runner::new()
             .task_arguments(&["attempt"])
-            .stopping_on_signal();
-        // One check a core where the call says nothing.
-        let runner = match slots {
-            Some(slots) => runner.slots(slots),
-            None => runner,
-        };
-        let run = match gate::run::run(&root, &environments, fixing, cold, runner) {
+            .stopping_on_signal()
+            .sharing_slots(home().join("slots"));
+        let cores = thread::available_parallelism().map_or(1, NonZeroUsize::get);
+        let runner = runner.slots(slots.unwrap_or_else(|| sparing_one(cores)));
+        let run = match gate::run::run(&root, &path, &environments, fixing, cold, runner) {
             Ok(run) => run,
             Err(reason) => return told(command, &reason),
         };
@@ -153,6 +161,7 @@ fn refused(command: &str, gaps: &[String]) -> Result<(), ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::asked;
+    use super::sparing_one;
     use super::Asked;
 
     fn call(words: &[&str]) -> Vec<String> {
@@ -190,6 +199,15 @@ mod tests {
         assert_eq!(
             asked(&call(&["one", "two"])),
             Err("one folder at a time: one, then two".to_string())
+        );
+    }
+
+    #[test]
+    fn a_gate_told_no_slots_leaves_one_core_to_the_rest_of_the_machine() {
+        assert_eq!(
+            [8, 4, 2, 1, 0].map(sparing_one),
+            [7, 3, 1, 1, 1],
+            "one a core but one, and never none"
         );
     }
 }

@@ -1,5 +1,6 @@
 pub(crate) mod encoded_value;
 pub(crate) mod identity;
+pub mod kept_folders;
 pub mod run_store;
 pub mod sha256;
 pub(crate) mod task_cache;

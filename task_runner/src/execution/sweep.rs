@@ -6,12 +6,12 @@ use std::path::PathBuf;
 
 use crate::contract::RunId;
 use crate::contract::TaskAttempt;
-use crate::execution::run_folder::CACHE_DIR;
-use crate::execution::run_folder::OUTPUTS_DIR;
 use crate::execution::run_folder::RUNNING_FILE;
 use crate::execution::run_folder::RUNS_DIR;
 use crate::kernel::child::alive;
 use crate::protocol::attempt_folder::RECORD_FILE;
+use crate::value::kept_folders::CACHE_DIR;
+use crate::value::kept_folders::OUTPUTS_DIR;
 use crate::value::task_cache::TaskCache;
 use crate::value::task_cache_key::TaskCacheKey;
 use crate::value::task_output_hash::TaskOutputHash;
@@ -97,11 +97,11 @@ mod tests {
     use crate::contract::RunRecord;
     use crate::contract::TaskAttempt;
     use crate::contract::TaskAttemptId;
-    use crate::execution::run_folder::CACHE_DIR;
-    use crate::execution::run_folder::OUTPUTS_DIR;
     use crate::execution::run_folder::RUNNING_FILE;
     use crate::execution::run_folder::RUNS_DIR;
     use crate::protocol::attempt_folder::RECORD_FILE;
+    use crate::value::kept_folders::CACHE_DIR;
+    use crate::value::kept_folders::OUTPUTS_DIR;
     use crate::value::task_cache::TaskCache;
     use crate::value::task_cache_key::TaskCacheKey;
     use crate::value::task_output_hash::TaskOutputHash;

@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::fs;
@@ -21,9 +20,11 @@ use crate::declaration::task::Task;
 use crate::execution::decision::Decision;
 use crate::execution::event::Event;
 use crate::execution::observer::Observer;
-use crate::execution::run_folder::OUTPUTS_DIR;
+use crate::execution::run_history::Measure;
 use crate::execution::run_scheduler::RunScheduler;
 use crate::execution::site::Site;
+use crate::execution::slots::Held;
+use crate::execution::slots::Slots;
 use crate::kernel::clock::nanos;
 use crate::kernel::clock::unix_nanos;
 use crate::kernel::file_lock::try_locked;
@@ -38,6 +39,7 @@ use crate::protocol::task_order_input::TaskOrderInput;
 use crate::runtime::ended::Ended;
 use crate::runtime::task_runtime::TaskRuntime;
 use crate::value::encoded_value::EncodedValue;
+use crate::value::kept_folders::OUTPUTS_DIR;
 use crate::value::task_cache::TaskCache;
 use crate::value::task_cache_key::TaskCacheKey;
 use crate::value::task_output_hash::TaskOutputHash;
@@ -52,14 +54,16 @@ pub struct Timing {
     pub tick: Duration,
 }
 
-// An attempt wanted and waiting for the slots it holds while it runs and for
-// the file it holds locked meanwhile, with how long its invocation took when
-// a run before last ran it, and how early it is told to go while none has.
+// An attempt wanted and waiting for the slots it holds while it runs,
+// the machine's where its invocation is measured, and for the file it holds
+// locked meanwhile, with how long its invocation took when a run before
+// last ran it, and how early it is told to go while none has.
 struct Queued {
     invocation: usize,
     attempt: u32,
     key: Option<TaskCacheKey>,
     slots: usize,
+    measured: bool,
     lock: Option<PathBuf>,
     since: Instant,
     took: Option<Duration>,
@@ -89,7 +93,7 @@ impl Queued {
 struct Live<H> {
     attempt_id: TaskAttemptId,
     invocation: usize,
-    slots: Vec<usize>,
+    slots: Held,
     locked: Option<fs::File>,
     dir: PathBuf,
     key: Option<TaskCacheKey>,
@@ -114,9 +118,8 @@ pub struct TaskExecutor<'a, 'o, R: TaskRuntime> {
     outputs: TaskOutputStore,
     cache: TaskCache,
     timing: Timing,
-    slots: usize,
-    free: BTreeSet<usize>,
-    took: HashMap<String, Duration>,
+    slots: Slots,
+    measures: HashMap<String, Measure>,
     queue: VecDeque<Queued>,
     out: Vec<Live<R::TaskHandle>>,
     observer: &'o mut dyn Observer,
@@ -129,7 +132,7 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
         runtime: R,
         site: Site,
         cache: TaskCache,
-        slots: usize,
+        slots: Slots,
         timing: Timing,
         observer: &'o mut dyn Observer,
     ) -> TaskExecutor<'a, 'o, R> {
@@ -141,9 +144,8 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
             outputs,
             cache,
             timing,
-            slots: slots.max(1),
-            free: (0..slots.max(1)).collect(),
-            took: HashMap::new(),
+            slots,
+            measures: HashMap::new(),
             queue: VecDeque::new(),
             out: Vec::new(),
             observer,
@@ -151,10 +153,10 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
         }
     }
 
-    // Knowing how long each invocation took when a run before last ran it,
-    // by its path.
-    pub fn knowing(mut self, took: HashMap<String, Duration>) -> Self {
-        self.took = took;
+    // Knowing what a run before measured of each invocation when it last
+    // ran it, by its path.
+    pub fn knowing(mut self, measures: HashMap<String, Measure>) -> Self {
+        self.measures = measures;
         self
     }
 
@@ -263,18 +265,30 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
                 }
             }
         }
+        let measure = self
+            .measures
+            .get(&self.scheduler.invocation_id(invocation).path);
+        let measured = self.scheduler.measured(invocation);
+        // A measured invocation holds as many slots as the cores it was
+        // seen to use, and them all while no run has seen it: it may use
+        // every core. None holds fewer than its fanned task tells of it, or
+        // more than there are.
+        let told = self.scheduler.slots_of(invocation);
+        let slots = match (measured, measure) {
+            (true, None) => self.slots.count(),
+            (true, Some(measure)) => measure.cores.max(told),
+            (false, _) => told,
+        }
+        .clamp(1, self.slots.count());
         let wanted = Queued {
             invocation,
             attempt,
             key,
-            // One holding more than there are holds them all.
-            slots: self.scheduler.slots_of(invocation).min(self.slots),
+            slots,
+            measured,
             lock: self.scheduler.lock_of(invocation),
             since: Instant::now(),
-            took: self
-                .took
-                .get(&self.scheduler.invocation_id(invocation).path)
-                .copied(),
+            took: measure.map(|measure| measure.took),
             lead: self.scheduler.lead_of(invocation),
         };
         let place = self
@@ -316,11 +330,15 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
     // an attempt holding many is never kept waiting by a stream of attempts
     // holding one. An attempt whose file another holds locked is passed by
     // those behind it and takes no slot: it waits for the machine, and the
-    // slots it would idle on run what can.
+    // slots it would idle on run what can. The file is locked before a slot
+    // is taken, and let go where the slots are refused, so neither is held
+    // idle for the other.
     fn fill(&mut self) {
         let mut passed = 0;
+        let mut refused = false;
         while let Some(queued) = self.queue.get(passed) {
-            if queued.slots > self.free.len() {
+            if !self.slots.may_give(queued.slots, queued.measured) {
+                refused = queued.measured;
                 break;
             }
             let locked = match &queued.lock {
@@ -334,26 +352,33 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
                     Err(error) => Err(format!("{} does not lock: {error}", file.display())),
                 },
             };
+            let (slots, locked) = match self.slots.take(queued.slots, queued.measured) {
+                Ok(Some(slots)) => (slots, locked),
+                Ok(None) => {
+                    refused = true;
+                    break;
+                }
+                Err(error) => {
+                    let unlocked = format!("the machine's slots do not lock: {error}");
+                    (Held::default(), Err(unlocked))
+                }
+            };
             let queued = self
                 .queue
                 .remove(passed)
                 .expect("a queued attempt was seen");
-            let slots = (0..queued.slots)
-                .filter_map(|_| self.free.pop_first())
-                .collect();
             self.launch(queued, slots, locked);
+        }
+        // No attempt waits for the machine's slots: the line is another's.
+        if !refused {
+            self.slots.let_go();
         }
     }
 
     // Starts an attempt: the order is written into its folder and the runtime
     // is told the folder. An attempt that cannot start, or whose file could
     // not be locked, fails like any other.
-    fn launch(
-        &mut self,
-        queued: Queued,
-        slots: Vec<usize>,
-        locked: Result<Option<fs::File>, String>,
-    ) {
+    fn launch(&mut self, queued: Queued, slots: Held, locked: Result<Option<fs::File>, String>) {
         let Queued {
             invocation,
             attempt,
@@ -362,7 +387,7 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
             ..
         } = queued;
         // An attempt is told by the first slot it holds.
-        let slot = slots.first().copied().unwrap_or_default();
+        let slot = slots.first();
         let plan = self.scheduler.plan();
         let task = &plan.tasks[self.scheduler.task_of(invocation)];
         let attempt_id = self.scheduler.attempt_id(invocation, attempt);
@@ -377,7 +402,7 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
         let spawned = Instant::now();
         let started = locked.and_then(|locked| {
             placed?;
-            Ok((self.runtime.start(&dir)?, locked))
+            Ok((self.runtime.start(&dir, slots.folder())?, locked))
         });
         match started {
             Ok((handle, locked)) => {
@@ -403,8 +428,8 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
                 });
             }
             Err(reason) => {
-                let held = slots.len();
-                self.free.extend(slots);
+                let held = slots.count();
+                self.slots.give_back(slots);
                 let mut attempt = TaskAttempt::unrun(
                     attempt_id,
                     RunRecord::failed(format!("the task process could not start: {reason}")),
@@ -495,9 +520,9 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
             stopping,
             ..
         } = live;
-        let slot = slots.first().copied().unwrap_or_default();
-        let held = slots.len();
-        self.free.extend(slots);
+        let slot = slots.first();
+        let held = slots.count();
+        self.slots.give_back(slots);
         // The attempt ended, so the file it held is another's to lock.
         drop(locked);
         let record = TaskAttempt::read(&dir.join(RECORD_FILE)).ok();
@@ -725,6 +750,7 @@ mod tests {
     use crate::execution::observer::Quiet;
     use crate::execution::run_scheduler::RunScheduler;
     use crate::execution::site::Site;
+    use crate::execution::slots::Slots;
     use crate::kernel::clock::unix_nanos;
     use crate::protocol::attempt_folder::ORDER_FILE;
     use crate::protocol::attempt_folder::RECORD_FILE;
@@ -749,7 +775,7 @@ mod tests {
             Vec::new()
         }
 
-        fn start(&mut self, dir: &Path) -> Result<PathBuf, String> {
+        fn start(&mut self, dir: &Path, _: Option<&Path>) -> Result<PathBuf, String> {
             let order: TaskOrder = fs::read(dir.join(ORDER_FILE))
                 .ok()
                 .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -819,7 +845,15 @@ mod tests {
         };
         let mut quiet = Quiet;
         let cache = TaskCache::at(dir.join("cache"));
-        let executor = TaskExecutor::new(scheduler, Fleeting, site, cache, 1, timing, &mut quiet);
+        let executor = TaskExecutor::new(
+            scheduler,
+            Fleeting,
+            site,
+            cache,
+            Slots::new(1, None),
+            timing,
+            &mut quiet,
+        );
         let (invocations, _) = executor.execute(decisions, &StopToken::new()).records();
         let _ = fs::remove_dir_all(&dir);
         let attempt = invocations[0]

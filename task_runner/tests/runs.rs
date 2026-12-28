@@ -15,20 +15,24 @@ use task_runner::contract::RunReport;
 use task_runner::contract::TaskAttempt;
 use task_runner::declaration::fan_out::FanOut;
 use task_runner::declaration::plan::Plan;
+use task_runner::declaration::task::Task;
 use task_runner::execution::event::Event;
 use task_runner::execution::observer::Observer;
 use task_runner::execution::observer::Quiet;
-use task_runner::execution::run_folder::OUTPUTS_DIR;
 use task_runner::execution::run_folder::RUNNING_FILE;
 use task_runner::execution::run_folder::RUNS_DIR;
 use task_runner::execution::run_folder::RUN_FILE;
 use task_runner::execution::run_history;
 use task_runner::execution::runner::Runner;
+use task_runner::protocol::attempt_environment::SLOTS_HELD;
 use task_runner::protocol::attempt_folder::RECORD_FILE;
 use task_runner::protocol::attempt_folder::STDERR_FILE;
 use task_runner::protocol::attempt_folder::STDOUT_FILE;
 use task_runner::record::refusal::RefusalReason;
 use task_runner::test_tasks::tasks::listed;
+use task_runner::test_tasks::tasks::square_cached_when_even;
+use task_runner::test_tasks::tasks::sum;
+use task_runner::test_tasks::tasks::unsummed;
 use task_runner::test_tasks::values::Answered;
 use task_runner::test_tasks::values::Appetite;
 use task_runner::test_tasks::values::Chatter;
@@ -50,6 +54,9 @@ use task_runner::test_tasks::values::Told;
 use task_runner::test_tasks::values::Total;
 use task_runner::test_tasks::values::Turns;
 use task_runner::test_tasks::values::Unsummed;
+use task_runner::test_tasks::values::Variable;
+use task_runner::test_tasks::values::VariableValue;
+use task_runner::value::kept_folders::OUTPUTS_DIR;
 use task_runner::value::run_store::RunStore;
 use task_runner::value::task_output_hash::TaskOutputHash;
 use task_runner::value::value_type::ValueType;
@@ -854,60 +861,201 @@ fn the_items_of_a_fanned_task_run_at_the_same_time() {
     let _ = fs::remove_dir_all(&root);
 }
 
+// The squares of the numbers, each a measured item, run in the root with the
+// runner given: each item's last attempt, in the order of the numbers.
+fn measured(runner: Runner, root: &std::path::Path, numbers: &[i64]) -> Vec<TaskAttempt> {
+    let measured =
+        FanOut::of::<Number, Squared>("slow_square", |number| number.value.to_string()).measured();
+    squared(measured, runner, root, numbers)
+}
+
+// The squares of the numbers, fanned as told, run in the root with the
+// runner given: each item's last attempt, in the order of the numbers.
+fn squared(
+    measured: FanOut,
+    runner: Runner,
+    root: &std::path::Path,
+    numbers: &[i64],
+) -> Vec<TaskAttempt> {
+    let plan = Plan::fanned(
+        "gate",
+        &listed(),
+        &["slow_square", "sum", "unsummed"],
+        &[measured],
+    )
+    .expect("the plan is valid");
+    let (report, _) = runner
+        .run(&plan, numbered(numbers), root)
+        .expect("the numbers are seeded");
+    assert_eq!(*report.outcome(), RunRecord::passed());
+    let fanned = report.invocation("slow_square").expect("it is recorded");
+    fanned
+        .instances
+        .iter()
+        .filter_map(|instance| instance.attempts.last().cloned())
+        .collect()
+}
+
 #[test]
-fn an_item_holds_the_slots_its_fanned_task_tells_of_it_and_none_passes_the_one_ahead() {
-    // Each number holds as many slots as its value while it is squared.
-    let ran = |name: &str, numbers: &[i64]| {
-        let holding =
-            FanOut::of::<Number, Squared>("slow_square", |number| number.value.to_string())
-                .holding(|number: &Number| usize::try_from(number.value).unwrap_or(1));
-        let plan = Plan::fanned(
-            "gate",
-            &listed(),
-            &["slow_square", "sum", "unsummed"],
-            &[holding],
-        )
-        .expect("the plan is valid");
-        let root = root(name);
-        let (report, _) = runner()
-            .slots(3)
-            .run(&plan, numbered(numbers), &root)
-            .expect("the numbers are seeded");
-        assert_eq!(*report.outcome(), RunRecord::passed());
-        let fanned = report.invocation("slow_square").expect("it is recorded");
-        let items: Vec<TaskAttempt> = fanned
-            .instances
-            .iter()
-            .filter_map(|instance| instance.attempts.last().cloned())
-            .collect();
-        let _ = fs::remove_dir_all(&root);
-        items
+fn a_measured_item_holds_every_slot_until_a_run_has_seen_it_then_as_many_as_the_cores_it_used() {
+    let root = root("slots-measured");
+    let held = |items: &[TaskAttempt]| -> Vec<Option<u64>> {
+        items.iter().map(|item| item.slots_held).collect()
     };
-    let fitting = ran("slots-fitting", &[2, 1]);
-    assert!(
-        overlapped(&[&fitting[0], &fitting[1]]),
-        "two items holding the three slots between them run at one time"
-    );
-    let waiting = ran("slots-waiting", &[1, 3, 2, 9]);
-    assert_eq!(waiting.len(), 4);
+    let first = measured(runner().slots(3).keep(1), &root, &[1, 2, 3]);
     assert_eq!(
-        waiting
-            .iter()
-            .map(|item| item.slots_held)
-            .collect::<Vec<_>>(),
-        [Some(1), Some(3), Some(2), Some(3)],
-        "an item records the slots it held, never more than the run had"
+        held(&first),
+        [Some(3), Some(3), Some(3)],
+        "an item no run has seen may use every core: it holds every slot"
     );
-    for pair in waiting.windows(2) {
+    for pair in first.windows(2) {
         assert!(
-            pair[0].began() < pair[1].began() && !overlapped(&[&pair[0], &pair[1]]),
-            "an item began at {:?} and the one behind it at {:?}: one holding every slot \
-             waits for them all, one that would fit beside the first never passes the one \
-             ahead of it, and one told to hold more slots than there are holds them all",
-            pair[0].began(),
-            pair[1].began()
+            !overlapped(&[&pair[0], &pair[1]]),
+            "an item holding every slot runs alone"
         );
     }
+    let second = measured(runner().slots(3).keep(1), &root, &[1, 2, 3, 4]);
+    assert_eq!(
+        held(&second),
+        [Some(1), Some(1), Some(1), Some(3)],
+        "an item that slept used no core to speak of and holds one slot; one never seen \
+         still holds them all"
+    );
+    assert!(
+        overlapped(&[&second[0], &second[1], &second[2]]),
+        "the items measured run at one time"
+    );
+    // A run between, kept alone, sweeps the records the measures came from.
+    measured(runner().slots(3).keep(1), &root, &[9]);
+    let later = measured(runner().slots(3).keep(1), &root, &[1, 2, 3]);
+    assert_eq!(
+        held(&later),
+        [Some(1), Some(1), Some(1)],
+        "what a run measured is remembered after its record is swept"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_measured_item_holds_no_fewer_slots_than_its_fanned_task_tells_of_it() {
+    let root = root("slots-told-at-least");
+    // The number 2 is told to hold two slots, and any other one.
+    let told = || {
+        FanOut::of::<Number, Squared>("slow_square", |number| number.value.to_string())
+            .holding(|number: &Number| if number.value == 2 { 2 } else { 1 })
+            .measured()
+    };
+    let held = |items: &[TaskAttempt]| -> Vec<Option<u64>> {
+        items.iter().map(|item| item.slots_held).collect()
+    };
+    let first = squared(told(), runner().slots(3), &root, &[1, 2, 3]);
+    assert_eq!(
+        held(&first),
+        [Some(3), Some(3), Some(3)],
+        "no run has seen them: each holds every slot, whatever it is told to hold"
+    );
+    let second = squared(told(), runner().slots(3), &root, &[1, 2, 3]);
+    assert_eq!(
+        held(&second),
+        [Some(1), Some(2), Some(1)],
+        "asleep, each was measured using one core, and the one told to hold two holds two: \
+         what its run does elsewhere no measure of it sees"
+    );
+    let narrow = squared(told(), runner().slots(1), &root, &[1, 2, 3]);
+    assert_eq!(
+        held(&narrow),
+        [Some(1), Some(1), Some(1)],
+        "none holds more slots than there are"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn runs_sharing_their_slots_never_hold_more_between_them_than_one_run_has() {
+    let shared = root("slots-shared");
+    let roots = [root("slots-shared-one"), root("slots-shared-two")];
+    let sharing = || runner().slots(2).sharing_slots(shared.join("slots"));
+    // Seen once, each item holds one slot after.
+    for (root, numbers) in roots.iter().zip([[1, 2, 3], [4, 5, 6]]) {
+        measured(sharing(), root, &numbers);
+    }
+    let both: Vec<Vec<TaskAttempt>> = thread::scope(|scope| {
+        let runs: Vec<_> = roots
+            .iter()
+            .zip([[1, 2, 3], [4, 5, 6]])
+            .map(|(root, numbers)| scope.spawn(move || measured(sharing(), root, &numbers)))
+            .collect();
+        let ended = runs
+            .into_iter()
+            .map(|run| run.join().expect("the run ends"));
+        ended.collect()
+    });
+    let items: Vec<&TaskAttempt> = both.iter().flatten().collect();
+    assert_eq!(items.len(), 6);
+    assert!(items.iter().all(|item| item.slots_held == Some(1)));
+    // How many items were out at the moment each one began.
+    let most = items
+        .iter()
+        .map(|item| {
+            let out = items
+                .iter()
+                .filter(|other| other.began() <= item.began() && item.began() < Some(ended(other)));
+            out.count()
+        })
+        .max();
+    assert!(
+        most <= Some(2),
+        "two runs of two slots each, sharing them, have two items out at most, and had {most:?}"
+    );
+    for root in roots.iter().chain([&shared]) {
+        let _ = fs::remove_dir_all(root);
+    }
+}
+
+#[test]
+fn an_item_holding_slots_runs_share_is_told_their_folder_so_a_run_it_starts_asks_for_none() {
+    let told = |runner: Runner, name: &str| -> Option<Vec<VariableValue>> {
+        let root = root(name);
+        let measured =
+            FanOut::of::<Number, VariableValue>("variable", |number| number.value.to_string())
+                .measured();
+        let plan =
+            Plan::fanned("gate", &listed(), &["variable"], &[measured]).expect("the plan is valid");
+        let mut seeds = numbered(&[1, 2]);
+        seeds
+            .put(&Variable {
+                name: SLOTS_HELD.to_string(),
+            })
+            .expect("a name encodes");
+        let (report, store) = runner
+            .run(&plan, seeds, &root)
+            .expect("the seeds are whole");
+        assert_eq!(*report.outcome(), RunRecord::passed());
+        let _ = fs::remove_dir_all(&root);
+        store.get::<Vec<VariableValue>>()
+    };
+    let shared = root("slots-told").join("slots");
+    let folder = Some(shared.to_string_lossy().into_owned());
+    assert_eq!(
+        told(runner().sharing_slots(&shared), "slots-told-shared"),
+        Some(vec![
+            VariableValue {
+                value: folder.clone()
+            },
+            VariableValue { value: folder },
+        ]),
+        "what each item starts finds the folder of the slots held for it"
+    );
+    // Under a gate the tests are themselves what an item holding slots
+    // started, and find its folder.
+    let above = || VariableValue {
+        value: env::var(SLOTS_HELD).ok(),
+    };
+    assert_eq!(
+        told(runner(), "slots-told-own"),
+        Some(vec![above(), above()]),
+        "a run sharing no slots tells nothing of its own: its items find what it found"
+    );
 }
 
 #[test]
@@ -1114,6 +1262,56 @@ fn each_item_of_a_cached_fanned_task_is_replayed_on_its_own() {
             .join(RECORD_FILE)
             .is_file(),
         "a replayed item keeps its record in its own folder"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_task_telling_what_it_is_built_from_tells_whether_a_root_keeps_its_output_on_a_value() {
+    let root = root("keeps");
+    let built = square_cached_when_even().built_from("the square as written");
+    let plan = Plan::fanned(
+        "gate",
+        &[built.clone(), sum(), unsummed()],
+        &["square_cached_when_even", "sum", "unsummed"],
+        &[FanOut::of::<Number, Squared>(
+            "square_cached_when_even",
+            |number| number.value.to_string(),
+        )],
+    )
+    .expect("the squares test plan is valid");
+    let keeps = |task: &Task, value: i64| task.keeps(&Number { value }, &root);
+    assert!(!keeps(&built, 2), "a root no run filled keeps nothing");
+    runner()
+        .run(&plan, numbered(&[1, 2, 3]), &root)
+        .expect("the numbers are seeded");
+
+    assert!(keeps(&built, 2), "the output the cache names is kept");
+    assert!(!keeps(&built, 1), "an output its cache test refuses is not");
+    assert!(!keeps(&built, 4), "nor is one no run computed");
+    assert!(
+        !keeps(&square_cached_when_even().built_from("another square"), 2),
+        "an output is kept under what the task is built from"
+    );
+    assert!(
+        !keeps(&square_cached_when_even(), 2),
+        "a task telling nothing is kept under the executable running it, which only a run knows"
+    );
+    let (again, _) = runner()
+        .run(&plan, numbered(&[1, 2, 3]), &root)
+        .expect("the numbers are seeded");
+    let replayed: Vec<bool> = again
+        .invocation("square_cached_when_even")
+        .expect("the fanned task is recorded")
+        .instances
+        .iter()
+        .filter_map(|instance| instance.attempts.last())
+        .map(|attempt| attempt.replayed)
+        .collect();
+    assert_eq!(
+        replayed,
+        [false, true, false],
+        "what the task says is kept is what the next run replays"
     );
     let _ = fs::remove_dir_all(&root);
 }

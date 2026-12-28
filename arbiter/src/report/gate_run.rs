@@ -1,8 +1,10 @@
 use std::path::Path;
+use std::path::PathBuf;
 
 use crate::domain::check_outcome::CheckOutcome;
 use crate::domain::finding::Finding;
 use crate::domain::repairs::Repairs;
+use crate::domain::unasked_check::UnaskedCheck;
 use crate::domain::unrun_check::UnrunCheck;
 use crate::logic::core::graph::Graph;
 use crate::logic::ledger::LedgerAccount;
@@ -11,13 +13,17 @@ use crate::report::cause::Ran;
 // One gate run as its report is written from: the graph it read, how each
 // check ended in each unit, each check whose program ran with why it did,
 // what the gate told along the way, each check the user's word left unrun,
-// every finding in the order of its file and line, and the ledger's account.
+// the path the gate was asked about, from the folder it read, with each
+// check beyond it that no stored result answered for, every finding in the
+// order of its file and line, and the ledger's account.
 pub struct GateRun {
     pub graph: Graph,
     pub outcomes: Vec<CheckOutcome>,
     pub ran: Vec<Ran>,
     pub notes: Vec<String>,
     pub unrun: Vec<UnrunCheck>,
+    pub asked: PathBuf,
+    pub unasked: Vec<UnaskedCheck>,
     pub findings: Vec<Finding>,
     pub ledger: LedgerAccount,
 }
@@ -47,6 +53,8 @@ impl GateRun {
         self.outcomes.is_empty() && self.files() == 0
     }
 
+    // Nothing judged failed and nothing was found: clean as far as the
+    // gate was asked, which says nothing of a check left unasked.
     pub fn clean(&self) -> bool {
         self.failed() == 0 && self.findings.is_empty()
     }

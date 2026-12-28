@@ -70,8 +70,8 @@ pub struct Subprocess {
 }
 
 impl Subprocess {
-    // The slots its run holds among those the gate runs programs in: one a
-    // worker, and one where its words spread it over none.
+    // The slots its run holds at least among those the gate runs programs
+    // in: one a worker, and one where its words spread it over none.
     pub fn slots(&self) -> usize {
         let workers = self.workers.map_or(1, NonZeroU32::get);
         usize::try_from(workers).unwrap_or(usize::MAX)

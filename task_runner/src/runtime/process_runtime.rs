@@ -18,6 +18,7 @@ use crate::kernel::child::kill;
 use crate::kernel::child::own_group;
 use crate::kernel::child::reap;
 use crate::kernel::child::terminate;
+use crate::protocol::attempt_environment::SLOTS_HELD;
 use crate::protocol::attempt_folder::STARTED_FILE;
 use crate::protocol::attempt_folder::STDERR_FILE;
 use crate::protocol::attempt_folder::STDOUT_FILE;
@@ -82,7 +83,7 @@ impl TaskRuntime for ProcessRuntime {
             .collect()
     }
 
-    fn start(&mut self, dir: &Path) -> Result<ProcessHandle, String> {
+    fn start(&mut self, dir: &Path, slots_held: Option<&Path>) -> Result<ProcessHandle, String> {
         let mut command = Command::new(&self.task_executable);
         command
             .args(&self.arguments)
@@ -90,6 +91,9 @@ impl TaskRuntime for ProcessRuntime {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some(folder) = slots_held {
+            command.env(SLOTS_HELD, folder);
+        }
         own_group(&mut command);
         let mut child = command.spawn().map_err(|error| error.to_string())?;
         let stdout = pump(child.stdout.take(), dir.join(STDOUT_FILE), self.cap);

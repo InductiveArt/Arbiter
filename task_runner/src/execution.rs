@@ -6,5 +6,6 @@ pub mod run_history;
 pub(crate) mod run_scheduler;
 pub mod runner;
 pub(crate) mod site;
+pub(crate) mod slots;
 pub(crate) mod sweep;
 pub(crate) mod task_executor;

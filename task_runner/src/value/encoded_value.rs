@@ -32,6 +32,17 @@ impl EncodedValue {
     pub fn decoded<T: DeserializeOwned>(&self) -> serde_json::Result<T> {
         serde_json::from_slice(&self.bytes)
     }
+
+    // The items of a list, each as a value of its own: the one encoding an
+    // item has wherever it is told apart from its list.
+    pub(crate) fn items(&self) -> Result<Vec<EncodedValue>, String> {
+        let items: Vec<serde_json::Value> =
+            serde_json::from_slice(&self.bytes).map_err(|error| error.to_string())?;
+        items
+            .iter()
+            .map(|item| EncodedValue::encoded(item).map_err(|error| error.to_string()))
+            .collect()
+    }
 }
 
 #[cfg(test)]
