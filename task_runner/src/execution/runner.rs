@@ -287,6 +287,7 @@ impl Runner {
             usage: Some(usage),
             dir: dir.display().to_string(),
             invocations,
+            slots: u64::try_from(self.slots).unwrap_or(u64::MAX),
         };
         let _ = report.write(&dir.join(RUN_FILE));
         let _ = fs::remove_file(&marker);
@@ -296,7 +297,8 @@ impl Runner {
     }
 
     // What the task executable is: an output is replayed only for the same
-    // code, so a rebuilt binary computes everything again.
+    // code, so a rebuilt binary computes again every task that does not tell
+    // what it is built from.
     fn identity(&self) -> Identity {
         self.identity
             .get_or_init(|| Identity::of(&fs::read(&self.task_executable).unwrap_or_default()))

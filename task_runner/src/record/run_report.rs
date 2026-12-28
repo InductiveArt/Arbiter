@@ -11,7 +11,8 @@ use crate::contract::TaskInvocation;
 use crate::contract::Usage;
 
 // How a run ended, the kernel's account of every attempt of its own tasks
-// summed, where it lives on disk, and each task's invocation in plan order.
+// summed, where it lives on disk, each task's invocation in plan order, and
+// the slots it had for their attempts.
 impl RunReport {
     pub fn run(&self) -> RunId {
         self.run.unwrap_or_default()

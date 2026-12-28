@@ -3,8 +3,8 @@ syntax = "proto3";
 package task_runner.v1;
 
 // One run of a plan: how it ended, the kernel's account of every attempt of
-// its tasks summed, the folder it lives in, and each task's invocation in
-// plan order.
+// its tasks summed, the folder it lives in, each task's invocation in plan
+// order, and how many slots it had for its attempts.
 message RunReport {
   RunId run = 1;
   RunRecord outcome = 2;
@@ -12,6 +12,7 @@ message RunReport {
   Usage usage = 4;
   string dir = 5;
   repeated TaskInvocation invocations = 6;
+  uint64 slots = 7;
 }
 
 // A run told apart from every other: the clock when it began, in
@@ -73,7 +74,8 @@ message TaskInvocation {
 // One attempt: how it ended, when it began, the slot it ran in and how long
 // it waited for one, whether its output was replayed from the cache, the
 // output it left and the key it is cached under, what it spent, its
-// process's account, what it measured and noted, and its substeps.
+// process's account, what it measured and noted, its substeps, and how many
+// slots it held while it ran, the slot it ran in being the first of them.
 message TaskAttempt {
   TaskAttemptId id = 1;
   RunRecord outcome = 2;
@@ -91,6 +93,7 @@ message TaskAttempt {
   map<string, double> measures = 11;
   repeated string evidence = 12;
   repeated TaskSubstep substeps = 13;
+  optional uint64 slots_held = 14;
 }
 
 // One named part of an attempt's work, run inside the attempt, so what it
