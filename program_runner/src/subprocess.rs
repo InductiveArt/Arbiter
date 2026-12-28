@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde::Serialize;
 
-use crate::domain::ecosystem::Config;
-use crate::domain::file::File;
+use crate::config::Config;
+use crate::file::File;
 
 // The word a program is handed the folder of its config files by.
 pub const PACK: &str = "{pack}";

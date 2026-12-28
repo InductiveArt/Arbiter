@@ -1,0 +1,12 @@
+[package]
+name = "program_runner"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+task_runner = { path = "../task_runner" }
+toml = "0.8"
+
+# A project of its own: its lock, its vendored crates, its build.
+[workspace]

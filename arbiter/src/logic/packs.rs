@@ -126,7 +126,7 @@ mod tests {
     use crate::domain::ecosystem::WORKERS;
     use crate::logic::core::ecosystems::ecosystems;
     use crate::logic::core::rule::PER_LANGUAGE;
-    use crate::logic::core::toolchains::provider;
+    use program_runner::toolchains::provider;
 
     // A record starts a program only when arbiter provides it from a pinned
     // toolchain or the language names it as what it stands on, so preflight

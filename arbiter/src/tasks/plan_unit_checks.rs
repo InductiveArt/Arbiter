@@ -304,21 +304,21 @@ mod tests {
     use super::plan_unit_checks;
     use crate::domain::check_outcome::CheckOutcome;
     use crate::domain::cone::Cone;
-    use crate::domain::ecosystem::Config;
     use crate::domain::ecosystem::Ecosystem;
     use crate::domain::ecosystem::FindingsReading;
     use crate::domain::ecosystem::Reader;
     use crate::domain::ecosystem::Tool;
     use crate::domain::environments::Environments;
     use crate::domain::environments::Prepared;
-    use crate::domain::file::File;
     use crate::domain::folder::Folder;
     use crate::domain::marker::Marker;
-    use crate::domain::subprocess::Subprocess;
     use crate::domain::unit::Unit;
     use crate::domain::unit_check::CheckReading;
     use crate::domain::unit_check::UnitCheck;
     use crate::domain::unit_cone::UnitCone;
+    use program_runner::config::Config;
+    use program_runner::file::File;
+    use program_runner::subprocess::Subprocess;
 
     // Planning writes nothing, so no folder of its own is needed.
     fn context() -> TaskContext {

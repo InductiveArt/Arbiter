@@ -2,9 +2,9 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use crate::domain::cone::Cone;
-use crate::domain::subprocess::Subprocess;
 use crate::domain::unit::shown;
 use crate::domain::unit_check::CheckReading;
+use program_runner::subprocess::Subprocess;
 
 // One program telling whether a unit drifted from what it is held to: the
 // check it runs for, the program, the cone its result stands on, whose

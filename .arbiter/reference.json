@@ -32,6 +32,7 @@
     "rust:pbjson-build",
     "rust:petgraph",
     "rust:proc-macro2",
+    "rust:program_runner",
     "rust:prost",
     "rust:prost-build",
     "rust:prost-derive",

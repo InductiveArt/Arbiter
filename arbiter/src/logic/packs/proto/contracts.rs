@@ -3,10 +3,8 @@ use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::domain::place::REPOSITORY;
 use crate::domain::unit::shown;
 use crate::logic::core::cone::cone_of;
-use crate::logic::core::digest::Digest;
 use crate::logic::core::drift::named;
 use crate::logic::core::drift::DriftCheck;
 use crate::logic::core::files::files_under;
@@ -16,6 +14,8 @@ use crate::logic::core::repository::Repo;
 use crate::logic::packs::proto::buf::buf;
 use crate::logic::packs::proto::language::handles;
 use crate::logic::packs::proto::language::MANIFEST;
+use program_runner::digest::Digest;
+use program_runner::place::REPOSITORY;
 
 const CHECK: &str = "inter-language-break";
 

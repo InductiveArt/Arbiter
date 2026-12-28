@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::domain::ecosystem::Config;
 use crate::domain::ecosystem::Ecosystem;
-use crate::domain::subprocess::Subprocess;
-use crate::domain::subprocess::PACK;
+use program_runner::config::Config;
+use program_runner::subprocess::Subprocess;
+use program_runner::subprocess::PACK;
 
 // How a tool is started from the words its record writes: the program, the
 // arguments handed to it, and the configs of its ecosystem when a word points

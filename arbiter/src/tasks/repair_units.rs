@@ -15,13 +15,9 @@ use task_runner::record::task_failure::TaskFailure;
 
 use crate::domain::ecosystem::Ecosystem;
 use crate::domain::environments::Environments;
-use crate::domain::file::File;
 use crate::domain::folder::Folder;
 use crate::domain::found_units::FoundUnits;
-use crate::domain::place::Place;
 use crate::domain::repairs::Repairs;
-use crate::domain::subprocess::Subprocess;
-use crate::domain::subprocess::SubprocessExit;
 use crate::domain::unit::Unit;
 use crate::logic::core::listing::list;
 use crate::logic::core::repository::is_test;
@@ -31,7 +27,11 @@ use crate::tasks::list_regenerations::regenerations;
 use crate::tasks::repair_units::fix_tools::fix_tools;
 use crate::tasks::repair_units::mend_files::mend_files;
 use crate::tasks::repair_units::regenerate_code::regenerate_code;
-use crate::tasks::run_subprocess::run_subprocess_in;
+use program_runner::file::File;
+use program_runner::place::Place;
+use program_runner::run_subprocess::run_subprocess_in;
+use program_runner::subprocess::Subprocess;
+use program_runner::subprocess::SubprocessExit;
 
 // What repairing reads: the listed folder, where the repository stands on
 // this machine, the units found in it, the ecosystems with their tools, the

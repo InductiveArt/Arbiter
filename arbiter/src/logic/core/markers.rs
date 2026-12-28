@@ -6,9 +6,9 @@ use std::str;
 use serde_json::Value;
 
 use crate::domain::ecosystem::Ecosystem;
-use crate::domain::file::File;
 use crate::domain::marker::Marker;
-use crate::logic::core::digest::Digest;
+use program_runner::digest::Digest;
+use program_runner::file::File;
 
 // Every marker among the listed files, sorted by path, then by ecosystem. A
 // marker is opened only when its ecosystem has a rule to read it by.

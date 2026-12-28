@@ -6,9 +6,9 @@ use task_runner::declaration::plan::Plan;
 
 use crate::domain::law::LawFindings;
 use crate::domain::law::LawName;
-use crate::domain::subprocess::Subprocess;
-use crate::domain::subprocess::SubprocessExit;
 use crate::tasks::listed;
+use program_runner::subprocess::Subprocess;
+use program_runner::subprocess::SubprocessExit;
 
 // The task leaving the ecosystems, which a plan begins with unless they are
 // seeded.

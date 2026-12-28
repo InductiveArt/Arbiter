@@ -10,19 +10,19 @@ use crate::domain::ecosystem::Ecosystem;
 use crate::domain::ecosystem::Environment;
 use crate::domain::environments::Environments;
 use crate::domain::environments::Prepared;
-use crate::domain::place::Place;
 use crate::domain::unit::shown;
 use crate::domain::unit::Unit;
-use crate::logic::core::digest::Digest;
 use crate::logic::core::ecosystems::ecosystems;
 use crate::logic::core::home::environment;
-use crate::logic::core::home::home;
 use crate::logic::core::home::locked_by;
 use crate::logic::core::home::place;
 use crate::logic::core::repository::is_test;
-use crate::logic::core::toolchains::command;
-use crate::logic::core::toolchains::provider;
 use crate::logic::core::units;
+use program_runner::digest::Digest;
+use program_runner::home::home;
+use program_runner::place::Place;
+use program_runner::toolchains::command;
+use program_runner::toolchains::provider;
 
 // Every environment the repository's locks prepare, made ready before the
 // repository is judged, so what a tool reports is about the code and never

@@ -5,7 +5,6 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::domain::file::File;
 use crate::domain::finding::Finding;
 use crate::logic::core::drift::Drift;
 use crate::logic::core::drift::DriftCheck;
@@ -14,6 +13,7 @@ use crate::logic::core::reference::Reference;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::stance::Stances;
 use crate::logic::core::trees::Shape;
+use program_runner::file::File;
 
 // What a language is and does, with no state: the files it handles, the
 // manifest and lockfiles of its ecosystem, its stance on each rule, and the

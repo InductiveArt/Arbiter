@@ -24,8 +24,8 @@ pub(crate) type TaskBody =
 // declares, the tasks it runs after, the one type it produces, or nothing,
 // the body turning the first into the
 // second, how long one attempt may take, how many more attempts a failure
-// earns, and its caching. A task is found by name in the process that runs
-// it, so the name is its identity.
+// earns, its caching, and what it tells it is built from. A task is found by
+// name in the process that runs it, so the name is its identity.
 #[derive(Clone)]
 pub struct Task {
     pub name: String,
@@ -36,6 +36,7 @@ pub struct Task {
     pub timeout: Option<Duration>,
     pub retries: u32,
     pub caching: Caching,
+    pub built_from: Option<String>,
 }
 
 impl Task {
@@ -62,6 +63,7 @@ impl Task {
             timeout: None,
             retries: 0,
             caching: Caching::Never,
+            built_from: None,
         }
     }
 
@@ -96,6 +98,15 @@ impl Task {
         accepts: impl Fn(&T) -> bool + Send + Sync + 'static,
     ) -> Task {
         self.caching = Caching::Accepted(CacheTest::of(accepts));
+        self
+    }
+
+    // The code the task's output is computed by, as the task tells it: an
+    // output is then kept under that instead of under the task executable,
+    // so an executable rebuilt around the same code finds it again. Whoever
+    // tells it answers for all the output is computed by.
+    pub fn built_from(mut self, code: &str) -> Task {
+        self.built_from = Some(code.to_string());
         self
     }
 

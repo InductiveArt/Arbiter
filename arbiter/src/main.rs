@@ -8,6 +8,14 @@ use task_runner::attempt::task_process::run_task_process;
 fn main() -> ExitCode {
     sigpipe();
     let arguments: Vec<String> = env::args().skip(1).collect();
+    // The gate's runner starts this binary once per attempt, so the one
+    // binary both runs a plan and performs its attempts. An attempt is
+    // performed before anything else is done here: the task running a
+    // program tells what it is built from, this file among it, and nothing
+    // else of this binary may stand before it.
+    if arguments.first().map(String::as_str) == Some("attempt") {
+        return run_task_process(&arguments[1..], &listed());
+    }
     // An option the command is not taught with is refused before anything
     // runs: passed over, it would start the command as if never said.
     if let Some(option) = commands::table::untaught(&arguments) {
@@ -29,9 +37,6 @@ fn main() -> ExitCode {
         Some("ledger") => commands::ledger::run(&arguments),
         Some("tasks") => commands::tasks::run(),
         Some("languages") => commands::languages::run(),
-        // The gate's runner starts this binary once per attempt, so the one
-        // binary both runs a plan and performs its attempts.
-        Some("attempt") => run_task_process(&arguments[1..], &listed()),
         Some(commands::table::HELP | commands::table::HELP_SHORT) => {
             commands::table::taught();
             ExitCode::from(2)

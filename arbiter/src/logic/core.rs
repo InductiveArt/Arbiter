@@ -1,5 +1,3 @@
-pub mod digest;
-
 // The one version the whole binary stamps: the gate's snapshot and the adopted
 // files both name this. It sits in core because every
 // plane that stamps it already stands on core.
@@ -34,12 +32,10 @@ pub mod reading_cache;
 pub mod reference;
 pub mod repository;
 pub mod rule;
-pub mod sha256;
 pub mod stance;
 pub mod standing;
 pub mod subjects;
 pub mod suppression;
-pub mod toolchains;
 pub mod trees;
 pub mod unit_use;
 pub mod units;

@@ -2,10 +2,10 @@ use task_runner::context::task_context::TaskContext;
 use task_runner::record::task_failure::TaskFailure;
 
 use crate::domain::ecosystem::Ecosystem;
-use crate::domain::file::File;
 use crate::domain::folder::Folder;
 use crate::domain::marker::Marker;
 use crate::logic::core::markers;
+use program_runner::file::File;
 
 // Every marker among the listed files, as the markers are read, with how many
 // there are and how many only list members.
@@ -41,10 +41,10 @@ mod tests {
     use super::read_markers;
     use crate::domain::ecosystem::Ecosystem;
     use crate::domain::ecosystem::MembersOnly;
-    use crate::domain::file::File;
     use crate::domain::folder::Folder;
     use crate::domain::marker::Marker;
-    use crate::logic::core::digest::Digest;
+    use program_runner::digest::Digest;
+    use program_runner::file::File;
 
     // A folder of its own per test holding the files written, with the list
     // a listing of it leaves.

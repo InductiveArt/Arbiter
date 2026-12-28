@@ -10,10 +10,10 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::domain::file::File;
 use crate::domain::foreign_repository::ForeignRepository;
-use crate::logic::core::digest::Digest;
 use crate::logic::core::listing::gitignore::Gitignore;
+use program_runner::digest::Digest;
+use program_runner::file::File;
 
 // The files under one folder that no rule keeps out, sorted by path, the
 // folders below it holding a repository of their own, and how many entries

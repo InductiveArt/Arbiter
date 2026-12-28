@@ -20,10 +20,10 @@ use crate::domain::github_annotations::rendered_annotations;
 use crate::domain::planned_checks::PlannedChecks;
 use crate::domain::read_checks::CheckVerdict;
 use crate::domain::read_checks::ReadChecks;
-use crate::domain::subprocess::Subprocess;
-use crate::domain::subprocess::SubprocessExit;
 use crate::domain::unit_check::CheckReading;
 use crate::domain::unit_check::UnitCheck;
+use program_runner::subprocess::Subprocess;
+use program_runner::subprocess::SubprocessExit;
 
 pub fn read_checks_task() -> Task {
     Task::new(
@@ -282,13 +282,13 @@ mod tests {
     use crate::domain::folder::Folder;
     use crate::domain::found_units::FoundUnits;
     use crate::domain::read_checks::CheckVerdict;
-    use crate::domain::subprocess::Subprocess;
-    use crate::domain::subprocess::SubprocessExit;
     use crate::domain::unit_check::CheckReading;
     use crate::domain::unit_check::UnitCheck;
-    use crate::logic::core::digest::Digest;
     use crate::logic::core::units::find;
     use crate::logic::packs::languages;
+    use program_runner::digest::Digest;
+    use program_runner::subprocess::Subprocess;
+    use program_runner::subprocess::SubprocessExit;
 
     const LINT: &str = r#"{"reason":"compiler-message","message":{"code":{"code":"clippy::eq_op"},"level":"error","message":"equal expressions as operands to `==`","spans":[{"file_name":"src/lib.rs","is_primary":true,"line_start":2}]}}"#;
 

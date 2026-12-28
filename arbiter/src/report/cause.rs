@@ -7,9 +7,9 @@ use task_runner::contract::RunReport;
 
 use crate::domain::cone::Cone;
 use crate::domain::read_checks::CheckVerdict;
-use crate::domain::subprocess::Subprocess;
 use crate::domain::unit_check::UnitCheck;
 use crate::domain::unit_cone::UnitCone;
+use program_runner::subprocess::Subprocess;
 
 // The task whose record tells the key each program's result is kept under.
 const PROGRAMS: &str = "run_subprocess";
@@ -56,7 +56,8 @@ pub enum Cause {
         files: Vec<PathBuf>,
         unnamed: bool,
     },
-    // Everything it stands on is as it was, and arbiter is another build.
+    // Everything it stands on is as it was, and what arbiter runs a program
+    // by is another build.
     Arbiter,
     // Everything is as it was, and it failed in the gate before: only a
     // check that passed is answered for.
@@ -240,7 +241,7 @@ impl fmt::Display for Cause {
     fn fmt(&self, line: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Cause::First => write!(line, "no gate before planned it"),
-            Cause::Arbiter => write!(line, "arbiter is another build"),
+            Cause::Arbiter => write!(line, "what arbiter runs a program by is another build"),
             Cause::Failed => write!(line, "it failed in the gate before"),
             Cause::Unkept => write!(
                 line,
@@ -293,9 +294,9 @@ mod tests {
     use super::Standing;
     use crate::domain::cone::Cone;
     use crate::domain::read_checks::CheckVerdict;
-    use crate::domain::subprocess::Subprocess;
     use crate::domain::unit_check::UnitCheck;
     use crate::domain::unit_cone::UnitCone;
+    use program_runner::subprocess::Subprocess;
 
     fn cone(unit: &str, digest: &str, holds: &[(&str, &str)], stands_on: &[&str]) -> UnitCone {
         UnitCone {

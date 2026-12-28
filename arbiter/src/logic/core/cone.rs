@@ -7,10 +7,10 @@ use std::path::PathBuf;
 use crate::domain::cone::Cone;
 use crate::domain::unit_cone::UnitCone;
 use crate::logic::core::definition::Def;
-use crate::logic::core::digest::Digest;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::graph::unit_uses;
 use crate::logic::core::repository::Repo;
+use program_runner::digest::Digest;
 
 // Each unit's input cone, in the order the units stand: what the unit holds
 // and what every unit it stands on through the graph holds, however far. A
@@ -154,7 +154,6 @@ mod tests {
     use std::path::PathBuf;
 
     use super::cones;
-    use crate::domain::file::File;
     use crate::domain::foreign_repository::ForeignRepository;
     use crate::domain::unit::Unit;
     use crate::logic::core::definition::Def;
@@ -162,6 +161,7 @@ mod tests {
     use crate::logic::core::edge::Edge;
     use crate::logic::core::repository::Repo;
     use crate::logic::core::unit_use::UnitUse;
+    use program_runner::file::File;
 
     const UNITS: [&str; 4] = ["", "a", "a/deep", "b"];
 

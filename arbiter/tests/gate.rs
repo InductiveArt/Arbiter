@@ -32,6 +32,10 @@ use arbiter::report::gate_run::GateRun;
 use arbiter::report::of_plan;
 use arbiter::tasks::listed;
 use arbiter::tasks::load_ecosystems::load_ecosystems;
+use program_runner::file::File;
+use program_runner::place::Place;
+use program_runner::subprocess::Subprocess;
+use program_runner::subprocess::SubprocessExit;
 
 use task_runner::context::task_context::TaskContext;
 use task_runner::contract::RunId;
