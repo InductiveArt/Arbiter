@@ -2,6 +2,7 @@ use std::env;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::process::Command;
 use std::thread;
 use std::time::Duration;
 use std::time::SystemTime;
@@ -570,6 +571,51 @@ fn a_body_deaf_to_the_request_to_stop_is_killed_once_the_grace_is_spent() {
         "the run knows when it began even without a record"
     );
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_run_stops_what_it_has_out_when_its_own_process_is_asked_to_stop_or_interrupted() {
+    for signal in ["-TERM", "-INT"] {
+        let root = root("signalled");
+        let mut host = Command::new(env!("CARGO_BIN_EXE_test-tasks"))
+            .arg("host")
+            .arg(&root)
+            .spawn()
+            .expect("the host starts");
+        // The run's folder, once the attempt of its task is a process.
+        let out = || {
+            let runs = fs::read_dir(root.join(RUNS_DIR)).ok()?;
+            let run = runs.flatten().next()?.path();
+            let attempt = run.join("gate").join("slow#1");
+            attempt.join(STDOUT_FILE).is_file().then_some(run)
+        };
+        let run = loop {
+            if let Some(run) = out() {
+                break run;
+            }
+            let ended = host.try_wait().expect("the host is asked after");
+            assert_eq!(ended, None, "the host ended before its task went out");
+            thread::sleep(Duration::from_millis(10));
+        };
+        let asked = Command::new("kill")
+            .args([signal, &host.id().to_string()])
+            .status()
+            .expect("kill starts");
+        assert!(asked.success(), "the host is there to be asked");
+        let exit = host.wait().expect("the host ends");
+        assert_eq!(
+            exit.code(),
+            Some(1),
+            "the host ends by itself after {signal}, its run not passed"
+        );
+        let report = RunReport::read(&run.join(RUN_FILE)).expect("the run left its record");
+        assert_eq!(
+            outcome_of(&report, "slow"),
+            Some(RunRecord::cancelled()),
+            "what was out is stopped before the host ends, and never left running"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
 }
 
 #[test]

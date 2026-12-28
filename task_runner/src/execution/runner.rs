@@ -27,6 +27,7 @@ use crate::execution::site::Site;
 use crate::execution::sweep::sweep;
 use crate::execution::task_executor::TaskExecutor;
 use crate::execution::task_executor::Timing;
+use crate::kernel::signal::stop_on_signal;
 use crate::record::refusal::Refusal;
 use crate::record::refusal::RefusalReason;
 use crate::runtime::process_runtime::ProcessRuntime;
@@ -42,7 +43,8 @@ const TICK: Duration = Duration::from_millis(2);
 // task executable handed these words before its folder, that must begin its
 // body within the startup allowance, stopped by a request and then by force
 // after the grace, its output kept on disk up to the cap, this many runs kept
-// in a root, and whether a run is cold, reading nothing the cache holds.
+// in a root, whether a run is cold, reading nothing the cache holds, and
+// whether a run stops when its own process is asked to.
 pub struct Runner {
     slots: usize,
     task_executable: PathBuf,
@@ -52,6 +54,7 @@ pub struct Runner {
     grace: Duration,
     cap: u64,
     cold: bool,
+    stops_on_signal: bool,
     identity: OnceLock<Identity>,
 }
 
@@ -74,12 +77,23 @@ impl Runner {
             grace: Duration::from_secs(1),
             cap: 16 << 20,
             cold: false,
+            stops_on_signal: false,
             identity: OnceLock::new(),
         }
     }
 
     pub fn slots(mut self, slots: usize) -> Runner {
         self.slots = slots.max(1);
+        self
+    }
+
+    // A run stops as a stopped token stops it when its process is asked to
+    // stop or interrupted, from the moment the run begins: each attempt
+    // leads a process group of its own, which no signal sent to the process
+    // reaches, so a process ended at once leaves every attempt running. For
+    // the program a person starts; a host of its own signals says nothing.
+    pub fn stopping_on_signal(mut self) -> Runner {
+        self.stops_on_signal = true;
         self
     }
 
@@ -186,6 +200,9 @@ impl Runner {
         stop_token: &StopToken,
         observer: &mut dyn Observer,
     ) -> Result<(RunReport, RunStore), Refusal> {
+        if self.stops_on_signal {
+            stop_on_signal();
+        }
         let run = RunId::next();
         let site = Site {
             dir: root.join(RUNS_DIR).join(run.to_string()),

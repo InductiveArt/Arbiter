@@ -97,7 +97,9 @@ pub fn run(arguments: &[String]) -> ExitCode {
             Err(exit) => return exit,
         };
         // This binary performs every attempt of the gate's plans.
-        let runner = Runner::new().task_arguments(&["attempt"]);
+        let runner = Runner::new()
+            .task_arguments(&["attempt"])
+            .stopping_on_signal();
         // One check a core where the call says nothing.
         let runner = match slots {
             Some(slots) => runner.slots(slots),
