@@ -66,9 +66,9 @@ jobs:
           json.dump(seen, open(kept_in, "w"))
           EOF
       # The gate is warm where an earlier run left its store: a program is
-      # replayed only under the arbiter and the input cone it ran under, so a
-      # change to arbiter itself still runs everything. Every run keeps the
-      # store whole and anew, with arbiter's home beside it.
+      # replayed only under the input cone it ran under and what arbiter
+      # runs a program by, so a change to that still runs everything. Every
+      # run keeps the store whole and anew, with arbiter's home beside it.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

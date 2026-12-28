@@ -47,7 +47,7 @@ mod tests {
     use super::load_ecosystems;
     use super::load_ecosystems_task;
     use crate::domain::ecosystem::Reader;
-    use crate::domain::subprocess::PACK;
+    use program_runner::subprocess::PACK;
 
     #[test]
     fn every_record_built_in_loads_its_name_marker_and_rule_as_written() {

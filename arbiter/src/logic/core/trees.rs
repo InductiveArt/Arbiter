@@ -127,8 +127,8 @@ pub fn shapes(language: &Language, source: &str) -> Vec<Shape> {
 
 fn collected(node: tree_sitter::Node, source: &str, found: &mut Vec<Shape>) {
     if node.kind().contains("function") || node.kind().contains("method") {
-        let mut structure = crate::logic::core::digest::Digest::new();
-        let mut text = crate::logic::core::digest::Digest::new();
+        let mut structure = program_runner::digest::Digest::new();
+        let mut text = program_runner::digest::Digest::new();
         let leaves = eaten(node, source, &mut structure, &mut text);
         if leaves >= LEAST_LEAVES {
             found.push(Shape {
@@ -153,8 +153,8 @@ fn collected(node: tree_sitter::Node, source: &str, found: &mut Vec<Shape>) {
 fn eaten(
     node: tree_sitter::Node,
     source: &str,
-    structure: &mut crate::logic::core::digest::Digest,
-    text: &mut crate::logic::core::digest::Digest,
+    structure: &mut program_runner::digest::Digest,
+    text: &mut program_runner::digest::Digest,
 ) -> usize {
     if node.kind().contains("comment") {
         return 0;

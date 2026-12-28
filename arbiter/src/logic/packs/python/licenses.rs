@@ -3,7 +3,6 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::logic::core::home::home;
 use crate::logic::core::home::locked_by;
 use crate::logic::core::repository::is_test;
 use crate::logic::core::repository::Repo;
@@ -11,6 +10,7 @@ use crate::logic::packs::python::distributions::normalized_name;
 use crate::logic::packs::python::installed::installed;
 use crate::logic::packs::python::language::LOCKFILES;
 use crate::logic::packs::python::language::MANIFEST;
+use program_runner::home::home;
 
 // Each third party's license as its wheel installed it in the environment
 // arbiter prepared from the lock, by the manifest that pulled it: the lock

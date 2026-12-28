@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use crate::domain::check_outcome::CheckOutcome;
-use crate::domain::place::REPOSITORY;
+use program_runner::place::REPOSITORY;
 
 // Every environment the repository's locks prepared before it was judged.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

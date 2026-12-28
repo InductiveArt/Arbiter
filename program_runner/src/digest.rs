@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::domain::file::File;
+use crate::file::File;
 
 // 128-bit FNV-1a: stable across runs and platforms, fast, and wide enough for
 // a local cache whose adversary is chance, never an attacker.

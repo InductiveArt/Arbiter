@@ -3,9 +3,9 @@ use std::path::Path;
 use std::thread;
 
 use crate::domain::ecosystem::Pin;
-use crate::logic::core::digest::Digest;
-use crate::logic::core::toolchains::command;
-use crate::logic::core::toolchains::provider;
+use program_runner::digest::Digest;
+use program_runner::toolchains::command;
+use program_runner::toolchains::provider;
 
 // The one flag every pinned program answers, starting nothing of its work.
 const ANSWER: &str = "--version";

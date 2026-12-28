@@ -3,9 +3,7 @@ use task_runner::record::task_failure::TaskFailure;
 
 use crate::domain::check_outcome::CheckOutcome;
 use crate::domain::ecosystem::Ecosystem;
-use crate::domain::file::File;
 use crate::domain::folder::Folder;
-use crate::domain::place::Place;
 use crate::domain::repairs::Repairs;
 use crate::domain::tool_run::ToolRun;
 use crate::domain::unit::shown;
@@ -14,6 +12,8 @@ use crate::logic::core::generated::written;
 use crate::tasks::repair_units::changed;
 use crate::tasks::repair_units::listed;
 use crate::tasks::repair_units::unrepaired;
+use program_runner::file::File;
+use program_runner::place::Place;
 
 // Each tool that can repair what it finds, run in every unit of its ecosystem
 // one at a time: unit by unit, each unit's ecosystems in the order given and
@@ -108,13 +108,13 @@ mod tests {
     use task_runner::contract::TaskAttemptId;
 
     use super::fix_tools;
-    use crate::domain::ecosystem::Config;
     use crate::domain::ecosystem::Ecosystem;
     use crate::domain::ecosystem::Tool;
     use crate::domain::folder::Folder;
     use crate::domain::marker::Marker;
-    use crate::domain::place::Place;
     use crate::domain::unit::Unit;
+    use program_runner::config::Config;
+    use program_runner::place::Place;
 
     // Where the listed folder stands on this machine.
     fn place(root: &Path) -> Place {

@@ -50,9 +50,9 @@ mod tests {
     use task_runner::contract::TaskAttemptId;
 
     use super::list_files;
-    use crate::domain::file::File;
     use crate::domain::folder::Folder;
-    use crate::logic::core::digest::Digest;
+    use program_runner::digest::Digest;
+    use program_runner::file::File;
 
     // A folder of its own per test, holding the files written.
     fn folder(name: &str, written: &[(&str, &str)]) -> PathBuf {

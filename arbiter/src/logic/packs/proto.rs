@@ -14,7 +14,6 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::domain::file::File;
 use crate::domain::finding::Finding;
 use crate::logic::core::definition::Def;
 use crate::logic::core::drift::Drift;
@@ -28,6 +27,7 @@ use crate::logic::core::repository::Repo;
 use crate::logic::core::stance::Stances;
 use crate::logic::core::standing::Standing;
 use crate::logic::packs::proto::reading::Reading;
+use program_runner::file::File;
 
 // The contract language as the pack contracts ask for it: what it is, how
 // it reads one contract, what it makes of its readings, and the code

@@ -4,8 +4,8 @@ use task_runner::declaration::task::Task;
 use task_runner::record::task_failure::TaskFailure;
 
 use crate::domain::planned_checks::PlannedChecks;
-use crate::domain::subprocess::Subprocess;
 use crate::domain::unit_check::UnitCheck;
+use program_runner::subprocess::Subprocess;
 
 pub fn list_check_subprocesses_task() -> Task {
     Task::new(
@@ -35,9 +35,9 @@ mod tests {
 
     use super::list_check_subprocesses;
     use crate::domain::ecosystem::Reader;
-    use crate::domain::subprocess::Subprocess;
     use crate::domain::unit_check::CheckReading;
     use crate::domain::unit_check::UnitCheck;
+    use program_runner::subprocess::Subprocess;
 
     fn program(name: &str) -> Subprocess {
         Subprocess {

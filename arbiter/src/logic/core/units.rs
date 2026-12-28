@@ -4,7 +4,6 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::domain::file::File;
 use crate::domain::found_units::FoundUnits;
 use crate::domain::marker::Marker;
 use crate::domain::unit::Unit;
@@ -15,6 +14,7 @@ use crate::logic::core::listing::committed::committed;
 use crate::logic::core::listing::list;
 use crate::logic::core::markers::read_markers;
 use crate::logic::core::repository::Repo;
+use program_runner::file::File;
 
 // The units under a folder as the languages find them: the files no rule
 // keeps out, grouped under the folders their markers make units, and the
@@ -143,9 +143,9 @@ mod tests {
     use std::path::PathBuf;
 
     use super::group_files_by_unit;
-    use crate::domain::file::File;
     use crate::domain::marker::Marker;
     use crate::domain::unit::Unit;
+    use program_runner::file::File;
 
     fn list(paths: &[&str]) -> Vec<File> {
         paths

@@ -12,19 +12,19 @@
 invokes = ["arbiter"]
 
 [units."arbiter".inner."src/logic"]
-deps = ["src/domain"]
+deps = ["src/domain", "//program_runner"]
 
 [units."arbiter".inner."src/logic/core"]
-deps = ["src/domain"]
+deps = ["src/domain", "//program_runner"]
 
 [units."arbiter".inner."src/logic/core.rs"]
 deps = []
 
 [units."arbiter".inner."src/logic/packs"]
-deps = ["src/domain", "src/logic/core"]
+deps = ["src/domain", "src/logic/core", "//program_runner"]
 
 [units."arbiter".inner."src/logic/packs.rs"]
-deps = ["src/domain", "src/logic/core", "src/logic/packs"]
+deps = ["src/domain", "src/logic/core", "src/logic/packs", "//program_runner"]
 
 [units."arbiter".inner."src/logic/laws"]
 deps = ["src/domain", "src/logic/core", "src/logic/ledger.rs"]
@@ -42,6 +42,7 @@ deps = [
   "src/logic/laws.rs",
   "src/logic/ledger.rs",
   "src/logic/packs.rs",
+  "//program_runner",
   "//task_runner/src/contract",
   "//task_runner/src/record",
   "//task_runner/src/context",
@@ -49,7 +50,7 @@ deps = [
 ]
 
 [units."arbiter".inner."src/tasks.rs"]
-deps = ["src/tasks", "//task_runner/src/declaration"]
+deps = ["src/tasks", "//task_runner/src/declaration", "//program_runner"]
 
 [units."arbiter".inner."src/gate"]
 deps = [
@@ -58,6 +59,7 @@ deps = [
   "src/logic/packs.rs",
   "src/tasks.rs",
   "src/report",
+  "//program_runner",
   "//task_runner/src/contract",
   "//task_runner/src/declaration",
   "//task_runner/src/execution",
@@ -70,6 +72,7 @@ deps = [
   "src/logic/core",
   "src/logic/ledger.rs",
   "src/logic/packs.rs",
+  "//program_runner",
   "//task_runner/src/contract",
   "//task_runner/src/value",
 ]
@@ -93,12 +96,13 @@ deps = [
   "src/gate",
   "src/queries.rs",
   "src/report",
+  "//program_runner",
   "//task_runner/src/declaration",
   "//task_runner/src/execution",
 ]
 
 [units."arbiter".inner."src/domain"]
-deps = []
+deps = ["//program_runner"]
 
 
 [units."task_runner"]

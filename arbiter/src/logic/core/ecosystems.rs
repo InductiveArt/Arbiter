@@ -1,6 +1,6 @@
-use crate::domain::ecosystem::Config;
 use crate::domain::ecosystem::Ecosystem;
 use crate::logic::core::language::Language;
+use program_runner::config::Config;
 
 // Every ecosystem the languages carry a record for, as the record declares
 // it, with the config files its tools are pointed at, in the order of their

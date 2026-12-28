@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::domain::cone::Cone;
 use crate::domain::ecosystem::Reader;
-use crate::domain::subprocess::Subprocess;
+use program_runner::subprocess::Subprocess;
 
 // One check to run in one unit: the check by name, the language holding the
 // unit to it, the unit by its path from the listed folder, the program

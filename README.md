@@ -63,15 +63,18 @@ tagged by `.github/workflows/main.yml`: raising `version` in
 cd arbiter && cargo build --frozen --release
 ```
 
-The repository holds two projects, each a workspace of its own with its own
+The repository holds three projects, each a workspace of its own with its own
 lock: `task_runner/`, which runs plans of tasks and is published for users
-outside this repository, and `arbiter/`, the gate, which builds on the
-runner at head, by path, as every project in the repository builds on
-another.
+outside this repository; `program_runner/`, which starts one program where
+the repository stands, with the toolchains arbiter provides; and `arbiter/`,
+the gate, which builds on both at head, by path, as every project in the
+repository builds on another. A check's result is kept under what a program
+is run by, the first two and the file the binary starts in, digested when
+arbiter is built: a build that changed none of it finds every result again.
 
 The build is hermetic at the cargo grain: every third party's source lives
-in the one `third_party/rust`, the root `.cargo/config.toml` that both
-projects inherit points the registry there, and `--frozen` makes a build
+in the one `third_party/rust`, the root `.cargo/config.toml` that every
+project inherits points the registry there, and `--frozen` makes a build
 that would re-resolve or fetch fail instead of reaching out. The registry is provenance, not a build-time dependency; a
 fresh clone builds with the network off. The walk never reads
 `third_party/` - vendored bytes are read by builds, not by the laws.
@@ -89,13 +92,14 @@ feature, never on a registry's servers. The full gate therefore runs on this
 repository without the contract leaving the machine. Only that build runs
 the build scripts of `rustix` and `getrandom`; no other build compiles them.
 
-Vendoring covers both projects in one pass, so each crate is copied once:
+Vendoring covers every project in one pass, arbiter's lock holding all
+`program_runner/` asks for, so each crate is copied once:
 
 ```
 cargo vendor --manifest-path task_runner/Cargo.toml --sync arbiter/Cargo.toml third_party/rust
 ```
 
-A crate both locks hold stays at one version. When a new dependency
+A crate two locks hold stays at one version. When a new dependency
 resolves a shared crate to a newer version, pin it back to the other lock's
 version before vendoring, or `third_party` carries both. Run that `cargo
 update --precise` in a copy outside the repository, because inside it the

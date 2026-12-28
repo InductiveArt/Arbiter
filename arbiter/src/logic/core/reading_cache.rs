@@ -10,8 +10,8 @@ use std::process;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
-use crate::logic::core::digest::Digest;
-use crate::logic::core::sha256;
+use program_runner::digest::Digest;
+use program_runner::sha256;
 
 // What each file read by a run before this one left, kept under what it was
 // read from, so a file that has not changed is not read again. A reading is

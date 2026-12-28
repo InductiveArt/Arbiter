@@ -7,13 +7,13 @@ use task_runner::record::task_failure::TaskFailure;
 use crate::domain::check_outcome::CheckOutcome;
 use crate::domain::folder::Folder;
 use crate::domain::found_units::FoundUnits;
-use crate::domain::place::Place;
 use crate::domain::repairs::Repairs;
-use crate::domain::subprocess::SubprocessExit;
 use crate::tasks::list_regenerations::Regeneration;
 use crate::tasks::repair_units::changed;
 use crate::tasks::repair_units::listed;
 use crate::tasks::repair_units::unrepaired;
+use program_runner::place::Place;
+use program_runner::subprocess::SubprocessExit;
 
 // Each unit's generated code written again where it differs from the code
 // staged for it, by the program its language names, then every file nothing
@@ -114,13 +114,13 @@ mod tests {
     use super::regenerate_code;
     use crate::domain::folder::Folder;
     use crate::domain::found_units::FoundUnits;
-    use crate::domain::place::Place;
-    use crate::domain::subprocess::Subprocess;
-    use crate::domain::subprocess::SubprocessExit;
-    use crate::logic::core::digest::Digest;
     use crate::logic::core::units::find;
     use crate::logic::packs::languages;
     use crate::tasks::list_regenerations::Regeneration;
+    use program_runner::digest::Digest;
+    use program_runner::place::Place;
+    use program_runner::subprocess::Subprocess;
+    use program_runner::subprocess::SubprocessExit;
 
     // A place of its own per test: a listed folder whose unit `work` holds
     // the files given and generates into `gen`, beside the attempt's own

@@ -8,10 +8,10 @@ use std::process::Command;
 
 use serde::Deserialize;
 
-use crate::logic::core::home::home;
-use crate::logic::core::sha256;
+use crate::home::home;
+use crate::sha256;
 
-const RECORD: &str = include_str!("../../../packs/toolchains.toml");
+const RECORD: &str = include_str!("toolchains.toml");
 
 // The variable a machine names more inherited variables in, apart by spaces.
 const MORE: &str = "ARBITER_INHERITS";
@@ -49,9 +49,8 @@ struct Target {
 }
 
 fn record() -> Result<Record, String> {
-    toml::from_str::<Record>(RECORD).map_err(|error| {
-        format!("the built-in record packs/toolchains.toml does not read: {error}")
-    })
+    toml::from_str::<Record>(RECORD)
+        .map_err(|error| format!("the built-in record toolchains.toml does not read: {error}"))
 }
 
 // Every toolchain the built-in record declares.
@@ -293,7 +292,7 @@ mod tests {
     use super::toolchains;
     use super::Target;
     use super::Toolchain;
-    use crate::logic::core::sha256;
+    use crate::sha256;
 
     #[test]
     fn the_record_pins_each_toolchain_for_every_machine_by_a_published_digest() {

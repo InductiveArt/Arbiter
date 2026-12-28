@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde::Serialize;
 
-use crate::domain::file::File;
 use crate::domain::marker::Marker;
+use program_runner::file::File;
 
 // One unit: its folder by path from the listed folder, empty for that folder
 // itself, the markers it holds, and its files under the paths they were

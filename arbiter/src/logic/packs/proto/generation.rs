@@ -7,11 +7,8 @@ use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::domain::file::File;
-use crate::domain::subprocess::STAGED;
 use crate::domain::unit_check::CheckReading;
 use crate::logic::core::cone::cone_of;
-use crate::logic::core::digest::Digest;
 use crate::logic::core::drift::named;
 use crate::logic::core::drift::Drift;
 use crate::logic::core::drift::DriftCheck;
@@ -23,6 +20,9 @@ use crate::logic::core::repository::Repo;
 use crate::logic::packs::proto::buf::buf;
 use crate::logic::packs::proto::contracts::held;
 use crate::logic::packs::proto::language::MANIFEST;
+use program_runner::digest::Digest;
+use program_runner::file::File;
+use program_runner::subprocess::STAGED;
 
 const CHECK: &str = "stale-generated";
 
@@ -343,15 +343,15 @@ mod tests {
     use super::commands;
     use super::drift;
     use super::remote_only;
-    use crate::domain::file::File;
     use crate::domain::unit::Unit;
     use crate::domain::unit_check::CheckReading;
     use crate::logic::core::cone::cone_of;
-    use crate::logic::core::digest::Digest;
     use crate::logic::core::drift::Drift;
     use crate::logic::core::files::files_under;
     use crate::logic::core::repository::Repo;
     use crate::logic::packs::proto::contracts::held;
+    use program_runner::digest::Digest;
+    use program_runner::file::File;
 
     const REMOTE: &str = "version: v2\nplugins:\n  - remote: buf.build/bufbuild/es\n    out: gen\n";
 

@@ -14,17 +14,17 @@ use task_runner::declaration::pull::In;
 use task_runner::declaration::task::Task;
 use task_runner::record::task_failure::TaskFailure;
 
-use crate::domain::file::File;
-use crate::domain::place::Place;
-use crate::domain::subprocess::Subprocess;
-use crate::domain::subprocess::SubprocessExit;
-use crate::domain::subprocess::HANDED;
-use crate::domain::subprocess::PACK;
-use crate::domain::subprocess::STAGED;
-use crate::logic::core::digest::Digest;
-use crate::logic::core::home::home;
-use crate::logic::core::toolchains::command;
-use crate::logic::core::toolchains::lend;
+use crate::digest::Digest;
+use crate::file::File;
+use crate::home::home;
+use crate::place::Place;
+use crate::subprocess::Subprocess;
+use crate::subprocess::SubprocessExit;
+use crate::subprocess::HANDED;
+use crate::subprocess::PACK;
+use crate::subprocess::STAGED;
+use crate::toolchains::command;
+use crate::toolchains::lend;
 
 pub fn run_subprocess_task() -> Task {
     Task::new(
@@ -393,11 +393,11 @@ mod tests {
     use task_runner::contract::TaskAttemptId;
     use task_runner::record::task_failure::TaskFailure;
 
-    use crate::domain::ecosystem::Config;
-    use crate::domain::place::Place;
-    use crate::domain::subprocess::Subprocess;
-    use crate::domain::subprocess::SubprocessExit;
-    use crate::logic::core::digest::Digest;
+    use crate::config::Config;
+    use crate::digest::Digest;
+    use crate::place::Place;
+    use crate::subprocess::Subprocess;
+    use crate::subprocess::SubprocessExit;
 
     // A place of its own per test: the files written under `work`, beside the
     // attempt's own folder.

@@ -9,6 +9,7 @@ use crate::gate::preflight::unheld;
 use crate::gate::seeds;
 use crate::report::dashboard;
 use crate::report::files;
+use program_runner::toolchains::machine_inherits;
 
 // What a call of the gate asks for: repairs first, no stored result read,
 // how many checks may run at once when the call says, and the folder.

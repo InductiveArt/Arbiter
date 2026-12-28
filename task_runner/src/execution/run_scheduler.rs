@@ -489,7 +489,7 @@ impl<'a> RunScheduler<'a> {
         }
     }
 
-    // What an output is cached under: the task executable, the task's name and
+    // What an output is cached under: the task's code, the task's name and
     // every input but those that only place the work, so the same code on the
     // same inputs finds it again wherever it is placed.
     fn key(&self, task: &Task, inputs: &[ReadInput]) -> TaskCacheKey {
@@ -512,10 +512,11 @@ impl<'a> RunScheduler<'a> {
                     .map(|completion| format!("{:?}", completion.outcome))
             })
             .collect();
-        let mut parts: Vec<Option<&[u8]>> = vec![
-            Some(self.identity.as_str().as_bytes()),
-            Some(task.name.as_bytes()),
-        ];
+        // The code is the task executable, or what the task tells in its
+        // place: each has its own part, so neither is read as the other.
+        let told = task.built_from.as_deref().map(str::as_bytes);
+        let executable = told.is_none().then(|| self.identity.as_str().as_bytes());
+        let mut parts: Vec<Option<&[u8]>> = vec![executable, told, Some(task.name.as_bytes())];
         let inputs = keyed.iter().map(|(_, input)| *input);
         for ((when, input), outcome) in whens.iter().zip(inputs).zip(&outcomes) {
             parts.push(Some(when.as_bytes()));
@@ -1195,6 +1196,34 @@ mod tests {
             rebuilt.key(&plan.tasks[0], &inputs),
             once,
             "another binary computes anew"
+        );
+    }
+
+    #[test]
+    fn a_task_telling_what_it_is_built_from_keeps_its_key_under_another_binary() {
+        let key = |built_from: &str, binary: &[u8]| {
+            let plan =
+                Plan::new("gate", &[scan().built_from(built_from)], &["scan"]).expect("valid");
+            let (scheduler, _) =
+                RunScheduler::new(&plan, seeds(), Identity::of(binary), RunId::next());
+            scheduler.key(&plan.tasks[0], &scheduler.read_inputs(0))
+        };
+        assert_eq!(
+            key("sources one", b"7"),
+            key("sources one", b"8"),
+            "the binary changed where the task's code did not"
+        );
+        assert_ne!(
+            key("sources one", b"7"),
+            key("sources two", b"7"),
+            "the task's code changed"
+        );
+        let plan = Plan::new("gate", &[scan()], &["scan"]).expect("valid");
+        let (untold, _) = RunScheduler::new(&plan, seeds(), Identity::of(b"7"), RunId::next());
+        assert_ne!(
+            key("7", b"7"),
+            untold.key(&plan.tasks[0], &untold.read_inputs(0)),
+            "what a task tells never meets what a binary is"
         );
     }
 

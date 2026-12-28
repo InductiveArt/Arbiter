@@ -8,8 +8,8 @@ use task_runner::record::task_failure::TaskFailure;
 use crate::domain::environments::Environments;
 use crate::domain::folder::Folder;
 use crate::domain::found_units::FoundUnits;
-use crate::domain::subprocess::Subprocess;
 use crate::domain::unit::Unit;
+use program_runner::subprocess::Subprocess;
 
 pub fn list_regenerations_task() -> Task {
     Task::new(

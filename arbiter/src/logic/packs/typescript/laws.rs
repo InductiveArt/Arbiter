@@ -12,12 +12,12 @@ use std::path::Path;
 
 use crate::domain::finding::Finding;
 use crate::logic::core::repository::Repo;
-use crate::logic::core::toolchains::command;
 use crate::logic::packs::typescript::language::MANIFEST;
 use crate::logic::packs::typescript::packages::declared_packages;
 use crate::logic::packs::typescript::reading::Reading;
 use crate::logic::packs::typescript::routes::manifest_routes;
 use crate::logic::packs::typescript::surfaces::surface_definitions;
+use program_runner::toolchains::command;
 
 // The compiler, asked for the options a unit's tsconfig resolves to: the
 // same pinned one the record checks the unit's types by.

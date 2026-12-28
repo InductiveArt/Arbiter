@@ -203,7 +203,8 @@ lines. `warm/` is the store the gate heats by running; `--cold` reads
 none of it, and deleting the folder is the full chill. It knows a run by its
 program and its unit's input cone, never by where the repository stands:
 copied whole into another copy of the repository (a worktree, a fresh
-clone), it spares that copy every run it already holds. Outside the
+clone), it spares that copy every run it already holds. A newer arbiter
+finds them again too, unless what it runs a program by changed. Outside the
 repository, `~/.arbiter` (`ARBITER_HOME` moves it) is arbiter's own home:
 the toolchains it provides (uv, node), their caches, and each Python lock's
 environment, handed to arbiter's runs alone and never put on the user's
