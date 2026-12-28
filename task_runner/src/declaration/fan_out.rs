@@ -9,14 +9,16 @@ use crate::value::value_type::ValueType;
 // The key an item goes by, read from the item's value.
 type ItemKeyFn = Arc<dyn Fn(&EncodedValue) -> Result<String, String> + Send + Sync>;
 
-// How many slots an item holds while it runs, read from the item's value.
-type ItemSlotsFn = Arc<dyn Fn(&EncodedValue) -> usize + Send + Sync>;
+// A count read from the item's value: the slots it holds while it runs, or
+// how early it goes.
+type ItemCountFn = Arc<dyn Fn(&EncodedValue) -> usize + Send + Sync>;
 
 // A task run once for each item of a list, its outputs gathered into a list in
 // the same order: the task, the item it reads, the list that item is taken
 // from, what one run leaves, the list those are gathered into, the key each
 // item goes by in the record, so an item keeps its name however the list
-// around it changes, and how many slots an item holds while it runs.
+// around it changes, how many slots an item holds while it runs, and how
+// early an item goes while no run has seen it run.
 #[derive(Clone)]
 pub struct FanOut {
     pub task: String,
@@ -25,7 +27,8 @@ pub struct FanOut {
     pub output: ValueType,
     pub gathered: ValueType,
     key: ItemKeyFn,
-    slots: ItemSlotsFn,
+    slots: ItemCountFn,
+    lead: ItemCountFn,
 }
 
 impl FanOut {
@@ -45,6 +48,7 @@ impl FanOut {
                     .map_err(|error| error.to_string())
             }),
             slots: Arc::new(|_| 1),
+            lead: Arc::new(|_| 0),
         }
     }
 
@@ -62,6 +66,20 @@ impl FanOut {
         self
     }
 
+    // Among the items no run before has seen run, one goes out ahead of
+    // every one this tells less of: the run cannot know yet how long each
+    // takes, and whoever fans the task may know which are likely the long
+    // ones. Once a run has seen an item run, how long it took decides. An
+    // item nothing is told of goes in the order of the list.
+    pub fn leading<T: Any + DeserializeOwned>(
+        mut self,
+        lead: impl Fn(&T) -> usize + Send + Sync + 'static,
+    ) -> FanOut {
+        self.lead =
+            Arc::new(move |item: &EncodedValue| item.decoded::<T>().map_or(0, |item| lead(&item)));
+        self
+    }
+
     // The key an item goes by, or why the item does not read as one.
     pub(crate) fn key_of(&self, item: &EncodedValue) -> Result<String, String> {
         (self.key)(item)
@@ -70,5 +88,10 @@ impl FanOut {
     // The slots an item holds while it runs.
     pub(crate) fn slots_of(&self, item: &EncodedValue) -> usize {
         (self.slots)(item)
+    }
+
+    // How early an item goes while no run has seen it run.
+    pub(crate) fn lead_of(&self, item: &EncodedValue) -> usize {
+        (self.lead)(item)
     }
 }

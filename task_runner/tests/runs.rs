@@ -911,6 +911,110 @@ fn an_item_holds_the_slots_its_fanned_task_tells_of_it_and_none_passes_the_one_a
 }
 
 #[test]
+fn an_item_an_earlier_run_saw_take_longest_begins_first_and_one_never_seen_ahead_of_it() {
+    let root = root("longest-first");
+    // The order the items began in: one slot, so each begins as the one
+    // before it ends.
+    let began = |numbers: &[i64]| {
+        let (report, _) = runner()
+            .slots(1)
+            .run(&squares("paced_square"), numbered(numbers), &root)
+            .expect("the numbers are seeded");
+        assert_eq!(*report.outcome(), RunRecord::passed());
+        let fanned = report.invocation("paced_square").expect("it is recorded");
+        let mut items: Vec<(SystemTime, &str)> = fanned
+            .instances
+            .iter()
+            .map(|instance| {
+                let attempt = instance.attempts.last().expect("each item ran");
+                let key = instance
+                    .id()
+                    .path
+                    .split_once('@')
+                    .expect("an item has a key");
+                (
+                    attempt.began().expect("an attempt records when it began"),
+                    key.1,
+                )
+            })
+            .collect();
+        items.sort_unstable();
+        items
+            .into_iter()
+            .map(|(_, key)| key.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        began(&[1, 3, 2]),
+        ["1", "3", "2"],
+        "no run before this one tells how long an item takes"
+    );
+    assert_eq!(
+        began(&[1, 3, 2]),
+        ["3", "2", "1"],
+        "the run before saw each item run, the longest going first"
+    );
+    assert_eq!(
+        began(&[1, 4, 2, 3]),
+        ["4", "3", "2", "1"],
+        "an item no run saw may be the longest, so it goes ahead of every one seen"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn an_item_no_run_saw_begins_as_early_as_its_fanned_task_tells_of_it_until_a_run_has_seen_it() {
+    let root = root("leading");
+    // The smaller the number, the earlier it is told to go: the reverse of
+    // how long each takes.
+    let leading = FanOut::of::<Number, Squared>("paced_square", |number| number.value.to_string())
+        .leading(|number: &Number| usize::try_from(10 - number.value).unwrap_or(0));
+    let plan = Plan::fanned(
+        "gate",
+        &listed(),
+        &["paced_square", "sum", "unsummed"],
+        &[leading],
+    )
+    .expect("the plan is valid");
+    let began = || {
+        let (report, _) = runner()
+            .slots(1)
+            .run(&plan, numbered(&[2, 3, 1]), &root)
+            .expect("the numbers are seeded");
+        let fanned = report.invocation("paced_square").expect("it is recorded");
+        let mut items: Vec<(SystemTime, i64)> = fanned
+            .instances
+            .iter()
+            .map(|instance| {
+                let attempt = instance.attempts.last().expect("each item ran");
+                let key = instance
+                    .id()
+                    .path
+                    .split_once('@')
+                    .expect("an item has a key");
+                (
+                    attempt.began().expect("an attempt records when it began"),
+                    key.1.parse().expect("the key is the number"),
+                )
+            })
+            .collect();
+        items.sort_unstable();
+        items.into_iter().map(|(_, key)| key).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        began(),
+        [1, 2, 3],
+        "no run saw them: as early as each is told to go"
+    );
+    assert_eq!(
+        began(),
+        [3, 2, 1],
+        "a run saw them: the longest first, whatever each is told"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn each_item_of_a_cached_fanned_task_is_replayed_on_its_own() {
     let root = root("fanned-cached");
     let plan = squares("square");

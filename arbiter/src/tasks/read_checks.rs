@@ -331,6 +331,7 @@ mod tests {
             setup: Vec::new(),
             teardown: Vec::new(),
             workers: None,
+            runs_tests: false,
         }
     }
 

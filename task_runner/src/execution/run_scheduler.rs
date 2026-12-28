@@ -129,6 +129,18 @@ impl<'a> RunScheduler<'a> {
         }
     }
 
+    // How early an invocation goes while no run has seen it run: what its
+    // fanned task tells of its item, and nothing for the invocation of a
+    // plan task.
+    pub fn lead_of(&self, invocation: usize) -> usize {
+        let made = &self.invocations[invocation];
+        let fan_out = self.plan.fan_out(made.at);
+        match (fan_out, &made.item) {
+            (Some(fan_out), Some(item)) => fan_out.lead_of(&item.value),
+            _ => 0,
+        }
+    }
+
     // The key of the item an invocation is of; none for the invocation of a
     // plan task.
     pub fn item_of(&self, invocation: usize) -> Option<&str> {
