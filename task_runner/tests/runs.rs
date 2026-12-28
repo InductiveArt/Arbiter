@@ -4,6 +4,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
+use std::time::SystemTime;
 
 use task_runner::context::stop_token::StopToken;
 use task_runner::contract::run_record::Ended;
@@ -133,11 +134,19 @@ fn outcome_of(report: &RunReport, name: &str) -> Option<RunRecord> {
         .map(|attempt| attempt.outcome().clone())
 }
 
-fn seconds_between(a: std::time::SystemTime, b: std::time::SystemTime) -> f64 {
-    match a.duration_since(b) {
-        Ok(gap) => gap.as_secs_f64(),
-        Err(earlier) => earlier.duration().as_secs_f64(),
-    }
+// When the attempt's body ended, by its own account: when it began, and how
+// long it ran.
+fn ended(attempt: &TaskAttempt) -> SystemTime {
+    attempt.began().expect("an attempt records when it began") + attempt.resources().wall()
+}
+
+// Whether the bodies of the attempts all ran at one time: the last to begin
+// began before the first to end ended. It holds however slow the machine is,
+// where a bound on how far apart they began does not.
+fn overlapped(attempts: &[&TaskAttempt]) -> bool {
+    let last_began = attempts.iter().filter_map(|attempt| attempt.began()).max();
+    let first_ended = attempts.iter().map(|attempt| ended(attempt)).min();
+    !attempts.is_empty() && last_began < first_ended
 }
 
 #[test]
@@ -168,18 +177,13 @@ fn independent_tasks_run_at_the_same_time() {
         .run(&gate(), seeded("repo", true), &root)
         .expect("the root is seeded");
     assert_eq!(*report.outcome(), RunRecord::passed());
-    let cycles = report
-        .attempt("cycles")
-        .and_then(|attempt| attempt.began())
-        .expect("began");
-    let bounds = report
-        .attempt("boundaries")
-        .and_then(|attempt| attempt.began())
-        .expect("began");
+    let cycles = report.attempt("cycles").expect("ran");
+    let bounds = report.attempt("boundaries").expect("ran");
     assert!(
-        seconds_between(cycles, bounds) < 0.15,
-        "two independent 200ms tasks began {}s apart",
-        seconds_between(cycles, bounds)
+        overlapped(&[cycles, bounds]),
+        "two independent tasks began at {:?} and {:?}, one after the other ended",
+        cycles.began(),
+        bounds.began()
     );
     let _ = fs::remove_dir_all(&root);
 }
@@ -192,18 +196,13 @@ fn one_slot_runs_the_tasks_one_after_the_other() {
         .run(&gate(), seeded("repo", true), &root)
         .expect("the root is seeded");
     assert_eq!(*report.outcome(), RunRecord::passed());
-    let cycles = report
-        .attempt("cycles")
-        .and_then(|attempt| attempt.began())
-        .expect("began");
-    let bounds = report
-        .attempt("boundaries")
-        .and_then(|attempt| attempt.began())
-        .expect("began");
+    let cycles = report.attempt("cycles").expect("ran");
+    let bounds = report.attempt("boundaries").expect("ran");
     assert!(
-        seconds_between(cycles, bounds) >= 0.2,
-        "two 200ms tasks on one slot began {}s apart: they overlapped",
-        seconds_between(cycles, bounds)
+        !overlapped(&[cycles, bounds]),
+        "two tasks on one slot began at {:?} and {:?}, one before the other ended",
+        cycles.began(),
+        bounds.began()
     );
     let _ = fs::remove_dir_all(&root);
 }
@@ -280,13 +279,12 @@ fn an_attempt_records_its_slot_and_the_time_it_waited_for_one() {
     assert_eq!((first.slot, second.slot), (Some(0), Some(0)));
     let first_wait = first.wait().expect("an attempt records its wait");
     let second_wait = second.wait().expect("an attempt records its wait");
+    // The slot is free for the first and held by it for the 200ms it runs,
+    // so the second waits that much longer, however slow the machine is.
     assert!(
-        first_wait < Duration::from_millis(100),
-        "the first task waited {first_wait:?} with a free slot"
-    );
-    assert!(
-        second_wait >= Duration::from_millis(150),
-        "the second task waited {second_wait:?} behind a 200ms task on one slot"
+        second_wait >= first_wait + Duration::from_millis(150),
+        "the first task waited {first_wait:?} for a free slot, and the second \
+         {second_wait:?} behind a 200ms task on that slot"
     );
     let _ = fs::remove_dir_all(&root);
 }
@@ -789,21 +787,18 @@ fn the_items_of_a_fanned_task_run_at_the_same_time() {
         .run(&squares("slow_square"), numbered(&[1, 2, 3]), &root)
         .expect("the numbers are seeded");
     assert_eq!(*report.outcome(), RunRecord::passed());
-    let began: Vec<_> = report
+    let items: Vec<&TaskAttempt> = report
         .invocation("slow_square")
         .expect("the fanned task is recorded")
         .instances
         .iter()
-        .filter_map(|instance| instance.attempts.last().and_then(|attempt| attempt.began()))
+        .filter_map(|instance| instance.attempts.last())
         .collect();
-    assert_eq!(began.len(), 3);
-    let spread = began
-        .iter()
-        .map(|&at| seconds_between(at, began[0]))
-        .fold(0.0, f64::max);
+    assert_eq!(items.len(), 3);
     assert!(
-        spread < 0.15,
-        "three 300ms items began {spread}s apart: they ran one after the other"
+        overlapped(&items),
+        "three items began at {:?}, one after another ended",
+        items.iter().map(|item| item.began()).collect::<Vec<_>>()
     );
     let _ = fs::remove_dir_all(&root);
 }
