@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use crate::logic::core::contracts::Contracts;
 use crate::logic::core::conventions;
+use crate::logic::core::declarations::stated_reads;
 use crate::logic::core::declarations::stated_uses;
 use crate::logic::core::definition::Def;
 use crate::logic::core::definition::Definition;
@@ -72,6 +73,7 @@ pub fn read(
     let clock = std::time::Instant::now();
     let languages = languages(&packs);
     repo.stated = stated_uses(&root, &repo);
+    repo.reads = stated_reads(&root, &repo);
     for language in &languages {
         for (unit, words) in language.commands(&root, &repo) {
             repo.commands.entry(unit).or_default().extend(words);

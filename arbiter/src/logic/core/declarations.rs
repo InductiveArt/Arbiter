@@ -8,6 +8,8 @@ use toml::Spanned;
 
 use crate::logic::core::ledger_entry::LedgerEntry;
 use crate::logic::core::repository::Repo;
+use crate::logic::core::stated_read::stated_path;
+use crate::logic::core::stated_read::StatedRead;
 use crate::logic::core::unit_use::UnitUse;
 use crate::logic::core::user_record::Broken;
 use crate::logic::core::user_record::UserRecord;
@@ -16,7 +18,8 @@ use crate::logic::core::word::Word;
 
 // The declared unit graph, the user's: which units may use which, which
 // serve users outside the repository, which hold tests the gate cannot run,
-// which run another as a program, and which set a system up for their tests.
+// which run another as a program, which read a path no import shows, and
+// which set a system up for their tests.
 pub const DECLARATIONS: UserRecord<Units> = UserRecord::at(
     ".arbiter/units.toml",
     "the declared boundaries cannot be read",
@@ -36,6 +39,11 @@ pub struct Declaration {
     // The units this one runs as programs, which no import shows.
     #[serde(default)]
     pub invokes: Vec<Spanned<String>>,
+    // The paths the unit reads where no import shows it: each a file, or a
+    // folder for every file under it, from the unit's folder, or from the
+    // repository where `//` leads it.
+    #[serde(default)]
+    pub reads: Vec<Spanned<String>>,
     // How the unit's tests are run, where they need a system brought up.
     pub tests: Option<Tests>,
     // The same two consents for a folder or a file of the unit, by its path.
@@ -81,8 +89,9 @@ pub fn declared(root: &Path) -> Result<BTreeMap<String, Declaration>, Broken> {
 
 // One thing a unit's entry says that the gate takes on the user's word, at
 // the line saying it: who the unit serves, what its tests need, a unit it
-// runs, the words setting its tests up or tearing them down, joined, a
-// variable they are given, as `NAME=value`, or how many workers run them.
+// runs, a path it reads, the words setting its tests up or tearing them
+// down, joined, a variable they are given, as `NAME=value`, or how many
+// workers run them.
 pub struct Said {
     pub unit: String,
     pub word: Word,
@@ -105,6 +114,7 @@ fn words(root: &Path) -> Result<Vec<Said>, Broken> {
             published,
             non_hermetic_tests,
             invokes,
+            reads,
             tests,
         } = declaration;
         let single = [
@@ -114,7 +124,10 @@ fn words(root: &Path) -> Result<Vec<Said>, Broken> {
         let single = single
             .into_iter()
             .filter_map(|(word, what)| Some((word, what?)));
-        let several = invokes.into_iter().map(|what| (Word::Invokes, what));
+        let several = invokes
+            .into_iter()
+            .map(|what| (Word::Invokes, what))
+            .chain(reads.into_iter().map(|what| (Word::Reads, what)));
         for (word, what) in single.chain(several) {
             said.push(Said {
                 unit: unit.clone(),
@@ -194,6 +207,23 @@ pub fn stated_uses(root: &Path, repo: &Repo) -> Vec<UnitUse> {
                 user,
                 owner,
                 file: PathBuf::from(DECLARATIONS.file),
+                line: said.line,
+            })
+        })
+        .collect()
+}
+
+// Each path the record states a unit reads, for a unit that stands in the
+// repository.
+pub fn stated_reads(root: &Path, repo: &Repo) -> Vec<StatedRead> {
+    let named = |name: &str| (0..repo.units.len()).find(|unit| repo.unit_name(*unit) == name);
+    said(root, Word::Reads)
+        .iter()
+        .filter_map(|said| {
+            let unit = named(&said.unit)?;
+            Some(StatedRead {
+                unit,
+                path: stated_path(&repo.units[unit].path, &said.what),
                 line: said.line,
             })
         })

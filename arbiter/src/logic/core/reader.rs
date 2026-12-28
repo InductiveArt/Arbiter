@@ -9,6 +9,7 @@ use crate::logic::core::definition::Def;
 use crate::logic::core::definition::Definition;
 use crate::logic::core::edge::Edge;
 use crate::logic::core::language::Language;
+use crate::logic::core::place::Place;
 use crate::logic::core::repository::Repo;
 use crate::logic::core::standing::Standing;
 use crate::logic::core::suppression::Suppression;
@@ -25,6 +26,8 @@ pub struct Read<Reading> {
     pub definitions: Vec<Definition>,
     pub violations: Vec<Violation>,
     pub suppressions: Vec<Suppression>,
+    // Each place the file reaches by path from where it stands.
+    pub places: Vec<Place>,
 }
 
 impl<Reading> Read<Reading> {
@@ -36,6 +39,7 @@ impl<Reading> Read<Reading> {
             definitions: Vec::new(),
             violations: Vec::new(),
             suppressions: Vec::new(),
+            places: Vec::new(),
         }
     }
 }

@@ -1,5 +1,6 @@
 mod doors;
 mod imports;
+mod places;
 mod suppressions;
 mod tautologies;
 
@@ -24,6 +25,7 @@ use crate::logic::packs::python::read::imports::bindings;
 use crate::logic::packs::python::read::imports::captured;
 use crate::logic::packs::python::read::imports::imports;
 use crate::logic::packs::python::read::imports::loaded;
+use crate::logic::packs::python::read::places::places;
 use crate::logic::packs::python::read::suppressions::suppressions;
 use crate::logic::packs::python::read::tautologies::tautologies;
 use crate::logic::packs::python::reading::Chain;
@@ -104,8 +106,12 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
         reading.chains.push(Chain { chain, line });
     }
     doors(tree.root_node(), source, &mut reading.doors);
+    let places = places(tree.root_node(), source);
     if !standing.offers() {
-        return Some(Read::of(reading));
+        return Some(Read {
+            places,
+            ..Read::of(reading)
+        });
     }
     let mut quieted = Vec::new();
     if reading.held {
@@ -151,6 +157,7 @@ pub fn read(file: &Path, source: &str, standing: Standing) -> Option<Read<Readin
         definitions: offered,
         violations,
         suppressions: quieted,
+        places,
         ..Read::of(reading)
     })
 }
