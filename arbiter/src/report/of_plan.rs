@@ -15,9 +15,12 @@ use crate::domain::planned_checks::PlannedChecks;
 use crate::domain::read_checks::CheckVerdict;
 use crate::domain::read_checks::ReadChecks;
 use crate::domain::unit_check::UnitCheck;
+use crate::domain::unit_cone::UnitCone;
 use crate::logic::core::graph_data::GraphData;
 use crate::logic::ledger::LedgerAccount;
 use crate::logic::packs;
+use crate::report::cause::Ran;
+use crate::report::cause::Standing;
 use crate::report::gate_run::GateRun;
 use crate::report::run_tree::Node;
 use crate::report::run_tree::Outcome;
@@ -28,8 +31,13 @@ const PROGRAMS: &str = "run_subprocess";
 
 // The gate run a plan made: the values its tasks left, and its record for what
 // only the run knows. A value missing means its task did not pass, and no
-// report is written from half a run.
-pub fn gate_run(store: &RunStore, record: &RunReport) -> Result<GateRun, String> {
+// report is written from half a run. Why each program ran is told against
+// what the checks of the gate before stood on, where there was one.
+pub fn gate_run(
+    store: &RunStore,
+    record: &RunReport,
+    before: Option<&Standing>,
+) -> Result<GateRun, String> {
     let graph = left::<GraphData>(store)?.into_graph(packs::all())?;
     let planned = left::<PlannedChecks>(store)?;
     let read = left::<ReadChecks>(store)?;
@@ -37,6 +45,7 @@ pub fn gate_run(store: &RunStore, record: &RunReport) -> Result<GateRun, String>
     let laws = left::<Vec<LawFindings>>(store)?;
     let ledger = left::<LedgerAccount>(store)?;
     let environments = left::<Environments>(store)?;
+    let cones = left::<Vec<UnitCone>>(store)?;
     // Unit by unit as the units stand, each unit's environment first, then
     // its checks in the order planned: its tools, then what its languages
     // hold it to.
@@ -46,7 +55,21 @@ pub fn gate_run(store: &RunStore, record: &RunReport) -> Result<GateRun, String>
         .into_iter()
         .map(|prepared| prepared.outcome)
         .collect();
-    outcomes.extend(ran(&planned.checks, &read.verdicts, record)?);
+    let checked = ended(&planned.checks, &read.verdicts, record)?;
+    let standing = Standing::of(&planned.checks, &read.verdicts, cones, record);
+    let ran = planned
+        .checks
+        .iter()
+        .zip(&checked)
+        .filter(|(_, outcome)| !outcome.warm)
+        .map(|(check, outcome)| Ran {
+            check: outcome.check.clone(),
+            unit: outcome.unit.clone(),
+            seconds: outcome.seconds,
+            cause: standing.cause(before, &check.subprocess.name),
+        })
+        .collect();
+    outcomes.extend(checked);
     outcomes.sort_by_key(|outcome| place(&outcome.unit));
     let mut findings = dials.findings;
     findings.extend(laws.into_iter().flat_map(|law| law.findings));
@@ -57,6 +80,7 @@ pub fn gate_run(store: &RunStore, record: &RunReport) -> Result<GateRun, String>
     Ok(GateRun {
         graph,
         outcomes,
+        ran,
         notes,
         unrun: planned.unrun,
         findings,
@@ -79,7 +103,7 @@ fn left<T: DeserializeOwned + 'static>(store: &RunStore) -> Result<T, String> {
 // How each check ended, in the order the checks were planned: its verdict as
 // it was read, and from the record what only the run knows, the time its own
 // program took and whether the cache answered for it.
-fn ran(
+fn ended(
     checks: &[UnitCheck],
     verdicts: &[CheckVerdict],
     record: &RunReport,

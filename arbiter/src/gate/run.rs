@@ -5,16 +5,21 @@ use std::path::PathBuf;
 use task_runner::contract::RunReport;
 use task_runner::declaration::plan::InvalidPlan;
 use task_runner::declaration::plan::Plan;
+use task_runner::execution::run_history;
 use task_runner::execution::runner::Runner;
 use task_runner::value::run_store::RunStore;
 
 use crate::domain::environments::Environments;
 use crate::domain::folder::Folder;
+use crate::domain::planned_checks::PlannedChecks;
+use crate::domain::read_checks::ReadChecks;
 use crate::domain::repairs::Repairs;
+use crate::domain::unit_cone::UnitCone;
 use crate::gate::environments::placed;
 use crate::gate::plans;
 use crate::gate::store;
 use crate::logic::core::reading_cache::ReadingCache;
+use crate::report::cause::Standing;
 use crate::report::gate_run::GateRun;
 use crate::report::of_plan;
 
@@ -69,7 +74,7 @@ pub fn run(
         None
     };
     let (record, values) = ran(&runner, plans::gate(), folder, &store, environments)?;
-    let gated = of_plan::gate_run(&values, &record)?;
+    let gated = of_plan::gate_run(&values, &record, stood_before(&record).as_ref())?;
     Ok(match repaired {
         None => gated,
         Some((record, repairs)) => {
@@ -79,6 +84,23 @@ pub fn run(
             gated.steps = steps;
             gated
         }
+    })
+}
+
+// What the checks of the gate before this one stood on: the newest run kept
+// beside it, begun before it, that left its planned checks, their verdicts
+// and its cones. None where this is the first gate the store holds.
+pub fn stood_before(record: &RunReport) -> Option<Standing> {
+    run_history::before(record).find_map(|earlier| {
+        let planned: PlannedChecks = run_history::left(&earlier, "plan_unit_checks")?;
+        let read: ReadChecks = run_history::left(&earlier, "read_checks")?;
+        let cones: Vec<UnitCone> = run_history::left(&earlier, "digest_unit_cones")?;
+        Some(Standing::of(
+            &planned.checks,
+            &read.verdicts,
+            cones,
+            &earlier,
+        ))
     })
 }
 

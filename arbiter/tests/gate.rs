@@ -26,10 +26,12 @@ use arbiter::domain::subprocess::Subprocess;
 use arbiter::domain::subprocess::SubprocessExit;
 use arbiter::domain::unit::Unit;
 use arbiter::domain::unrun_check::UnrunCheck;
+use arbiter::gate::run::stood_before;
 use arbiter::logic::laws;
 use arbiter::logic::packs::graphed;
 use arbiter::report::dashboard;
 use arbiter::report::files;
+use arbiter::report::gate_run::GateRun;
 use arbiter::report::of_plan;
 use arbiter::tasks::listed;
 use arbiter::tasks::load_ecosystems::load_ecosystems;
@@ -438,9 +440,9 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          limits  no time limit, one attempt, computed every run\n\
          \n\
          digest_unit_cones\n  \
-         each unit's input cone as one digest: its own files and each setting and lockfile in a \
-         folder above it, and the same of every unit it stands on through the graph, each file \
-         by its path and content\n  \
+         each unit's input cone: the files it holds, its own and each setting and lockfile in a \
+         folder above it, each by its path and content, the units it stands on through the \
+         graph, and one digest of what it holds and what each of those holds\n  \
          reads   GraphData\n  \
          leaves  Vec<UnitCone>\n  \
          limits  no time limit, one attempt, computed every run\n\
@@ -849,7 +851,7 @@ fn a_unit_whose_tests_are_not_hermetic_has_every_tool_run_but_its_tests_and_the_
         ],
         "its code is held to the bar, and only its tests are left unrun"
     );
-    let run = of_plan::gate_run(&store, &record).expect("every value is left");
+    let run = of_plan::gate_run(&store, &record, None).expect("every value is left");
     assert_eq!(
         run.unrun,
         [UnrunCheck {
@@ -916,7 +918,7 @@ fn a_unit_s_tests_run_between_the_setup_and_the_teardown_its_entry_declares_and_
     let log = || fs::read_to_string(&told).expect("the setup wrote");
 
     let (record, store) = run();
-    let gated = of_plan::gate_run(&store, &record).expect("every value is left");
+    let gated = of_plan::gate_run(&store, &record, None).expect("every value is left");
     assert_eq!(
         gated
             .outcomes
@@ -954,7 +956,7 @@ fn a_unit_s_tests_run_between_the_setup_and_the_teardown_its_entry_declares_and_
         replayed(&report, "gate").contains(&"test_rust in checks".to_string()),
         "tests that passed over an unchanged cone are taken from the cache"
     );
-    let warm = of_plan::gate_run(&store, &report).expect("every value is left");
+    let warm = of_plan::gate_run(&store, &report, None).expect("every value is left");
     assert!(
         warm.outcomes
             .iter()
@@ -1167,6 +1169,109 @@ const GATE: [&str; 11] = [
     "account_ledger",
 ];
 
+#[test]
+fn the_gate_tells_why_each_check_s_program_ran_against_the_gate_before() {
+    let repository = repository(
+        "why",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"top\"\n\n[dependencies]\na = { path = \"libs/a\" }\n",
+            ),
+            ("src/lib.rs", "use a::a;\n\npub fn one() {\n    a();\n}\n"),
+            ("libs/a/Cargo.toml", "[package]\nname = \"a\"\n"),
+            ("libs/a/src/lib.rs", "pub fn a() {}\n"),
+            ("libs/b/Cargo.toml", "[package]\nname = \"b\"\n"),
+            ("libs/b/src/lib.rs", "pub fn b() {}\n"),
+        ],
+    );
+    let mut ecosystems = load_ecosystems().expect("the records are read");
+    let tools = ecosystems
+        .iter_mut()
+        .flat_map(|ecosystem| ecosystem.tools.iter_mut());
+    for tool in tools {
+        let words: &[&str] = match tool.name.as_str() {
+            "lint_rust" => &["sh", "-c", "exit 1"],
+            _ => &["true"],
+        };
+        tool.run = words.iter().map(|word| word.to_string()).collect();
+        tool.findings = None;
+    }
+    let plan = gate_plan();
+    let runs = folder("runs");
+    let gate = || {
+        let mut seeds = seeded(&repository);
+        seeds.put(&ecosystems).expect("the ecosystems encode");
+        let (record, store) = runner().run(&plan, seeds, &runs).expect("the plan is run");
+        of_plan::gate_run(&store, &record, stood_before(&record).as_ref())
+            .expect("every value is left")
+    };
+    let why = |run: &GateRun| -> Vec<(String, String)> {
+        let ran = run.ran.iter();
+        ran.map(|ran| {
+            (
+                format!("{} in {}", ran.check, ran.unit.display()),
+                ran.cause.to_string(),
+            )
+        })
+        .collect()
+    };
+
+    let first = gate();
+    assert_eq!(first.ran.len(), 9, "three tools in each of three units");
+    assert!(
+        why(&first)
+            .iter()
+            .all(|(_, cause)| cause == "no gate before planned it"),
+        "{:?}",
+        why(&first)
+    );
+    let failed = "it failed in the gate before".to_string();
+    assert_eq!(
+        why(&gate()),
+        [
+            ("lint_rust in ".to_string(), failed.clone()),
+            ("lint_rust in libs/a".to_string(), failed.clone()),
+            ("lint_rust in libs/b".to_string(), failed.clone()),
+        ],
+        "a check that passed is answered for, and one that failed runs again and says so"
+    );
+    fs::write(
+        repository.join("libs/a/src/lib.rs"),
+        "pub fn a() {}\n\npub fn more() {}\n",
+    )
+    .expect("the file is rewritten");
+    let third = gate();
+    let moved = "libs/a/src/lib.rs changed".to_string();
+    assert_eq!(
+        why(&third),
+        [
+            ("format_rust in ".to_string(), moved.clone()),
+            ("format_rust in libs/a".to_string(), moved.clone()),
+            ("lint_rust in ".to_string(), moved.clone()),
+            ("lint_rust in libs/a".to_string(), moved.clone()),
+            ("lint_rust in libs/b".to_string(), failed),
+            ("test_rust in ".to_string(), moved.clone()),
+            ("test_rust in libs/a".to_string(), moved),
+        ],
+        "a changed file is named to its unit's checks and to those of each unit standing on it"
+    );
+    let told = dashboard::told("gate", &third);
+    let at = told
+        .iter()
+        .position(|line| line.starts_with("gate: 7 checks ran, "))
+        .unwrap_or_else(|| panic!("the dashboard counts what ran: {told:?}"));
+    let causes = &told[at + 1..at + 3];
+    let tells = |cause: &str| causes.iter().any(|line| line.ends_with(cause));
+    assert!(
+        tells("6 checks in 2 units: libs/a/src/lib.rs changed")
+            && tells("1 checks in 1 units: it failed in the gate before"),
+        "each cause is told once, with the checks it ran: {told:?}"
+    );
+    let _ = fs::remove_dir_all(&repository);
+    let _ = fs::remove_dir_all(&runs);
+}
+
 fn gate_plan() -> Plan {
     Plan::fanned(
         "gate",
@@ -1213,7 +1318,7 @@ fn the_report_is_written_from_the_values_the_plan_left_and_the_record_of_its_run
     let runs = folder("runs");
 
     let (record, store) = runner().run(&plan, seeds, &runs).expect("the plan is run");
-    let run = of_plan::gate_run(&store, &record).expect("every value is left");
+    let run = of_plan::gate_run(&store, &record, None).expect("every value is left");
 
     assert_eq!(
         run.outcomes
@@ -1400,7 +1505,7 @@ fn a_fixing_run_repairs_one_thing_at_a_time_before_the_gate_and_a_failed_repair_
     let (record, store) = runner()
         .run(&gate_plan(), seeds(), &runs)
         .expect("the gate is run");
-    let run = of_plan::gate_run(&store, &record)
+    let run = of_plan::gate_run(&store, &record, None)
         .expect("every value is left")
         .repaired(repairs);
 

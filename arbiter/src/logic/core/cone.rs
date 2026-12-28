@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+use std::path::PathBuf;
 
 use crate::domain::unit_cone::UnitCone;
 use crate::logic::core::definition::Def;
@@ -26,29 +27,31 @@ pub fn cones(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitCone> {
         .flat_map(|unit| unit.files.iter())
         .map(|file| (file.path.as_path(), file.digest.as_str()))
         .collect();
-    let mut standing: BTreeMap<&Path, Digest> = BTreeMap::new();
+    let mut standing: BTreeMap<&Path, Vec<&Path>> = BTreeMap::new();
     for found in repo.settings.iter().chain(&repo.lockfiles) {
-        let folder = standing.entry(stands_in(found)).or_default();
-        folder.eat(found.to_string_lossy().as_bytes());
-        folder.eat(
-            listed
-                .get(found.as_path())
-                .copied()
-                .unwrap_or_default()
-                .as_bytes(),
-        );
+        standing.entry(stands_in(found)).or_default().push(found);
     }
-    let held: Vec<String> = repo
+    let holds: Vec<BTreeMap<PathBuf, String>> = repo
         .units
         .iter()
         .enumerate()
         .map(|(at, unit)| {
+            let mut holds = own(repo, at);
+            let above = unit.path.ancestors().skip(1);
+            for found in above.filter_map(|folder| standing.get(folder)).flatten() {
+                let digest = listed.get(found).copied().unwrap_or_default();
+                holds.insert(found.to_path_buf(), digest.to_string());
+            }
+            holds
+        })
+        .collect();
+    let held: Vec<String> = holds
+        .iter()
+        .map(|holds| {
             let mut digest = Digest::new();
-            digest.eat(own(repo, at).as_bytes());
-            for above in unit.path.ancestors().skip(1) {
-                if let Some(folder) = standing.get(above) {
-                    digest.eat(folder.hex().as_bytes());
-                }
+            for (file, content) in holds {
+                digest.eat(file.to_string_lossy().as_bytes());
+                digest.eat(content.as_bytes());
             }
             digest.hex()
         })
@@ -56,8 +59,9 @@ pub fn cones(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitCone> {
     let reach = stands_on(repo, defs, edges);
     repo.units
         .iter()
+        .zip(holds)
         .enumerate()
-        .map(|(at, unit)| {
+        .map(|(at, (unit, holds))| {
             let mut digest = Digest::new();
             digest.eat(held[at].as_bytes());
             for &other in &reach[at] {
@@ -66,6 +70,11 @@ pub fn cones(repo: &Repo, defs: &[Def], edges: &[Edge]) -> Vec<UnitCone> {
             UnitCone {
                 unit: unit.path.clone(),
                 digest: digest.hex(),
+                holds,
+                stands_on: reach[at]
+                    .iter()
+                    .map(|&other| repo.units[other].path.clone())
+                    .collect(),
             }
         })
         .collect()
@@ -87,24 +96,21 @@ fn stands_in(file: &Path) -> &Path {
         .unwrap_or(folder)
 }
 
-// The unit's own files, in the order of their paths, then each repository
-// of its own whose folder the unit holds and no unit below it does.
-fn own(repo: &Repo, at: usize) -> String {
+// The unit's own files, then each repository of its own whose folder the
+// unit holds and no unit below it does, as one file.
+fn own(repo: &Repo, at: usize) -> BTreeMap<PathBuf, String> {
     let unit = &repo.units[at];
-    let mut files: Vec<_> = unit.files.iter().collect();
-    files.sort_by(|a, b| a.path.cmp(&b.path));
-    let mut digest = Digest::new();
-    for file in files {
-        digest.eat(file.path.to_string_lossy().as_bytes());
-        digest.eat(file.digest.as_bytes());
-    }
-    for foreign in &repo.foreign {
-        if foreign.path.starts_with(&unit.path) && repo.unit_of(&foreign.path) == at {
-            digest.eat(foreign.path.to_string_lossy().as_bytes());
-            digest.eat(foreign.digest.as_bytes());
-        }
-    }
-    digest.hex()
+    let files = unit
+        .files
+        .iter()
+        .map(|file| (file.path.clone(), file.digest.clone()));
+    let foreign = repo
+        .foreign
+        .iter()
+        .filter(|foreign| foreign.path.starts_with(&unit.path))
+        .filter(|foreign| repo.unit_of(&foreign.path) == at)
+        .map(|foreign| (foreign.path.clone(), foreign.digest.clone()));
+    files.chain(foreign).collect()
 }
 
 // The units each unit stands on, however far: each one it uses, and each
@@ -305,6 +311,52 @@ mod tests {
             "a file reaches no unit its own unit stands on"
         );
         assert_eq!(changed("b/src/b.rs"), [false, false, false, true]);
+    }
+
+    #[test]
+    fn a_cone_tells_each_file_its_unit_holds_and_each_unit_it_stands_on() {
+        let found = cones(&repo(&FILES), &[def(1), def(2)], &[edge(0, 0), edge(1, 1)]);
+        fn path(path: &Path) -> &str {
+            path.to_str().expect("a path in UTF-8")
+        }
+        let told = |at: usize| -> (Vec<(&str, &str)>, Vec<&str>) {
+            let holds = found[at].holds.iter();
+            (
+                holds
+                    .map(|(file, digest)| (path(file), digest.as_str()))
+                    .collect(),
+                found[at].stands_on.iter().map(|unit| path(unit)).collect(),
+            )
+        };
+        assert_eq!(
+            told(0),
+            (
+                vec![
+                    (".cargo/config.toml", "c1"),
+                    ("Cargo.lock", "l1"),
+                    ("README.md", "m1"),
+                    ("rust-toolchain.toml", "r1"),
+                    ("src/top.rs", "t1"),
+                ],
+                vec!["a", "a/deep"]
+            ),
+            "the top unit holds its own files and stands on both units below, however far"
+        );
+        assert_eq!(
+            told(2),
+            (
+                vec![
+                    (".cargo/config.toml", "c1"),
+                    ("Cargo.lock", "l1"),
+                    ("a/deep/Cargo.lock", "l2"),
+                    ("a/deep/src/d.rs", "d1"),
+                    ("a/rustfmt.toml", "f1"),
+                    ("rust-toolchain.toml", "r1"),
+                ],
+                vec![]
+            ),
+            "a unit holds each setting and lock above it beside its own files"
+        );
     }
 
     #[test]

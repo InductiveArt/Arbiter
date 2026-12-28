@@ -357,6 +357,7 @@ mod tests {
             .map(|unit| UnitCone {
                 unit: unit.path.clone(),
                 digest: format!("cone of {}", unit.path.display()),
+                ..UnitCone::default()
             })
             .collect()
     }

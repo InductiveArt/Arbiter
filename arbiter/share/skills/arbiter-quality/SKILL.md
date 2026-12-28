@@ -37,8 +37,11 @@ Before the first edit of a session, and when asked how the code stands:
 
 1. Run `git status` and `arbiter gate .`. Change nothing yet.
 2. Report from the dashboard: each stage's line as printed, the findings
-   count, and the signature footer. The detail lives in `.arbiter/last/report.md`
-   (one `##` section per failed check and per file, each tool's whole output)
+   count, and the signature footer. Where programs ran, the dashboard says
+   why, against the gate before: the files that moved, another arbiter, a
+   check that had failed. The detail lives in `.arbiter/last/report.md`
+   (one `##` section per failed check and per file, each tool's whole output,
+   then one per cause programs ran under, with every file and check)
    and `.arbiter/last/findings.jsonl` (the same material as data).
 3. Clean: say so in one line, with every check its verdict names as not run,
    and go on: a check not run proved nothing. Otherwise name what stands
