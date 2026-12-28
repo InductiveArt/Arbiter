@@ -911,6 +911,74 @@ fn an_item_holds_the_slots_its_fanned_task_tells_of_it_and_none_passes_the_one_a
 }
 
 #[test]
+fn an_item_waits_for_the_file_its_fanned_task_tells_of_it_holding_no_slot_meanwhile() {
+    let ran = |name: &str, numbers: &[i64], held_by_another: bool| {
+        let root = root(name);
+        let file = root.join("one-at-a-time");
+        // Every number but 1 holds the one file while it is squared.
+        let locking = {
+            let file = file.clone();
+            FanOut::of::<Number, Squared>("paced_square", |number| number.value.to_string())
+                .locking(move |number: &Number| (number.value != 1).then(|| file.clone()))
+        };
+        let plan = Plan::fanned(
+            "gate",
+            &listed(),
+            &["paced_square", "sum", "unsummed"],
+            &[locking],
+        )
+        .expect("the plan is valid");
+        // Another on the machine holds the file, and lets it go after a while.
+        let let_go = held_by_another.then(|| {
+            fs::create_dir_all(&root).expect("the root is made");
+            let held = fs::File::create(&file).expect("the file is made");
+            held.lock().expect("the file is locked");
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(300));
+                let at = SystemTime::now();
+                drop(held);
+                at
+            })
+        });
+        let (report, _) = runner()
+            .slots(2)
+            .run(&plan, numbered(numbers), &root)
+            .expect("the numbers are seeded");
+        assert_eq!(*report.outcome(), RunRecord::passed());
+        let fanned = report.invocation("paced_square").expect("it is recorded");
+        let items: Vec<TaskAttempt> = fanned
+            .instances
+            .iter()
+            .filter_map(|instance| instance.attempts.last().cloned())
+            .collect();
+        let _ = fs::remove_dir_all(&root);
+        (
+            items,
+            let_go.map(|thread| thread.join().expect("it let go")),
+        )
+    };
+    let (items, _) = ran("locking", &[3, 2, 1], false);
+    assert!(
+        !overlapped(&[&items[0], &items[1]]),
+        "of two items holding one file, one began at {:?} and the other at {:?}, before it ended",
+        items[0].began(),
+        items[1].began()
+    );
+    assert!(
+        overlapped(&[&items[0], &items[2]]),
+        "the item behind the one waiting for the file began at {:?}, after the first ended: \
+         the one waiting held a slot of the two",
+        items[2].began()
+    );
+    let (items, let_go) = ran("locked-by-another", &[2], true);
+    assert!(
+        let_go <= items[0].began(),
+        "an item began at {:?}, before another on the machine let its file go at {let_go:?}",
+        items[0].began()
+    );
+}
+
+#[test]
 fn an_item_an_earlier_run_saw_take_longest_begins_first_and_one_never_seen_ahead_of_it() {
     let root = root("longest-first");
     // The order the items began in: one slot, so each begins as the one

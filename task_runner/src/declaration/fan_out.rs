@@ -1,4 +1,5 @@
 use std::any::Any;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
@@ -13,12 +14,16 @@ type ItemKeyFn = Arc<dyn Fn(&EncodedValue) -> Result<String, String> + Send + Sy
 // how early it goes.
 type ItemCountFn = Arc<dyn Fn(&EncodedValue) -> usize + Send + Sync>;
 
+// The file an item holds locked while it runs, read from the item's value.
+type ItemLockFn = Arc<dyn Fn(&EncodedValue) -> Option<PathBuf> + Send + Sync>;
+
 // A task run once for each item of a list, its outputs gathered into a list in
 // the same order: the task, the item it reads, the list that item is taken
 // from, what one run leaves, the list those are gathered into, the key each
 // item goes by in the record, so an item keeps its name however the list
-// around it changes, how many slots an item holds while it runs, and how
-// early an item goes while no run has seen it run.
+// around it changes, how many slots an item holds while it runs, how early
+// an item goes while no run has seen it run, and the file an item holds
+// locked while it runs.
 #[derive(Clone)]
 pub struct FanOut {
     pub task: String,
@@ -29,6 +34,7 @@ pub struct FanOut {
     key: ItemKeyFn,
     slots: ItemCountFn,
     lead: ItemCountFn,
+    lock: ItemLockFn,
 }
 
 impl FanOut {
@@ -49,6 +55,7 @@ impl FanOut {
             }),
             slots: Arc::new(|_| 1),
             lead: Arc::new(|_| 0),
+            lock: Arc::new(|_| None),
         }
     }
 
@@ -80,6 +87,20 @@ impl FanOut {
         self
     }
 
+    // An item this names a file of runs only while it holds that file
+    // locked, so of the items naming one file, in this run or any other on
+    // the machine, one runs at a time. An item waiting for the file has not
+    // begun and holds no slot. An item nothing is told of holds none.
+    pub fn locking<T: Any + DeserializeOwned>(
+        mut self,
+        lock: impl Fn(&T) -> Option<PathBuf> + Send + Sync + 'static,
+    ) -> FanOut {
+        self.lock = Arc::new(move |item: &EncodedValue| {
+            item.decoded::<T>().ok().and_then(|item| lock(&item))
+        });
+        self
+    }
+
     // The key an item goes by, or why the item does not read as one.
     pub(crate) fn key_of(&self, item: &EncodedValue) -> Result<String, String> {
         (self.key)(item)
@@ -93,5 +114,10 @@ impl FanOut {
     // How early an item goes while no run has seen it run.
     pub(crate) fn lead_of(&self, item: &EncodedValue) -> usize {
         (self.lead)(item)
+    }
+
+    // The file an item holds locked while it runs.
+    pub(crate) fn lock_of(&self, item: &EncodedValue) -> Option<PathBuf> {
+        (self.lock)(item)
     }
 }
