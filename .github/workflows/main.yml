@@ -41,6 +41,30 @@ jobs:
           path: target
           key: target-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'third_party/**') }}-${{ hashFiles('*/Cargo.lock') }}
           restore-keys: target-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'third_party/**') }}-
+      # Cargo knows a changed file by its time, and a checkout gives every
+      # file the time of the checkout, so a kept folder would be built again
+      # almost whole. The folder carries, for each file of the repository,
+      # the content it had and the time it was first seen with it: a file
+      # still holding that content is given that time back, and one holding
+      # another keeps the time of this checkout, later than everything built
+      # from what it held before.
+      - run: |
+          python3 - << 'EOF'
+          import json, os, subprocess
+          kept_in = "target/sources.json"
+          kept = json.load(open(kept_in)) if os.path.exists(kept_in) else {}
+          listed = subprocess.run(["git", "ls-files", "-s", "-z"], check=True, capture_output=True)
+          seen = {}
+          for line in filter(None, listed.stdout.decode().split("\0")):
+              entry, path = line.split("\t", 1)
+              content = entry.split()[1]
+              was = kept.get(path)
+              if was and was[0] == content:
+                  os.utime(path, ns=(was[1], was[1]), follow_symlinks=False)
+              seen[path] = [content, os.lstat(path).st_mtime_ns]
+          os.makedirs("target", exist_ok=True)
+          json.dump(seen, open(kept_in, "w"))
+          EOF
       # The gate is warm where an earlier run left its store: a program is
       # replayed only under the arbiter and the input cone it ran under, so a
       # change to arbiter itself still runs everything. Every run keeps the
