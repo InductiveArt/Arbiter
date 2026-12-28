@@ -5,6 +5,10 @@ use std::path::PathBuf;
 use crate::domain::check_outcome::CheckOutcome;
 use crate::domain::finding::Finding;
 use crate::domain::unit::shown;
+use crate::report::cause::by_cause;
+use crate::report::cause::seconds;
+use crate::report::cause::Cause;
+use crate::report::cause::Ran;
 use crate::report::gate_run::GateRun;
 
 // The run's detail where the dashboard points: a report of sections to read
@@ -14,11 +18,8 @@ pub fn written(run: &GateRun) -> Option<PathBuf> {
     let folder = run.root().join(".arbiter").join("last");
     fs::create_dir_all(&folder).ok()?;
     fs::write(folder.join(".gitignore"), "*\n").ok()?;
-    fs::write(
-        folder.join("report.md"),
-        report(&run.outcomes, &run.findings),
-    )
-    .ok()?;
+    let report = report(&run.outcomes, &run.findings) + &causes(&run.ran);
+    fs::write(folder.join("report.md"), report).ok()?;
     fs::write(
         folder.join("findings.jsonl"),
         lines(&run.outcomes, &run.findings),
@@ -60,6 +61,34 @@ pub fn report(outcomes: &[CheckOutcome], findings: &[Finding]) -> String {
     report
 }
 
+// One section for each cause programs ran under, the cause whose checks took
+// the longest first: each file the cause names, then each check with the
+// time its program took. Nothing where every check was answered for.
+pub fn causes(ran: &[Ran]) -> String {
+    let mut told = String::new();
+    for (cause, checks) in by_cause(ran) {
+        told.push_str(&format!("\n## ran: {cause} — {:.1}s\n\n", seconds(&checks)));
+        match cause {
+            Cause::Moved { files, .. } if !files.is_empty() => {
+                for file in files {
+                    told.push_str(&format!("{}\n", file.to_string_lossy()));
+                }
+                told.push('\n');
+            }
+            _ => {}
+        }
+        for ran in checks {
+            told.push_str(&format!(
+                "{:.1}s {} in {}\n",
+                ran.seconds,
+                ran.check,
+                shown(&ran.unit)
+            ));
+        }
+    }
+    told
+}
+
 // Each finding as a JSON line, then each check's outcome; one standing on a
 // declared setup says so, and a failed outcome carries all it printed and
 // whether a stored run answered for it.
@@ -97,10 +126,13 @@ pub fn lines(outcomes: &[CheckOutcome], findings: &[Finding]) -> String {
 mod tests {
     use std::path::PathBuf;
 
+    use super::causes;
     use super::lines;
     use super::report;
     use crate::domain::check_outcome::CheckOutcome;
     use crate::domain::finding::Finding;
+    use crate::report::cause::Cause;
+    use crate::report::cause::Ran;
 
     fn outcome(check: &str, unit: &str, passed: bool, output: &str) -> CheckOutcome {
         CheckOutcome {
@@ -146,6 +178,45 @@ mod tests {
             "# arbiter\n",
             "a clean run leaves only the title"
         );
+    }
+
+    #[test]
+    fn each_cause_programs_ran_under_is_a_section_naming_every_file_and_each_check() {
+        let ran = |check: &str, unit: &str, seconds: f64, cause: &Cause| Ran {
+            check: check.to_string(),
+            unit: PathBuf::from(unit),
+            seconds,
+            cause: cause.clone(),
+        };
+        let moved = Cause::Moved {
+            parts: Vec::new(),
+            files: ["a/one.x", "a/two.x", "a/three.x"]
+                .map(PathBuf::from)
+                .to_vec(),
+            unnamed: false,
+        };
+        let unnamed = Cause::Moved {
+            parts: Vec::new(),
+            files: Vec::new(),
+            unnamed: true,
+        };
+        let told = causes(&[
+            ran("lint", "b", 1.0, &Cause::Failed),
+            ran("test", "a", 2.5, &moved),
+            ran("test", "", 4.0, &moved),
+            ran("drift", "c", 0.5, &unnamed),
+        ]);
+        assert_eq!(
+            told,
+            "\n## ran: a/one.x, a/two.x and 1 more file changed — 6.5s\n\n\
+             a/one.x\na/two.x\na/three.x\n\n\
+             2.5s test in a\n4.0s test in .\n\
+             \n## ran: it failed in the gate before — 1.0s\n\n\
+             1.0s lint in b\n\
+             \n## ran: what it stands on changed — 0.5s\n\n\
+             0.5s drift in c\n"
+        );
+        assert_eq!(causes(&[]), "", "a gate answered for whole tells no cause");
     }
 
     #[test]

@@ -1,16 +1,20 @@
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::domain::check_outcome::CheckOutcome;
 use crate::domain::unit::shown;
 use crate::domain::unrun_check::UnrunCheck;
+use crate::report::cause::by_cause;
+use crate::report::cause::seconds;
+use crate::report::cause::Ran;
 use crate::report::gate_run::GateRun;
 
 // What the gate tells before its verdict: the units and files read and the
 // folders left to their own gate, each check's tally, each check's findings,
-// the ledger's two counts, every note, each check standing on a setup the
-// user declared, and each check left unrun with what the user wrote its
-// tests need.
+// the ledger's two counts, why programs ran, every note, each check standing
+// on a setup the user declared, and each check left unrun with what the user
+// wrote its tests need.
 pub fn told(command: &str, run: &GateRun) -> Vec<String> {
     let mut told = Vec::new();
     let foreign = &run.graph.repo.foreign;
@@ -75,6 +79,7 @@ pub fn told(command: &str, run: &GateRun) -> Vec<String> {
             "third parties", ledger.third
         ),
     });
+    told.extend(why(command, &run.ran));
     told.extend(run.notes.iter().map(|note| format!("{command}: {note}")));
     told.extend(
         run.outcomes
@@ -95,6 +100,42 @@ pub fn told(command: &str, run: &GateRun) -> Vec<String> {
             unrun.needs
         )
     }));
+    told
+}
+
+// How many causes the dashboard tells; the report tells each.
+const CAUSES_TOLD: usize = 5;
+
+// Why programs ran where a stored result might have answered: how many
+// checks ran and the time their programs took, then each cause once with
+// its checks, their units and their time, the costliest first. Nothing
+// where every check was answered for.
+fn why(command: &str, ran: &[Ran]) -> Vec<String> {
+    if ran.is_empty() {
+        return Vec::new();
+    }
+    let all: Vec<&Ran> = ran.iter().collect();
+    let mut told = vec![format!(
+        "{command}: {} checks ran, {:.1}s of programs, because",
+        ran.len(),
+        seconds(&all)
+    )];
+    let causes = by_cause(ran);
+    for (cause, checks) in causes.iter().take(CAUSES_TOLD) {
+        let units: BTreeSet<&Path> = checks.iter().map(|ran| ran.unit.as_path()).collect();
+        told.push(format!(
+            "  {:8.1}s  {} checks in {} units: {cause}",
+            seconds(checks),
+            checks.len(),
+            units.len()
+        ));
+    }
+    if causes.len() > CAUSES_TOLD {
+        told.push(format!(
+            "  and {} more causes, each in the report",
+            causes.len() - CAUSES_TOLD
+        ));
+    }
     told
 }
 

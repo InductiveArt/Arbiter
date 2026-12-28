@@ -17,8 +17,8 @@ pub fn digest_unit_cones_task() -> Task {
         },
     )
     .line(
-        "each unit's input cone as one digest: its own files and each setting and lockfile in a \
-         folder above it, and the same of every unit it stands on through the graph, each file \
-         by its path and content",
+        "each unit's input cone: the files it holds, its own and each setting and lockfile in a \
+         folder above it, each by its path and content, the units it stands on through the \
+         graph, and one digest of what it holds and what each of those holds",
     )
 }
