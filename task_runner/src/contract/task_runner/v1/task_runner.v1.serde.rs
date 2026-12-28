@@ -907,6 +907,9 @@ impl serde::Serialize for RunReport {
         if !self.invocations.is_empty() {
             len += 1;
         }
+        if self.slots != 0 {
+            len += 1;
+        }
         let mut struct_ser = serializer.serialize_struct("task_runner.v1.RunReport", len)?;
         if let Some(v) = self.run.as_ref() {
             struct_ser.serialize_field("run", v)?;
@@ -926,6 +929,11 @@ impl serde::Serialize for RunReport {
         if !self.invocations.is_empty() {
             struct_ser.serialize_field("invocations", &self.invocations)?;
         }
+        if self.slots != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("slots", ToString::to_string(&self.slots).as_str())?;
+        }
         struct_ser.end()
     }
 }
@@ -942,6 +950,7 @@ impl<'de> serde::Deserialize<'de> for RunReport {
             "usage",
             "dir",
             "invocations",
+            "slots",
         ];
 
         #[allow(clippy::enum_variant_names)]
@@ -952,6 +961,7 @@ impl<'de> serde::Deserialize<'de> for RunReport {
             Usage,
             Dir,
             Invocations,
+            Slots,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -979,6 +989,7 @@ impl<'de> serde::Deserialize<'de> for RunReport {
                             "usage" => Ok(GeneratedField::Usage),
                             "dir" => Ok(GeneratedField::Dir),
                             "invocations" => Ok(GeneratedField::Invocations),
+                            "slots" => Ok(GeneratedField::Slots),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
                         }
                     }
@@ -1004,6 +1015,7 @@ impl<'de> serde::Deserialize<'de> for RunReport {
                 let mut usage__ = None;
                 let mut dir__ = None;
                 let mut invocations__ = None;
+                let mut slots__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
                         GeneratedField::Run => {
@@ -1044,6 +1056,14 @@ impl<'de> serde::Deserialize<'de> for RunReport {
                             }
                             invocations__ = Some(map_.next_value()?);
                         }
+                        GeneratedField::Slots => {
+                            if slots__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("slots"));
+                            }
+                            slots__ = 
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
                     }
                 }
                 Ok(RunReport {
@@ -1053,6 +1073,7 @@ impl<'de> serde::Deserialize<'de> for RunReport {
                     usage: usage__,
                     dir: dir__.unwrap_or_default(),
                     invocations: invocations__.unwrap_or_default(),
+                    slots: slots__.unwrap_or_default(),
                 })
             }
         }
@@ -1106,6 +1127,9 @@ impl serde::Serialize for TaskAttempt {
         if !self.substeps.is_empty() {
             len += 1;
         }
+        if self.slots_held.is_some() {
+            len += 1;
+        }
         let mut struct_ser = serializer.serialize_struct("task_runner.v1.TaskAttempt", len)?;
         if let Some(v) = self.id.as_ref() {
             struct_ser.serialize_field("id", v)?;
@@ -1152,6 +1176,11 @@ impl serde::Serialize for TaskAttempt {
         if !self.substeps.is_empty() {
             struct_ser.serialize_field("substeps", &self.substeps)?;
         }
+        if let Some(v) = self.slots_held.as_ref() {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("slotsHeld", ToString::to_string(&v).as_str())?;
+        }
         struct_ser.end()
     }
 }
@@ -1179,6 +1208,8 @@ impl<'de> serde::Deserialize<'de> for TaskAttempt {
             "measures",
             "evidence",
             "substeps",
+            "slots_held",
+            "slotsHeld",
         ];
 
         #[allow(clippy::enum_variant_names)]
@@ -1196,6 +1227,7 @@ impl<'de> serde::Deserialize<'de> for TaskAttempt {
             Measures,
             Evidence,
             Substeps,
+            SlotsHeld,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -1230,6 +1262,7 @@ impl<'de> serde::Deserialize<'de> for TaskAttempt {
                             "measures" => Ok(GeneratedField::Measures),
                             "evidence" => Ok(GeneratedField::Evidence),
                             "substeps" => Ok(GeneratedField::Substeps),
+                            "slotsHeld" | "slots_held" => Ok(GeneratedField::SlotsHeld),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
                         }
                     }
@@ -1262,6 +1295,7 @@ impl<'de> serde::Deserialize<'de> for TaskAttempt {
                 let mut measures__ = None;
                 let mut evidence__ = None;
                 let mut substeps__ = None;
+                let mut slots_held__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
                         GeneratedField::Id => {
@@ -1351,6 +1385,14 @@ impl<'de> serde::Deserialize<'de> for TaskAttempt {
                             }
                             substeps__ = Some(map_.next_value()?);
                         }
+                        GeneratedField::SlotsHeld => {
+                            if slots_held__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("slotsHeld"));
+                            }
+                            slots_held__ = 
+                                map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
+                            ;
+                        }
                     }
                 }
                 Ok(TaskAttempt {
@@ -1367,6 +1409,7 @@ impl<'de> serde::Deserialize<'de> for TaskAttempt {
                     measures: measures__.unwrap_or_default(),
                     evidence: evidence__.unwrap_or_default(),
                     substeps: substeps__.unwrap_or_default(),
+                    slots_held: slots_held__,
                 })
             }
         }

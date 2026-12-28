@@ -192,6 +192,7 @@ impl TaskContext {
             measures: self.measures,
             evidence: self.evidence,
             substeps: self.substeps,
+            slots_held: None,
         }
     }
 

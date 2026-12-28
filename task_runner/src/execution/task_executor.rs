@@ -324,6 +324,7 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
                 });
             }
             Err(reason) => {
+                let held = slots.len();
                 self.free.extend(slots);
                 let mut attempt = TaskAttempt::unrun(
                     attempt_id,
@@ -331,6 +332,7 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
                 );
                 attempt.began_unix_nanos = Some(unix_nanos(began));
                 attempt.slot = u64::try_from(slot).ok();
+                attempt.slots_held = u64::try_from(held).ok();
                 attempt.wait_nanos = Some(nanos(spawned.duration_since(since)));
                 let decisions = self.scheduler.ended(invocation, attempt, None);
                 self.apply(decisions);
@@ -414,6 +416,7 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
             ..
         } = live;
         let slot = slots.first().copied().unwrap_or_default();
+        let held = slots.len();
         self.free.extend(slots);
         let record = TaskAttempt::read(&dir.join(RECORD_FILE)).ok();
         // When the body began: as the mark was seen, or, for a process that
@@ -449,6 +452,7 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
                 .push("stopped before its body began".to_string());
         }
         attempt.slot = u64::try_from(slot).ok();
+        attempt.slots_held = u64::try_from(held).ok();
         attempt.wait_nanos = Some(nanos(spawned.duration_since(queued)));
         attempt.process_record = Some(ProcessRecord {
             program: ended.program,

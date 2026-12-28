@@ -12,11 +12,11 @@ use crate::kernel::clock::system_time;
 use crate::value::task_cache_key::TaskCacheKey;
 use crate::value::task_output_hash::TaskOutputHash;
 
-// One try at an invocation: how it ended, when it began, the slot that ran it
-// and how long it waited for one, whether its output came from the store
-// instead, the output it left by hash and the key it is cached under, what it
-// measured of itself from inside, its own process as the run saw it, what its
-// body counted and noted, and the substeps it ran.
+// One try at an invocation: how it ended, when it began, the slot that ran it,
+// how many it held and how long it waited for them, whether its output came
+// from the store instead, the output it left by hash and the key it is cached
+// under, what it measured of itself from inside, its own process as the run
+// saw it, what its body counted and noted, and the substeps it ran.
 impl TaskAttempt {
     // The record of an invocation decided without a try, or of a try that
     // left no record of its own.

@@ -278,6 +278,11 @@ fn an_attempt_records_its_slot_and_the_time_it_waited_for_one() {
     let first = report.attempt("cycles").expect("ran");
     let second = report.attempt("boundaries").expect("ran");
     assert_eq!((first.slot, second.slot), (Some(0), Some(0)));
+    assert_eq!(
+        (report.slots, first.slots_held, second.slots_held),
+        (1, Some(1), Some(1)),
+        "the run records the slots it had, and an attempt the one it held"
+    );
     let first_wait = first.wait().expect("an attempt records its wait");
     let second_wait = second.wait().expect("an attempt records its wait");
     // The slot is free for the first and held by it for the 200ms it runs,
@@ -885,6 +890,14 @@ fn an_item_holds_the_slots_its_fanned_task_tells_of_it_and_none_passes_the_one_a
     );
     let waiting = ran("slots-waiting", &[1, 3, 2, 9]);
     assert_eq!(waiting.len(), 4);
+    assert_eq!(
+        waiting
+            .iter()
+            .map(|item| item.slots_held)
+            .collect::<Vec<_>>(),
+        [Some(1), Some(3), Some(2), Some(3)],
+        "an item records the slots it held, never more than the run had"
+    );
     for pair in waiting.windows(2) {
         assert!(
             pair[0].began() < pair[1].began() && !overlapped(&[&pair[0], &pair[1]]),
