@@ -11,7 +11,6 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 
 use program_runner::digest::Digest;
-use program_runner::sha256;
 
 // What each file read by a run before this one left, kept under what it was
 // read from, so a file that has not changed is not read again. A reading is
@@ -46,7 +45,7 @@ impl ReadingCache {
     pub fn kept_in(file: &Path) -> Self {
         let running = env::current_exe()
             .and_then(fs::read)
-            .map(|bytes| sha256::hex(&bytes))
+            .map(|bytes| Digest::of(&bytes))
             .unwrap_or_default();
         ReadingCache::kept_for(file, running)
     }

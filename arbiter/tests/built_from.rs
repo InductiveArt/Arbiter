@@ -58,7 +58,7 @@ fn replace(root: &Path, file: &str, old: &str, new: &str) {
 fn what_a_program_is_run_by_stays_the_same_under_a_release_and_a_change_elsewhere_in_the_binary() {
     let root = repository("kept");
     let first = told(&root);
-    assert_eq!(first.len(), 32);
+    assert_eq!(first.len(), 16);
     assert_eq!(told(&root), first);
     replace(&root, "binary/Cargo.toml", "0.0.1", "0.0.2");
     replace(&root, "binary/Cargo.lock", "0.0.1", "0.0.2");

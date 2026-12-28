@@ -7,9 +7,9 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use serde::Deserialize;
+use task_runner::value::sha256::sha256_hex;
 
 use crate::home::home;
-use crate::sha256;
 
 const RECORD: &str = include_str!("toolchains.toml");
 
@@ -241,7 +241,7 @@ impl Toolchain {
             .arg(&url))
         .map_err(|reason| format!("{url} could not be fetched: {reason}"))?;
         let bytes = fs::read(&archive).map_err(|error| format!("{url} was not kept: {error}"))?;
-        let digest = sha256::hex(&bytes);
+        let digest = sha256_hex(&bytes);
         if digest != target.sha256 {
             return Err(format!(
                 "{url} is not what its publisher printed: its sha256 is {digest}, the record's {}",
@@ -292,7 +292,7 @@ mod tests {
     use super::toolchains;
     use super::Target;
     use super::Toolchain;
-    use crate::sha256;
+    use task_runner::value::sha256::sha256_hex;
 
     #[test]
     fn the_record_pins_each_toolchain_for_every_machine_by_a_published_digest() {
@@ -407,7 +407,7 @@ mod tests {
             .status()
             .expect("tar starts");
         assert!(packed.success());
-        let digest = sha256::hex(&fs::read(&archive).expect("the archive is written"));
+        let digest = sha256_hex(&fs::read(&archive).expect("the archive is written"));
         let toolchain = |sha256: &str| Toolchain {
             name: "hello".to_string(),
             version: "1.0".to_string(),
