@@ -66,6 +66,7 @@ mod tests {
             subprocess: program(name),
             cone: None,
             reading,
+            repair: None,
         }
     }
 

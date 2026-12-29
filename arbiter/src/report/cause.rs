@@ -347,6 +347,7 @@ mod tests {
             },
             cone: None,
             reading: None,
+            repair: None,
         }
     }
 

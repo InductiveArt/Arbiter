@@ -23,6 +23,7 @@ use crate::logic::core::reading_cache::ReadingCache;
 use crate::report::cause::Standing;
 use crate::report::gate_run::GateRun;
 use crate::report::of_plan;
+use crate::report::of_plan::REPAIRING;
 
 // The folder the gate judges when asked about a path, and the path from
 // it: within the repository holding the path, up to its `.git`, the nearest
@@ -48,15 +49,16 @@ pub fn root(asked: &str) -> Result<(PathBuf, PathBuf), String> {
 }
 
 // One gate over a repository and the environments prepared for it, asked
-// about the path given from it, the empty path asking for the whole: when
-// fixing its repairs, then the gate's plan over what they left, and the run
-// the report is written from. The runner given performs every attempt; its
-// runs and cache are kept in the repository's store, which a cold gate
-// reads nothing from, a result kept for a check it is not asked for among
-// it. A plan that cannot run, or a task that did not pass, leaves no run.
+// for what the scope says of it, whose store is told here: when fixing, the
+// checks a repair answers and the repair of each that did not pass, then the
+// gate's plan over what they left, and the run the report is written from.
+// The runner given performs every attempt; its runs and cache are kept in the
+// repository's store, which a cold gate reads nothing from, a result kept for
+// a check it is not asked for among it. A plan that cannot run, or a task
+// that did not pass, leaves no run.
 pub fn run(
     folder: &Path,
-    asked: &Path,
+    asked: Scope,
     environments: &Environments,
     fixing: bool,
     cold: bool,
@@ -69,8 +71,8 @@ pub fn run(
         )
     })?;
     let scope = Scope {
-        path: asked.to_path_buf(),
         store: (!cold).then(|| store.clone()),
+        ..asked
     };
     let runner = if cold { runner.cold() } else { runner };
     // A cold gate reads nothing a run before it kept, a file's reading
@@ -80,25 +82,40 @@ pub fn run(
     }
     let repaired = if fixing {
         let repairs = plans::repairs();
-        let (record, values) = ran(&runner, repairs, folder, &scope, &store, environments)?;
-        let repairs = values.get::<Repairs>().ok_or_else(|| unfinished(&record))?;
-        Some((record, repairs))
+        let repairable = Scope {
+            only_repairable: true,
+            ..scope.clone()
+        };
+        Some(ran(
+            &runner,
+            repairs,
+            folder,
+            &repairable,
+            &store,
+            environments,
+        )?)
     } else {
         None
     };
     let (record, values) = ran(&runner, plans::gate(), folder, &scope, &store, environments)?;
-    let gated = of_plan::gate_run(&values, &record, stood_before(&record).as_ref())?;
-    Ok(match repaired {
-        None => gated,
-        Some((_, repairs)) => gated.repaired(repairs),
-    })
+    let stood = stood_before(&record);
+    let gated = of_plan::gate_run(&values, &record, stood.as_ref())?;
+    let Some((record, values)) = repaired else {
+        return Ok(gated);
+    };
+    let repairs = values.get::<Repairs>().ok_or_else(|| unfinished(&record))?;
+    let before = of_plan::before_gate(&values, &record, stood.as_ref())?;
+    Ok(gated.repaired(before, repairs))
 }
 
 // What the checks of the gate before this one stood on: the newest run kept
 // beside it, begun before it, that left its planned checks, their verdicts
-// and its cones. None where this is the first gate the store holds.
+// and its cones. The checks a fixing run made before repairing are part of
+// the gate after them, never one of their own. None where this is the first
+// gate the store holds.
 pub fn stood_before(record: &RunReport) -> Option<Standing> {
-    run_history::before(record).find_map(|earlier| {
+    let mut gates = run_history::before(record).filter(|run| run.invocation(REPAIRING).is_none());
+    gates.find_map(|earlier| {
         let planned: PlannedChecks = run_history::left(&earlier, "plan_unit_checks")?;
         let read: ReadChecks = run_history::left(&earlier, "read_checks")?;
         let cones: Vec<UnitCone> = run_history::left(&earlier, "digest_unit_cones")?;

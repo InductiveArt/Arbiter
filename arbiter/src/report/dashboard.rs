@@ -14,7 +14,7 @@ use crate::report::gate_run::GateRun;
 // folders left to their own gate, each check's tally, each check's findings,
 // the ledger's two counts, why programs ran, every note, each check standing
 // on a setup the user declared, each check left unrun with what the user
-// wrote its tests need, and how many checks beyond the path asked about no
+// wrote its tests need, and how many checks the gate was not asked for no
 // stored result answered for.
 pub fn told(command: &str, run: &GateRun) -> Vec<String> {
     let mut told = Vec::new();
@@ -80,7 +80,7 @@ pub fn told(command: &str, run: &GateRun) -> Vec<String> {
             "third parties", ledger.third
         ),
     });
-    told.extend(why(command, &run.ran));
+    told.extend(why(command, run));
     told.extend(run.notes.iter().map(|note| format!("{command}: {note}")));
     told.extend(
         run.outcomes
@@ -105,18 +105,44 @@ pub fn told(command: &str, run: &GateRun) -> Vec<String> {
         told.push(format!(
             "{command}: {} are left unasked, no stored result answering for them; the report \
              names each",
-            beyond(run)
+            unasked(run)
         ));
     }
     told
 }
 
-// How many checks the gate left unasked, and the path they lie beyond.
-fn beyond(run: &GateRun) -> String {
+// How many checks the gate left unasked, and which.
+fn unasked(run: &GateRun) -> String {
+    format!("{} checks {}", run.unasked.len(), run.asked.left_out())
+}
+
+// A time as a person reads it: seconds under a minute, and minutes with the
+// seconds left above.
+fn lasted(seconds: f64) -> String {
+    if seconds < 60.0 {
+        return format!("{seconds:.1} s");
+    }
+    let whole = seconds.round() as u64;
+    format!("{} min {} s", whole / 60, whole % 60)
+}
+
+// How long the run took, and the time its programs took one by one added
+// up, which is the longer the more of them ran side by side and is never
+// the time anyone waited; then the time of the repairs waited for before it,
+// where it was asked to fix.
+fn elapsed(seconds: f64, programs: f64, slots: u64, repairing: Option<f64>) -> String {
+    let how = if slots == 1 {
+        "one after another on 1 slot".to_string()
+    } else {
+        format!("side by side on {slots} slots")
+    };
+    let digits = usize::from(programs < 60.0);
+    let repairs = repairing.map_or_else(String::new, |repairing| {
+        format!(", after {} of fixes", lasted(repairing))
+    });
     format!(
-        "{} checks beyond {}",
-        run.unasked.len(),
-        run.asked.display()
+        "{} ({programs:.digits$} s of programs, {how}){repairs}",
+        lasted(seconds)
     )
 }
 
@@ -124,18 +150,19 @@ fn beyond(run: &GateRun) -> String {
 const CAUSES_TOLD: usize = 5;
 
 // Why programs ran where a stored result might have answered: how many
-// checks ran and the time their programs took, then each cause once with
-// its checks, their units and their time, the costliest first. Nothing
-// where every check was answered for.
-fn why(command: &str, ran: &[Ran]) -> Vec<String> {
+// checks ran, how long the run took and the time their programs took, then
+// each cause once with its checks, their units and their time, the costliest
+// first. Nothing where every check was answered for.
+fn why(command: &str, run: &GateRun) -> Vec<String> {
+    let ran = &run.ran;
     if ran.is_empty() {
         return Vec::new();
     }
     let all: Vec<&Ran> = ran.iter().collect();
     let mut told = vec![format!(
-        "{command}: {} checks ran, {:.1}s of programs, because",
+        "{command}: {} checks ran in {}, because",
         ran.len(),
-        seconds(&all)
+        elapsed(run.seconds, seconds(&all), run.slots, run.repairing)
     )];
     let causes = by_cause(ran);
     for (cause, checks) in causes.iter().take(CAUSES_TOLD) {
@@ -159,8 +186,8 @@ fn why(command: &str, ran: &[Ran]) -> Vec<String> {
 // The last line: clean, or how many checks failed and how many findings were
 // found, and where the report holding them is. Either way it names each check
 // left unrun and counts those left unasked, so it never reads as a proof of
-// what was not run: clean is said of the path asked about while a check
-// beyond it is unjudged.
+// what was not run: clean is said of what was asked for while any other
+// check is unjudged.
 pub fn verdict(command: &str, run: &GateRun, place: Option<&Path>) -> String {
     let mut unrun = if run.unrun.is_empty() {
         String::new()
@@ -168,15 +195,15 @@ pub fn verdict(command: &str, run: &GateRun, place: Option<&Path>) -> String {
         let named: Vec<String> = run.unrun.iter().map(UnrunCheck::named).collect();
         format!("; not run: {}", named.join(", "))
     };
-    let within = if run.unasked.is_empty() {
+    let asked_for = if run.unasked.is_empty() {
         String::new()
     } else {
-        unrun.push_str(&format!("; not judged: {}", beyond(run)));
-        format!(" within {}", run.asked.display())
+        unrun.push_str(&format!("; not judged: {}", unasked(run)));
+        run.asked.short_of_all()
     };
     if run.clean() {
         return format!(
-            "{command}: clean{within} — {} checks, no findings{unrun}",
+            "{command}: clean{asked_for} — {} checks, no findings{unrun}",
             run.outcomes.len()
         );
     }
@@ -217,6 +244,7 @@ pub fn tallied(outcomes: &[CheckOutcome]) -> BTreeMap<String, (usize, usize, usi
 mod tests {
     use std::path::PathBuf;
 
+    use super::elapsed;
     use super::tallied;
     use crate::domain::check_outcome::CheckOutcome;
 
@@ -231,6 +259,27 @@ mod tests {
             warm,
             set_up: false,
         }
+    }
+
+    #[test]
+    fn the_time_a_run_took_is_told_first_and_the_time_of_its_programs_as_the_sum_it_is() {
+        assert_eq!(
+            elapsed(467.2, 917.4, 4, None),
+            "7 min 47 s (917 s of programs, side by side on 4 slots)"
+        );
+        assert_eq!(
+            elapsed(59.96, 9.04, 1, None),
+            "60.0 s (9.0 s of programs, one after another on 1 slot)"
+        );
+        assert_eq!(
+            elapsed(119.7, 60.0, 2, None),
+            "2 min 0 s (60 s of programs, side by side on 2 slots)"
+        );
+        assert_eq!(
+            elapsed(16.7, 14.4, 1, Some(24.3)),
+            "16.7 s (14.4 s of programs, one after another on 1 slot), after 24.3 s of fixes",
+            "a fixing gate is waited for as long as its repairs too"
+        );
     }
 
     #[test]

@@ -30,13 +30,18 @@ pub const GATE: [&str; 11] = [
     "account_ledger",
 ];
 
-// The tasks of a fixing run's repairs once the ecosystems are known. The
-// programs staging generated code are the gate's own, so the gate that
-// follows replays each one the repairs ran.
-pub const REPAIRS: [&str; 4] = [
+// The tasks of a fixing run's repairs once the ecosystems are known: the
+// checks a repair answers, planned, run and read as the gate does, then the
+// repair of each that did not pass. Their programs are the gate's own, so the
+// gate that follows replays each one that passed on code no repair changed.
+pub const REPAIRS: [&str; 8] = [
     "find_units",
-    "list_regenerations",
+    "read_graph",
+    "digest_unit_cones",
+    "plan_unit_checks",
+    "list_check_subprocesses",
     "run_subprocess",
+    "read_checks",
     "repair_units",
 ];
 

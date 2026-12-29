@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::iter;
 use std::path::PathBuf;
 
 use crate::domain::planned_checks::PlannedChecks;
@@ -9,11 +10,12 @@ use crate::domain::unit_cone::UnitCone;
 use program_runner::subprocess::Subprocess;
 
 // The checks a gate judges among those planned: each one asked for, its
-// result standing on a file at or under the path asked about, and each
-// other one whose every program has its result kept, which the run answers
+// result standing on a file at or under the path asked about and not a
+// unit's tests where the gate is to leave them out, and each other one whose every program has its result kept, which the run answers
 // for without starting anything. A check neither asked for nor kept is left
-// unasked: the gate says nothing of it. A check whose cone nobody told is
-// asked for, never passed over.
+// unasked: the gate says nothing of it. Before repairing, a check no program
+// repairs is not planned at all. A check whose cone nobody told
+// stands on the path, never passed over.
 pub fn asked(
     planned: PlannedChecks,
     scope: &Scope,
@@ -27,10 +29,19 @@ pub fn asked(
     let judged = |check: &UnitCheck| {
         let own = check.cone.as_ref();
         let cone = own.or_else(|| units.get(&check.unit).map(|of| &of.cone));
-        cone.is_none_or(|cone| scope.asks(held(cone, &units).map(|(file, _)| file)))
-            || check.subprocesses().into_iter().all(kept)
+        let tests = check.subprocess.runs_tests;
+        let asked = match cone {
+            Some(cone) => scope.asks(tests, held(cone, &units).map(|(file, _)| file)),
+            None => scope.asks(tests, iter::once(scope.path.as_path())),
+        };
+        asked || check.subprocesses().into_iter().all(kept)
     };
-    let (checks, unasked) = planned.checks.into_iter().partition(judged);
+    let repairable = |check: &UnitCheck| !scope.only_repairable || check.repair.is_some();
+    let (checks, unasked) = planned
+        .checks
+        .into_iter()
+        .filter(repairable)
+        .partition(judged);
     PlannedChecks {
         checks,
         unasked,
@@ -78,6 +89,7 @@ mod tests {
             subprocess: run.subprocess(name, Path::new(unit), None),
             cone: own,
             reading: None,
+            repair: None,
         }
     }
 
@@ -85,6 +97,16 @@ mod tests {
     // nothing, then one of a unit no cone is told of and one with a cone of
     // its own, asked about the path with the programs named kept.
     fn split(path: &str, kept: &[&str]) -> (Vec<String>, Vec<String>) {
+        let scope = Scope {
+            path: PathBuf::from(path),
+            ..Scope::default()
+        };
+        judged(&scope, kept, &[])
+    }
+
+    // The same split as the scope asks, the checks of the units named
+    // running their tests.
+    fn judged(scope: &Scope, kept: &[&str], tests: &[&str]) -> (Vec<String>, Vec<String>) {
         let cones = [
             ("base", cone(&["base/lib.x"], &[])),
             ("top", cone(&["top/main.x"], &["base"])),
@@ -94,7 +116,7 @@ mod tests {
             unit: PathBuf::from(unit),
             cone,
         });
-        let planned = PlannedChecks {
+        let mut planned = PlannedChecks {
             checks: vec![
                 check("base", None),
                 check("top", None),
@@ -106,12 +128,12 @@ mod tests {
             unrun: Vec::new(),
             unasked: Vec::new(),
         };
-        let scope = Scope {
-            path: PathBuf::from(path),
-            store: None,
-        };
+        for check in &mut planned.checks {
+            check.subprocess.runs_tests = tests.contains(&check.unit.to_string_lossy().as_ref());
+            check.repair = (check.unit == Path::new("top")).then(|| check.subprocess.clone());
+        }
         let kept = |program: &Subprocess| kept.contains(&program.name.as_str());
-        let judged = asked(planned, &scope, &cones, &kept);
+        let judged = asked(planned, scope, &cones, &kept);
         assert_eq!(judged.notes, ["a note"], "what else was planned is kept");
         let named = |checks: &[UnitCheck]| -> Vec<String> {
             let units = checks.iter().map(|check| check.unit.display().to_string());
@@ -158,6 +180,34 @@ mod tests {
                 ["base", "drift"].map(String::from).to_vec()
             ),
             "a check not asked for is judged where its result is kept"
+        );
+    }
+
+    #[test]
+    fn a_gate_without_tests_leaves_each_unit_s_tests_unasked_unless_the_store_answers_for_them() {
+        let scope = Scope {
+            without_tests: true,
+            ..Scope::default()
+        };
+        let tests = ["base", "top", "untold"];
+        assert_eq!(
+            judged(&scope, &["test in top"], &tests),
+            (
+                ["top", "apart", "drift"].map(String::from).to_vec(),
+                ["base", "untold"].map(String::from).to_vec()
+            ),
+            "every check that runs no tests, and the tests whose result is kept"
+        );
+    }
+    #[test]
+    fn before_repairing_a_check_no_program_repairs_is_neither_judged_nor_left_unasked() {
+        let scope = Scope {
+            only_repairable: true,
+            ..Scope::default()
+        };
+        assert_eq!(
+            judged(&scope, &["test in base"], &[]),
+            (vec!["top".to_string()], Vec::new())
         );
     }
 }

@@ -10,8 +10,10 @@ use program_runner::subprocess::Subprocess;
 // One check to run in one unit: the check by name, the language holding the
 // unit to it, the unit by its path from the listed folder, the program
 // running the check there, the cone its result stands on when that is
-// another than its unit's input cone, and how what the program leaves is
-// read when how it exits does not tell alone.
+// another than its unit's input cone, how what the program leaves is
+// read when how it exits does not tell alone, and the program repairing what
+// the check finds when one can, naming no generated file yet: a repair before
+// it may write one.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UnitCheck {
     pub check: String,
@@ -21,6 +23,8 @@ pub struct UnitCheck {
     #[serde(default)]
     pub cone: Option<Cone>,
     pub reading: Option<CheckReading>,
+    #[serde(default)]
+    pub repair: Option<Subprocess>,
 }
 
 // How what a check's program leaves is read.

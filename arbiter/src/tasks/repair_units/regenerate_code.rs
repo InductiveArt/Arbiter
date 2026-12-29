@@ -8,18 +8,19 @@ use crate::domain::check_outcome::CheckOutcome;
 use crate::domain::folder::Folder;
 use crate::domain::found_units::FoundUnits;
 use crate::domain::repairs::Repairs;
-use crate::tasks::list_regenerations::Regeneration;
+use crate::domain::unit_check::UnitCheck;
 use crate::tasks::repair_units::changed;
 use crate::tasks::repair_units::listed;
 use crate::tasks::repair_units::unrepaired;
 use program_runner::place::Place;
+use program_runner::subprocess::Subprocess;
 use program_runner::subprocess::SubprocessExit;
 
 // Each unit's generated code written again where it differs from the code
 // staged for it, by the program its language names, then every file nothing
 // generates any more deleted. Code that differs nowhere is left alone, so a
-// fixing run over unchanged contracts starts nothing. The exits come as the
-// regenerations are listed; a staging or a repair that did not succeed is
+// fixing run over unchanged contracts starts nothing. Each check comes with
+// its repair and how its staging ended; a staging or a repair that did not succeed is
 // one outcome that did not pass, and what the repair left is the gate's to
 // compare. A language arbiter does not read fails the repair, as it fails
 // the gate's reading. A note names every file a regeneration changed,
@@ -29,26 +30,18 @@ pub fn regenerate_code(
     folder: &Folder,
     place: &Place,
     found: &FoundUnits,
-    regenerations: &[Regeneration],
-    staged: &[SubprocessExit],
+    staged: &[(&UnitCheck, &Subprocess, &SubprocessExit)],
 ) -> Result<Repairs, TaskFailure> {
-    if staged.len() != regenerations.len() {
-        return Err(TaskFailure::from(format!(
-            "{} regenerations are listed, and the exits of {} were handed",
-            regenerations.len(),
-            staged.len()
-        )));
-    }
     let mut notes = Vec::new();
     let mut failed = Vec::new();
     let mut regenerated: u32 = 0;
-    for (regeneration, exit) in regenerations.iter().zip(staged) {
+    for (check, repair, exit) in staged {
         context.checkpoint()?;
         let told = if exit.exited_with_zero() {
-            let Some(language) = crate::logic::packs::language(regeneration.language) else {
+            let Some(language) = crate::logic::packs::language(&check.language) else {
                 return Err(TaskFailure::from(format!(
                     "no language named {} compares its generated code",
-                    regeneration.language
+                    check.language
                 )));
             };
             let home = &folder.path;
@@ -56,35 +49,35 @@ pub fn regenerate_code(
                 &exit.staged,
                 &found.listed(),
                 home,
-                &home.join(&regeneration.staging.folder),
+                &home.join(&check.subprocess.folder),
             );
             if drift.problems.is_empty() {
                 continue;
             }
             regenerated += 1;
-            context.note(format!("regenerating: {}", regeneration.repair.name));
+            context.note(format!("regenerating: {}", repair.name));
             let kept = context
                 .dir()
                 .join("regenerations")
                 .join(regenerated.to_string());
             let was = listed(context, home)?;
-            let told = unrepaired(context, place, &regeneration.repair, &kept);
+            let told = unrepaired(context, place, repair, &kept);
             if told.is_none() {
                 for orphan in &drift.orphans {
                     let _ = fs::remove_file(home.join(orphan));
                 }
             }
             let is = listed(context, home)?;
-            notes.extend(changed(regeneration.check, Path::new(""), &was, &is));
+            notes.extend(changed(&check.check, Path::new(""), &was, &is));
             told
         } else {
             Some((exit.printed(), 0.0))
         };
         if let Some((output, seconds)) = told {
             failed.push(CheckOutcome {
-                check: regeneration.check.to_string(),
-                unit: regeneration.unit.clone(),
-                language: regeneration.language.to_string(),
+                check: check.check.clone(),
+                unit: check.unit.clone(),
+                language: check.language.clone(),
                 passed: false,
                 seconds,
                 output,
@@ -110,13 +103,16 @@ mod tests {
     use task_runner::contract::RunId;
     use task_runner::contract::RunRecord;
     use task_runner::contract::TaskAttemptId;
+    use task_runner::record::task_failure::TaskFailure;
 
     use super::regenerate_code;
     use crate::domain::folder::Folder;
     use crate::domain::found_units::FoundUnits;
+    use crate::domain::repairs::Repairs;
+    use crate::domain::unit_check::CheckReading;
+    use crate::domain::unit_check::UnitCheck;
     use crate::logic::core::units::find;
     use crate::logic::packs::languages;
-    use crate::tasks::list_regenerations::Regeneration;
     use program_runner::digest::Digest;
     use program_runner::place::Place;
     use program_runner::subprocess::Subprocess;
@@ -188,16 +184,33 @@ mod tests {
         }
     }
 
-    // The generated code of the unit under `work`, repaired in place by the
-    // script given; its staging is never started here, only its exit read.
-    fn regeneration(repair: &str) -> Regeneration {
-        Regeneration {
-            check: "stale-generated",
+    // The check of the generated code of the unit under `work`, repaired in
+    // place by the script given; its staging is never started here, only its
+    // exit read.
+    fn generated(repair: &str) -> UnitCheck {
+        UnitCheck {
+            check: "stale-generated".to_string(),
+            language: "proto".to_string(),
             unit: PathBuf::from("work"),
-            language: "proto",
-            staging: program("exit 9"),
-            repair: program(repair),
+            subprocess: program("exit 9"),
+            cone: None,
+            reading: Some(CheckReading::GeneratedCode),
+            repair: Some(program(repair)),
         }
+    }
+
+    // The regeneration of what each check holds, its staging having ended as
+    // told beside it.
+    fn regenerated(
+        context: &mut TaskContext,
+        root: &Path,
+        checks: &[(UnitCheck, SubprocessExit)],
+    ) -> Result<Repairs, TaskFailure> {
+        let staged: Vec<_> = checks
+            .iter()
+            .filter_map(|(check, exit)| Some((check, check.repair.as_ref()?, exit)))
+            .collect();
+        regenerate_code(context, &listed(root), &place(root), &found(root), &staged)
     }
 
     // How a staging ended, telling the one file it left with the content given.
@@ -233,13 +246,10 @@ mod tests {
             ],
         );
         let mut context = context(&root);
-        let repairs = regenerate_code(
+        let repairs = regenerated(
             &mut context,
-            &listed(&root),
-            &place(&root),
-            &found(&root),
-            &[regeneration("printf new > gen/shop_pb.ts")],
-            &[staged(0, "new")],
+            &root,
+            &[(generated("printf new > gen/shop_pb.ts"), staged(0, "new"))],
         )
         .expect("the repair is run");
         assert!(repairs.failed.is_empty(), "the repair succeeded");
@@ -263,13 +273,10 @@ mod tests {
     fn code_differing_nowhere_from_the_code_staged_starts_no_repair() {
         let root = ground("clean", &[("gen/shop_pb.ts", "same")]);
         let mut context = context(&root);
-        let repairs = regenerate_code(
+        let repairs = regenerated(
             &mut context,
-            &listed(&root),
-            &place(&root),
-            &found(&root),
-            &[regeneration("touch repaired")],
-            &[staged(0, "same")],
+            &root,
+            &[(generated("touch repaired"), staged(0, "same"))],
         )
         .expect("nothing is to repair");
         assert_eq!(repairs.notes, Vec::<String>::new());
@@ -293,16 +300,13 @@ mod tests {
                 ),
             ],
         );
-        let repairs = regenerate_code(
+        let repairs = regenerated(
             &mut context(&root),
-            &listed(&root),
-            &place(&root),
-            &found(&root),
+            &root,
             &[
-                regeneration("touch repaired"),
-                regeneration("echo no plugin; exit 2"),
+                (generated("touch repaired"), staged(1, "new")),
+                (generated("echo no plugin; exit 2"), staged(0, "new")),
             ],
-            &[staged(1, "new"), staged(0, "new")],
         )
         .expect("both are read");
         assert_eq!(repairs.notes, Vec::<String>::new(), "nothing was changed");
@@ -344,43 +348,17 @@ mod tests {
     #[test]
     fn generated_code_of_a_language_arbiter_does_not_read_fails_the_repair() {
         let root = ground("unknown-language", &[("gen/shop_pb.ts", "old")]);
-        let unknown = Regeneration {
-            language: "cobol",
-            ..regeneration("touch repaired")
+        let unknown = UnitCheck {
+            language: "cobol".to_string(),
+            ..generated("touch repaired")
         };
-        let failed = regenerate_code(
-            &mut context(&root),
-            &listed(&root),
-            &place(&root),
-            &found(&root),
-            &[unknown],
-            &[staged(0, "new")],
-        )
-        .expect_err("no language compares it");
+        let failed = regenerated(&mut context(&root), &root, &[(unknown, staged(0, "new"))])
+            .expect_err("no language compares it");
         assert_eq!(
             failed.reason,
             "no language named cobol compares its generated code"
         );
         assert_eq!(read(&root, "repaired"), None, "no program was started");
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn exits_that_do_not_match_the_regenerations_listed_fail_the_repair() {
-        let root = ground("unmatched", &[]);
-        let failed = regenerate_code(
-            &mut context(&root),
-            &listed(&root),
-            &place(&root),
-            &found(&root),
-            &[regeneration("true")],
-            &[],
-        )
-        .expect_err("the staging's exit is missing");
-        assert_eq!(
-            failed.reason,
-            "1 regenerations are listed, and the exits of 0 were handed"
-        );
         let _ = fs::remove_dir_all(&root);
     }
 }

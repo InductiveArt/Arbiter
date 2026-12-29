@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+use arbiter::domain::scope::Scope;
 use arbiter::logic::packs::graphed;
 
 #[test]
@@ -305,6 +306,14 @@ fn fix_splits_a_use_to_one_per_line() {
 
 // The runner the gate runs its plans with, the arbiter binary performing
 // each attempt.
+// A gate asked about the path alone, its tests among what it judges.
+fn about(path: &Path) -> Scope {
+    Scope {
+        path: path.to_path_buf(),
+        ..Scope::default()
+    }
+}
+
 fn runner() -> task_runner::execution::runner::Runner {
     task_runner::execution::runner::Runner::new()
         .task_executable(env!("CARGO_BIN_EXE_arbiter"))
@@ -339,7 +348,7 @@ fn a_fixing_run_reads_what_its_repairs_leave() {
     let prepared =
         || arbiter::gate::environments::prepared(&gated).expect("the environments are prepared");
 
-    let fixed = arbiter::gate::run::run(&gated, &within, &prepared(), true, true, runner())
+    let fixed = arbiter::gate::run::run(&gated, about(&within), &prepared(), true, true, runner())
         .expect("the gate runs");
     let user = fs::read_to_string(root.join("src/user.rs")).expect("the file stays readable");
     assert!(
@@ -355,7 +364,7 @@ fn a_fixing_run_reads_what_its_repairs_leave() {
         "the run reads the file as the repairs left it"
     );
 
-    let again = arbiter::gate::run::run(&gated, &within, &prepared(), true, true, runner())
+    let again = arbiter::gate::run::run(&gated, about(&within), &prepared(), true, true, runner())
         .expect("the gate runs");
     assert!(
         again
@@ -387,7 +396,7 @@ fn a_file_a_gate_read_is_not_read_again_until_it_changes_or_a_cold_gate_reads_ev
     let named = |cold: bool| -> bool {
         let prepared =
             arbiter::gate::environments::prepared(&gated).expect("the environments are prepared");
-        arbiter::gate::run::run(&gated, &within, &prepared, false, cold, runner())
+        arbiter::gate::run::run(&gated, about(&within), &prepared, false, cold, runner())
             .expect("the gate runs")
             .findings
             .iter()
