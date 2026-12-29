@@ -4,8 +4,8 @@
 // refused before anything runs.
 pub const COMMANDS: &[(&str, &str)] = &[
     (
-        "gate [--fix] [--cold] [--slots <n>]",
-        "hold every law over the whole repository the path sits in and run each check whose result stands on a file at or under the path, every check where the path is the repository's own folder; a check beyond the path is answered for by a stored result or left unasked, and the verdict counts those; each unit's tools in the environment its lock prepares, with toolchains arbiter provides itself; red names what stands between the code and clean",
+        "gate [--fix] [--cold] [--no-tests] [--slots <n>]",
+        "hold every law over the whole repository the path sits in and run each check whose result stands on a file at or under the path, every check where the path is the repository's own folder, and with --no-tests no unit's tests; a check it is not asked for is answered for by a stored result or left unasked, and the verdict counts those; each unit's tools in the environment its lock prepares, with toolchains arbiter provides itself; red names what stands between the code and clean",
     ),
     (
         "find [rule]",

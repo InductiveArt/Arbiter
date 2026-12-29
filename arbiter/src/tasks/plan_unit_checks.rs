@@ -77,13 +77,16 @@ pub fn plan_unit_checks_task() -> Task {
          the unit where it has a line for them, the unit's input cone, and for a tool needing \
          it the environment prepared for the unit, and for the run of its tests the workers the \
          unit's entry states where the tool takes any, with the reader of what it prints and \
-         the program printing its root when it has them, then each program a language holds \
+         the program printing its root when it has them, and the program repairing what it \
+         finds when it can, then each program a language holds \
          a unit to what it must not drift from by, with the cone its result stands on, and a \
          note for each unit an ecosystem plans nothing in, a language cannot hold yet, whose \
          environment could not be prepared, whose tests are left unrun, or stating workers \
          its tool takes none of; of these the gate judges each check whose result stands on a \
-         file at or under the path it is asked about, and each other one the store keeps the \
-         result of, and leaves the rest unasked; it starts nothing",
+         file at or under the path it is asked about, a unit's tests only where it is asked for \
+         tests, and each other one the store keeps the result of, and leaves the rest unasked; \
+         before repairing, only the checks a program repairs are planned; \
+         it starts nothing",
     )
 }
 
@@ -160,6 +163,15 @@ fn plan_unit_checks(
                     ))
                 })?),
             };
+            let repair = match &tool.fix {
+                None => None,
+                Some(fix) => Some(ToolRun::of(fix, ecosystem).ok_or_else(|| {
+                    TaskFailure::from(format!(
+                        "the repair of the tool {} names no program",
+                        tool.name
+                    ))
+                })?),
+            };
             for unit in &held {
                 if let Some(needs) = non_hermetic
                     .get(&shown(&unit.path))
@@ -210,6 +222,9 @@ fn plan_unit_checks(
                             Box::new(root.naming(&generated))
                         }),
                     });
+                let repair = repair
+                    .as_ref()
+                    .map(|repair| repair.subprocess(name.clone(), at, None));
                 let mut subprocess = words.subprocess(name, at, Some(cone)).naming(&generated);
                 subprocess.variables = variables;
                 subprocess.runs_tests = tool.runs_tests;
@@ -250,6 +265,7 @@ fn plan_unit_checks(
                     subprocess,
                     cone: None,
                     reading,
+                    repair,
                 });
             }
         }
@@ -265,6 +281,7 @@ fn plan_unit_checks(
             subprocess: drift.check.subprocess,
             cone: Some(drift.check.cone),
             reading: drift.check.reading,
+            repair: drift.check.repair,
         });
     }
     context.measure("checks", checks.len() as f64);
@@ -868,6 +885,12 @@ mod tests {
         assert_eq!(generated.unit, PathBuf::from("api"));
         assert_eq!(generated.subprocess.folder, PathBuf::from("api"));
         assert_eq!(generated.reading, Some(CheckReading::GeneratedCode));
+        let repair = generated.repair.as_ref().expect("buf writes it in place");
+        assert!(!repair.stages(), "the repair writes in place");
+        assert!(
+            planned.checks[3].repair.is_none(),
+            "a break against the signed image is no program's to repair"
+        );
         assert_ne!(
             generated.subprocess.cone.as_deref(),
             Some("cone of api"),

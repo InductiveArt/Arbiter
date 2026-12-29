@@ -23,11 +23,15 @@ use crate::logic::ledger::LedgerAccount;
 use crate::logic::packs;
 use crate::report::cause::Ran;
 use crate::report::cause::Standing;
+use crate::report::gate_run::BeforeGate;
 use crate::report::gate_run::GateRun;
 
 // The task whose record tells how long each program took and whether the
 // cache answered for it.
 const PROGRAMS: &str = "run_subprocess";
+
+// The task repairing, which only the plan before a fixing gate's holds.
+pub const REPAIRING: &str = "repair_units";
 
 // The gate run a plan made: the values its tasks left, and its record for what
 // only the run knows. A value missing means its task did not pass, and no
@@ -45,7 +49,6 @@ pub fn gate_run(
     let laws = left::<Vec<LawFindings>>(store)?;
     let ledger = left::<LedgerAccount>(store)?;
     let environments = left::<Environments>(store)?;
-    let cones = left::<Vec<UnitCone>>(store)?;
     // Unit by unit as the units stand, each unit's environment first, then
     // its checks in the order planned: its tools, then what its languages
     // hold it to.
@@ -55,26 +58,13 @@ pub fn gate_run(
         .into_iter()
         .map(|prepared| prepared.outcome)
         .collect();
-    let checked = ended(&planned.checks, &read.verdicts, record)?;
-    let standing = Standing::of(&planned.checks, &read.verdicts, cones, record);
+    let (checked, ran) = judged(store, record, before)?;
     let scope = left::<Scope>(store)?;
     let unasked = planned.unasked.iter().map(|check| UnaskedCheck {
         check: check.check.clone(),
         unit: check.unit.clone(),
         language: check.language.clone(),
     });
-    let ran = planned
-        .checks
-        .iter()
-        .zip(&checked)
-        .filter(|(_, outcome)| !outcome.warm)
-        .map(|(check, outcome)| Ran {
-            check: outcome.check.clone(),
-            unit: outcome.unit.clone(),
-            seconds: outcome.seconds,
-            cause: standing.cause(before, &check.subprocess.name),
-        })
-        .collect();
     outcomes.extend(checked);
     outcomes.sort_by_key(|outcome| place(&outcome.unit));
     let mut findings = dials.findings;
@@ -89,11 +79,59 @@ pub fn gate_run(
         ran,
         notes,
         unrun: planned.unrun,
-        asked: scope.path,
+        asked: scope,
         unasked: unasked.collect(),
         findings,
         ledger,
+        seconds: record.seconds,
+        slots: record.slots,
+        repairing: None,
     })
+}
+
+// What a fixing run did before the gate's plan, from the values and the
+// record of its own: the checks it ran, and the seconds its repairs took
+// apart from the rest it was waited for.
+pub fn before_gate(
+    store: &RunStore,
+    record: &RunReport,
+    before: Option<&Standing>,
+) -> Result<BeforeGate, String> {
+    let (_, ran) = judged(store, record, before)?;
+    let repairing = record.attempt(REPAIRING).map_or(0.0, TaskAttempt::seconds);
+    Ok(BeforeGate {
+        ran,
+        checking: (record.seconds - repairing).max(0.0),
+        repairing,
+    })
+}
+
+// How each check a plan ran ended, in the order planned, and each one whose
+// program ran with why it did, told against what the checks of the gate
+// before stood on.
+fn judged(
+    store: &RunStore,
+    record: &RunReport,
+    before: Option<&Standing>,
+) -> Result<(Vec<CheckOutcome>, Vec<Ran>), String> {
+    let planned = left::<PlannedChecks>(store)?;
+    let read = left::<ReadChecks>(store)?;
+    let cones = left::<Vec<UnitCone>>(store)?;
+    let outcomes = ended(&planned.checks, &read.verdicts, record)?;
+    let standing = Standing::of(&planned.checks, &read.verdicts, cones, record);
+    let ran = planned
+        .checks
+        .iter()
+        .zip(&outcomes)
+        .filter(|(_, outcome)| !outcome.warm)
+        .map(|(check, outcome)| Ran {
+            check: outcome.check.clone(),
+            unit: outcome.unit.clone(),
+            seconds: outcome.seconds,
+            cause: standing.cause(before, &check.subprocess.name),
+        })
+        .collect();
+    Ok((outcomes, ran))
 }
 
 fn left<T: DeserializeOwned + 'static>(store: &RunStore) -> Result<T, String> {

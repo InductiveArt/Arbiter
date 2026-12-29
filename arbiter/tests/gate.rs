@@ -24,11 +24,14 @@ use arbiter::domain::scope::Scope;
 use arbiter::domain::unit::Unit;
 use arbiter::domain::unrun_check::UnrunCheck;
 use arbiter::gate::plans::planned;
+use arbiter::gate::plans::REPAIRS;
+use arbiter::gate::run::run;
 use arbiter::gate::run::stood_before;
 use arbiter::logic::laws;
 use arbiter::logic::packs::graphed;
 use arbiter::report::dashboard;
 use arbiter::report::files;
+use arbiter::report::gate_run::BeforeGate;
 use arbiter::report::gate_run::GateRun;
 use arbiter::report::of_plan;
 use arbiter::tasks::listed;
@@ -387,7 +390,7 @@ fn a_call_with_an_option_its_command_is_not_taught_with_teaches_the_grammar_and_
         let (exit, taught, told) = called(words);
         assert_eq!(exit, Some(2), "{words:?} is no result");
         assert!(
-            taught.contains("gate [--fix] [--cold] [--slots <n>]"),
+            taught.contains("gate [--fix] [--cold] [--no-tests] [--slots <n>]"),
             "{words:?} is answered with the grammar: {taught}"
         );
         assert_eq!(
@@ -442,21 +445,15 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          leaves  FoundUnits\n  \
          limits  no time limit, one attempt, computed every run\n\
          \n\
-         list_regenerations\n  \
-         the program staging what a unit's contracts generate now, for each drift check a \
-         program repairs, unit by unit, as the gate runs the same check; a fixture is never \
-         regenerated, and it starts nothing\n  \
-         reads   Folder, FoundUnits, Environments\n  \
-         leaves  Vec<Subprocess>\n  \
-         limits  no time limit, one attempt, computed every run\n\
-         \n\
          repair_units\n  \
          every repair arbiter can make, one after another since each rewrites the folder the \
          next reads: the languages mend their own findings, the generated code differing from \
-         the code staged for it is written again from its contracts, then each tool that can \
-         repair what it finds does, unit by unit; a fixture is never repaired, and a repair \
-         that does not succeed is told, as is each file a program changed\n  \
-         reads   Folder, Place as where it works, FoundUnits, Vec<Ecosystem>, Environments, \
+         the code staged for it is written again from its contracts, then each check that did \
+         not pass is repaired by the program that can, as is each one in a unit a mending or a \
+         regeneration rewrote since it was checked; a check that passed starts nothing, a \
+         fixture is never repaired, and a repair that does not succeed is told, as is each \
+         file a program changed\n  \
+         reads   Folder, Place as where it works, FoundUnits, PlannedChecks, ReadChecks, \
          Vec<SubprocessExit>\n  \
          leaves  Repairs\n  \
          limits  no time limit, one attempt, computed every run\n\
@@ -509,13 +506,16 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          the unit where it has a line for them, the unit's input cone, and for a tool needing \
          it the environment prepared for the unit, and for the run of its tests the workers the \
          unit's entry states where the tool takes any, with the reader of what it prints and \
-         the program printing its root when it has them, then each program a language holds \
+         the program printing its root when it has them, and the program repairing what it \
+         finds when it can, then each program a language holds \
          a unit to what it must not drift from by, with the cone its result stands on, and a \
          note for each unit an ecosystem plans nothing in, a language cannot hold yet, whose \
          environment could not be prepared, whose tests are left unrun, or stating workers \
          its tool takes none of; of these the gate judges each check whose result stands on a \
-         file at or under the path it is asked about, and each other one the store keeps the \
-         result of, and leaves the rest unasked; it starts nothing\n  \
+         file at or under the path it is asked about, a unit's tests only where it is asked for \
+         tests, and each other one the store keeps the result of, and leaves the rest unasked; \
+         before repairing, only the checks a program repairs are planned; \
+         it starts nothing\n  \
          reads   Folder, FoundUnits, Vec<Ecosystem>, Vec<UnitCone>, Environments, Scope\n  \
          leaves  PlannedChecks\n  \
          limits  no time limit, one attempt, computed every run\n\
@@ -1528,7 +1528,7 @@ fn the_gate_tells_why_each_check_s_program_ran_against_the_gate_before() {
     let told = dashboard::told("gate", &third);
     let at = told
         .iter()
-        .position(|line| line.starts_with("gate: 7 checks ran, "))
+        .position(|line| line.starts_with("gate: 7 checks ran in "))
         .unwrap_or_else(|| panic!("the dashboard counts what ran: {told:?}"));
     let causes = &told[at + 1..at + 3];
     let tells = |cause: &str| causes.iter().any(|line| line.ends_with(cause));
@@ -1568,11 +1568,13 @@ fn a_gate_asked_about_a_path_judges_what_stands_on_it_and_what_the_store_answers
     }
     let plan = gate_plan();
     let runs = folder("runs");
-    let gate = |path: &str, cold: bool| {
+    let gate = |path: &str, cold: bool, without_tests: bool| {
         let mut seeds = seeded(&repository);
         seeds.put(&ecosystems).expect("the ecosystems encode");
         let scope = Scope {
             path: PathBuf::from(path),
+            without_tests,
+            only_repairable: false,
             store: (!cold).then(|| runs.clone()),
         };
         seeds.put(&scope).expect("the scope encodes");
@@ -1610,7 +1612,7 @@ fn a_gate_asked_about_a_path_judges_what_stands_on_it_and_what_the_store_answers
     let named =
         |units: &[&str]| -> Vec<String> { units.iter().map(|unit| unit.to_string()).collect() };
 
-    let first = gate("libs/b", false);
+    let first = gate("libs/b", false, false);
     assert_eq!(
         stood(&first),
         [named(&["libs/b"]), named(&[]), named(&["", "libs/a"])],
@@ -1628,7 +1630,7 @@ fn a_gate_asked_about_a_path_judges_what_stands_on_it_and_what_the_store_answers
         "{told:?}"
     );
 
-    let second = gate("libs/a", false);
+    let second = gate("libs/a", false, false);
     assert_eq!(
         stood(&second),
         [named(&["", "libs/a"]), named(&["libs/b"]), named(&[])],
@@ -1639,7 +1641,7 @@ fn a_gate_asked_about_a_path_judges_what_stands_on_it_and_what_the_store_answers
         "gate: clean — 9 checks, no findings",
         "two gates that judged every check between them say what one gate of the whole says"
     );
-    let whole = gate("", false);
+    let whole = gate("", false, false);
     assert_eq!(
         stood(&whole),
         [named(&[]), named(&["", "libs/a", "libs/b"]), named(&[])],
@@ -1652,11 +1654,11 @@ fn a_gate_asked_about_a_path_judges_what_stands_on_it_and_what_the_store_answers
     )
     .expect("the file is rewritten");
     assert_eq!(
-        stood(&gate("libs/a", false)),
+        stood(&gate("libs/a", false, false)),
         [named(&[]), named(&["", "libs/a"]), named(&["libs/b"])],
         "a file changed beyond the path leaves its checks unasked, never answered for"
     );
-    let after = gate("", false);
+    let after = gate("", false, false);
     assert_eq!(stood(&after)[0], named(&["libs/b"]));
     assert!(
         after.ran.iter().all(|ran| ran.cause.to_string()
@@ -1665,9 +1667,38 @@ fn a_gate_asked_about_a_path_judges_what_stands_on_it_and_what_the_store_answers
         after.ran
     );
     assert_eq!(
-        stood(&gate("libs/a", true)),
+        stood(&gate("libs/a", true, false)),
         [named(&["", "libs/a"]), named(&[]), named(&["libs/b"])],
         "a cold gate reads no store: it runs what it is asked for and answers for nothing else"
+    );
+
+    // Without tests: what is left unasked is each unit's tests, until a gate
+    // asked for them ran them.
+    fs::write(repository.join("libs/b/src/lib.rs"), "pub fn b() {}\n")
+        .and_then(|()| fs::write(repository.join("src/more.rs"), "pub fn more() {}\n"))
+        .expect("the files are written");
+    let checks = |run: &GateRun| -> Vec<String> {
+        run.unasked.iter().map(|unasked| unasked.named()).collect()
+    };
+    let quick = gate("", false, true);
+    assert_eq!(checks(&quick), ["test_rust in ."]);
+    assert_eq!(
+        dashboard::verdict("gate", &quick, None),
+        "gate: clean without tests — 8 checks, no findings; not judged: 1 checks running tests"
+    );
+    let full = gate("", false, false);
+    assert_eq!(
+        full.ran
+            .iter()
+            .map(|ran| ran.check.as_str())
+            .collect::<Vec<_>>(),
+        ["test_rust"],
+        "the next gate runs the tests alone: the rest it finds kept"
+    );
+    assert_eq!(
+        dashboard::verdict("gate", &gate("", false, true), None),
+        "gate: clean — 9 checks, no findings",
+        "tests whose result is kept are answered for, so nothing is left to leave out"
     );
     let _ = fs::remove_dir_all(&repository);
     let _ = fs::remove_dir_all(&runs);
@@ -1785,6 +1816,17 @@ fn a_fixing_run_repairs_one_thing_at_a_time_before_the_gate_and_a_failed_repair_
             ),
             ("libs/a/Cargo.toml", "[package]\nname = \"a\"\n"),
             ("libs/a/src/lib.rs", "pub fn a() {}\n"),
+            ("libs/clean/Cargo.toml", "[package]\nname = \"clean\"\n"),
+            ("libs/clean/src/lib.rs", "pub fn clean() {}\n"),
+            ("libs/clean/formatted", ""),
+            ("libs/clean/linted", ""),
+            ("libs/mended/Cargo.toml", "[package]\nname = \"mended\"\n"),
+            (
+                "libs/mended/src/lib.rs",
+                "use std::{fmt, io};\n\npub fn one(_: &dyn fmt::Debug, _: io::ErrorKind) {}\n",
+            ),
+            ("libs/mended/formatted", ""),
+            ("libs/mended/linted", ""),
             (
                 "tests/fixture/Cargo.toml",
                 "[package]\nname = \"fixture\"\n",
@@ -1800,11 +1842,20 @@ fn a_fixing_run_repairs_one_thing_at_a_time_before_the_gate_and_a_failed_repair_
         .iter_mut()
         .flat_map(|ecosystem| ecosystem.tools.iter_mut())
     {
-        let repair = match tool.name.as_str() {
-            "format_rust" => format!("echo format $(pwd -P) >> {}", order.display()),
-            "lint_rust" => format!(
-                "echo lint $(pwd -P) >> {}; echo broken; exit 3",
-                order.display()
+        let (check, repair) = match tool.name.as_str() {
+            "format_rust" => (
+                "test -e formatted",
+                format!(
+                    "echo format $(pwd -P) >> {}; touch formatted",
+                    order.display()
+                ),
+            ),
+            "lint_rust" => (
+                "test -e linted",
+                format!(
+                    "echo lint $(pwd -P) >> {}; touch linted; echo broken; exit 3",
+                    order.display()
+                ),
             ),
             "test_rust" => {
                 tool.run = vec!["true".to_string()];
@@ -1812,7 +1863,7 @@ fn a_fixing_run_repairs_one_thing_at_a_time_before_the_gate_and_a_failed_repair_
             }
             _ => continue,
         };
-        tool.run = vec!["true".to_string()];
+        tool.run = shell(check.to_string());
         tool.fix = Some(shell(repair));
         tool.findings = None;
     }
@@ -1821,18 +1872,17 @@ fn a_fixing_run_repairs_one_thing_at_a_time_before_the_gate_and_a_failed_repair_
         seeds.put(&ecosystems).expect("the ecosystems encode");
         seeds
     };
-    let repair = fanned(
-        "repair",
-        &[
-            "find_units",
-            "list_regenerations",
-            "run_subprocess",
-            "repair_units",
-        ],
-    );
+    let repair = fanned("repair", &REPAIRS);
+    let mut repairable = seeds();
+    repairable
+        .put(&Scope {
+            only_repairable: true,
+            ..Scope::default()
+        })
+        .expect("the scope encodes");
 
     let (record, store) = runner()
-        .run(&repair, seeds(), &runs)
+        .run(&repair, repairable, &runs)
         .expect("the repairs are run");
 
     assert_eq!(*record.outcome(), RunRecord::passed());
@@ -1845,14 +1895,27 @@ fn a_fixing_run_repairs_one_thing_at_a_time_before_the_gate_and_a_failed_repair_
             .collect::<Vec<_>>(),
         [
             format!("format {here}"),
-            format!("lint {here}"),
             format!("format {here}/libs/a"),
+            format!("format {here}/libs/mended"),
+            format!("lint {here}"),
             format!("lint {here}/libs/a"),
+            format!("lint {here}/libs/mended"),
         ],
-        "one at a time, unit by unit, each unit's tools in the order its record writes them"
+        "one at a time, in the order the checks are planned: each that did not pass, and each \
+         of a unit mended since; a unit whose checks passed starts nothing"
     );
     let repairs = store.get::<Repairs>().expect("the repairs are told");
-    assert_eq!(repairs.notes, ["src/lib.rs split to one use per line"]);
+    assert_eq!(
+        repairs.notes,
+        [
+            "libs/mended/src/lib.rs split to one use per line",
+            "src/lib.rs split to one use per line",
+            "format_rust changed formatted (new)",
+            "format_rust changed libs/a/formatted (new)",
+            "lint_rust changed linted (new)",
+            "lint_rust changed libs/a/linted (new)",
+        ]
+    );
     assert!(fs::read_to_string(repository.join("src/lib.rs"))
         .expect("readable")
         .starts_with("use std::fmt;\nuse std::io;\n"));
@@ -1873,16 +1936,26 @@ fn a_fixing_run_repairs_one_thing_at_a_time_before_the_gate_and_a_failed_repair_
             .collect::<Vec<_>>(),
         [
             ("lint_rust", "", "broken\n"),
-            ("lint_rust", "libs/a", "broken\n")
+            ("lint_rust", "libs/a", "broken\n"),
+            ("lint_rust", "libs/mended", "broken\n")
         ]
     );
 
+    let before = BeforeGate {
+        repairing: 24.3,
+        ..of_plan::before_gate(&store, &record, None).expect("every value is left")
+    };
+    assert_eq!(
+        before.ran.len(),
+        8,
+        "the format and the lint of each of the four units"
+    );
     let (record, store) = runner()
         .run(&gate_plan(), seeds(), &runs)
         .expect("the gate is run");
     let run = of_plan::gate_run(&store, &record, None)
         .expect("every value is left")
-        .repaired(repairs);
+        .repaired(before, repairs);
 
     assert_eq!(
         run.outcomes
@@ -1901,16 +1974,111 @@ fn a_fixing_run_repairs_one_thing_at_a_time_before_the_gate_and_a_failed_repair_
             ("format_rust", "libs/a", true, ""),
             ("lint_rust", "libs/a", false, "broken\n"),
             ("test_rust", "libs/a", true, ""),
+            ("format_rust", "libs/clean", true, ""),
+            ("lint_rust", "libs/clean", true, ""),
+            ("test_rust", "libs/clean", true, ""),
+            ("format_rust", "libs/mended", true, ""),
+            ("lint_rust", "libs/mended", false, "broken\n"),
+            ("test_rust", "libs/mended", true, ""),
         ],
         "the failed repair stands for its check, which passed on the repaired files"
     );
     assert_eq!(
         run.notes.last().map(String::as_str),
-        Some("src/lib.rs split to one use per line"),
+        Some("lint_rust changed libs/a/linted (new)"),
         "the repairs' notes follow the gate's own"
+    );
+    let told = dashboard::told("gate", &run);
+    assert!(
+        told.iter().any(|line| line.contains(" checks ran in ")
+            && line.ends_with(", after 24.3 s of fixes, because")),
+        "the time the repairs were waited for is told with the gate's: {told:?}"
     );
     let _ = fs::remove_dir_all(&repository);
     let _ = fs::remove_dir_all(&runs);
+}
+
+#[test]
+fn a_fixing_gate_repairs_only_what_its_checks_found_and_counts_those_checks_as_its_own() {
+    let manifest = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+    };
+    // The lock as cargo writes it: it would rewrite any other, and the unit
+    // would have changed.
+    let lock = |name: &str| {
+        format!(
+            "# This file is automatically @generated by Cargo.\n\
+             # It is not intended for manual editing.\n\
+             version = 4\n\n[[package]]\nname = \"{name}\"\nversion = \"0.1.0\"\n"
+        )
+    };
+    let repository = repository(
+        "check-first",
+        &[
+            ("libs/a/Cargo.lock", &lock("a")),
+            ("libs/b/Cargo.lock", &lock("b")),
+            ("libs/a/Cargo.toml", &manifest("a")),
+            ("libs/a/src/lib.rs", "pub fn a( ) {}\n"),
+            ("libs/b/Cargo.toml", &manifest("b")),
+            ("libs/b/src/lib.rs", "pub fn b() {}\n"),
+        ],
+    );
+    let fixing = || {
+        let asked = Scope {
+            without_tests: true,
+            ..Scope::default()
+        };
+        let none = Environments::default();
+        run(&repository, asked, &none, true, false, runner()).expect("the gate is run")
+    };
+    let ran = |gate: &GateRun| -> Vec<String> {
+        let ran = gate.ran.iter();
+        ran.map(|ran| format!("{} in {}: {}", ran.check, ran.unit.display(), ran.cause))
+            .collect()
+    };
+    let changed = |gate: &GateRun| -> Vec<String> {
+        let notes = gate.notes.iter().filter(|note| note.contains(" changed "));
+        notes.cloned().collect()
+    };
+
+    let first = fixing();
+    assert_eq!(changed(&first), ["format_rust changed libs/a/src/lib.rs"]);
+    assert_eq!(first.failed(), 0, "what was found is repaired");
+    assert!(first.repairing.is_some_and(|seconds| seconds > 0.0));
+    assert_eq!(
+        ran(&first),
+        [
+            "format_rust in libs/a: no gate before planned it",
+            "format_rust in libs/b: no gate before planned it",
+            "lint_rust in libs/a: no gate before planned it",
+            "lint_rust in libs/b: no gate before planned it",
+            "format_rust in libs/a: no gate before planned it",
+            "lint_rust in libs/a: no gate before planned it",
+        ],
+        "each check once, and again where a repair changed its unit"
+    );
+    assert!(
+        first.outcomes.iter().all(|outcome| !outcome.warm),
+        "a check this gate ran before repairing is no stored one"
+    );
+
+    let second = fixing();
+    assert_eq!(changed(&second), [""; 0]);
+    assert_eq!(ran(&second), [""; 0], "nothing moved, so nothing starts");
+
+    fs::write(repository.join("libs/b/src/lib.rs"), "pub fn c() {}\n")
+        .expect("the file is rewritten");
+    let third = fixing();
+    assert_eq!(changed(&third), [""; 0], "clean code is not repaired");
+    assert_eq!(
+        ran(&third),
+        [
+            "format_rust in libs/b: libs/b/src/lib.rs changed",
+            "lint_rust in libs/b: libs/b/src/lib.rs changed",
+        ],
+        "each check runs once, told against the gate before and not this one's own repairs"
+    );
+    let _ = fs::remove_dir_all(&repository);
 }
 
 #[test]

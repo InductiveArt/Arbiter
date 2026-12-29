@@ -17,6 +17,7 @@ use crate::domain::folder::Folder;
 use crate::domain::found_units::FoundUnits;
 use crate::domain::github_annotations::read_github_annotations;
 use crate::domain::github_annotations::rendered_annotations;
+use crate::domain::planned_checks::with_exits;
 use crate::domain::planned_checks::PlannedChecks;
 use crate::domain::read_checks::CheckVerdict;
 use crate::domain::read_checks::ReadChecks;
@@ -56,26 +57,18 @@ fn read_checks(
     checks: &[UnitCheck],
     exits: &[SubprocessExit],
 ) -> Result<ReadChecks, TaskFailure> {
-    let listed: usize = checks.iter().map(|check| check.subprocesses().len()).sum();
-    if exits.len() != listed {
-        return Err(TaskFailure::from(format!(
-            "the checks list {listed} programs, and the exits of {} were handed",
-            exits.len()
-        )));
-    }
     // A program replayed from where another copy stands printed its paths
     // from there.
     let here = resolved(&folder.path)?;
     let exits: Vec<SubprocessExit> = exits.iter().map(|exit| exit.told_at(&here)).collect();
-    let mut exits = exits.iter();
+    let ended = with_exits(checks, &exits).map_err(TaskFailure::from)?;
     let mut read = ReadChecks {
         verdicts: Vec::with_capacity(checks.len()),
         findings: Vec::new(),
     };
     let mut unread: Vec<&str> = Vec::new();
-    for check in checks {
-        let ran: Vec<&SubprocessExit> = exits.by_ref().take(check.subprocesses().len()).collect();
-        match read_check(folder, found, check, &ran) {
+    for (check, ran) in ended {
+        match read_check(folder, found, check, ran) {
             Ok((verdict, found)) => {
                 read.verdicts.push(verdict);
                 read.findings.extend(found);
@@ -107,7 +100,7 @@ fn read_check(
     folder: &Folder,
     found: &FoundUnits,
     check: &UnitCheck,
-    ran: &[&SubprocessExit],
+    ran: &[SubprocessExit],
 ) -> Result<(CheckVerdict, Vec<Finding>), TaskFailure> {
     let Some((exit, rest)) = ran.split_first() else {
         return Err(TaskFailure::from("no exit was handed for it"));
@@ -118,8 +111,7 @@ fn read_check(
             reader: Reader::CargoJson,
             root,
         }) => {
-            let found =
-                cargo_findings(folder, check, root.as_deref(), exit, rest.first().copied())?;
+            let found = cargo_findings(folder, check, root.as_deref(), exit, rest.first())?;
             let printed = format!("{}{}", rendered(&exit.stdout), exit.stderr);
             Ok((exited(exit, printed), found))
         }
@@ -350,6 +342,7 @@ mod tests {
                 reader: Reader::CargoJson,
                 root: Some(Box::new(program(&format!("root of {name}"), at))),
             }),
+            repair: None,
         }
     }
 
@@ -374,6 +367,7 @@ mod tests {
             subprocess: program(&format!("stale-generated in {unit}"), Path::new(unit)),
             cone: None,
             reading: Some(CheckReading::GeneratedCode),
+            repair: None,
         }
     }
 

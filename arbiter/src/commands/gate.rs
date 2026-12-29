@@ -4,6 +4,7 @@ use std::thread;
 
 use task_runner::execution::runner::Runner;
 
+use crate::domain::scope::Scope;
 use crate::gate;
 use crate::gate::preflight::preflight;
 use crate::gate::preflight::unheld;
@@ -20,11 +21,12 @@ fn sparing_one(cores: usize) -> usize {
 }
 
 // What a call of the gate asks for: repairs first, no stored result read,
-// how many checks may run at once when the call says, and the folder.
+// the units' tests left out, how many checks may run at once when the call says, and the folder.
 #[derive(Debug, PartialEq)]
 struct Asked {
     fixing: bool,
     cold: bool,
+    without_tests: bool,
     slots: Option<usize>,
     folder: String,
 }
@@ -35,6 +37,7 @@ fn asked(words: &[String]) -> Result<Asked, String> {
     let mut asked = Asked {
         fixing: false,
         cold: false,
+        without_tests: false,
         slots: None,
         folder: ".".to_string(),
     };
@@ -44,6 +47,7 @@ fn asked(words: &[String]) -> Result<Asked, String> {
         match word {
             "--fix" => asked.fixing = true,
             "--cold" => asked.cold = true,
+            "--no-tests" => asked.without_tests = true,
             "--slots" => {
                 let slots = words.next().and_then(|slots| slots.parse().ok());
                 asked.slots = Some(
@@ -68,6 +72,7 @@ pub fn run(arguments: &[String]) -> ExitCode {
         let Asked {
             fixing,
             cold,
+            without_tests,
             slots,
             folder: asked,
         } = match asked(&arguments[1..]) {
@@ -113,7 +118,12 @@ pub fn run(arguments: &[String]) -> ExitCode {
             .sharing_slots(home().join("slots"));
         let cores = thread::available_parallelism().map_or(1, NonZeroUsize::get);
         let runner = runner.slots(slots.unwrap_or_else(|| sparing_one(cores)));
-        let run = match gate::run::run(&root, &path, &environments, fixing, cold, runner) {
+        let asked = Scope {
+            path,
+            without_tests,
+            ..Scope::default()
+        };
+        let run = match gate::run::run(&root, asked, &environments, fixing, cold, runner) {
             Ok(run) => run,
             Err(reason) => return told(command, &reason),
         };
@@ -175,16 +185,25 @@ mod tests {
             Ok(Asked {
                 fixing: false,
                 cold: false,
+                without_tests: false,
                 slots: None,
                 folder: ".".to_string(),
             }),
             "a bare call gates here, a check a core"
         );
         assert_eq!(
-            asked(&call(&["--slots", "7", "--fix", "repo", "--cold"])),
+            asked(&call(&[
+                "--slots",
+                "7",
+                "--fix",
+                "repo",
+                "--no-tests",
+                "--cold"
+            ])),
             Ok(Asked {
                 fixing: true,
                 cold: true,
+                without_tests: true,
                 slots: Some(7),
                 folder: "repo".to_string(),
             }),

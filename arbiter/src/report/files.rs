@@ -68,13 +68,13 @@ pub fn report(outcomes: &[CheckOutcome], findings: &[Finding]) -> String {
     report
 }
 
-// One section naming each check the gate left unasked, under the path they
-// lie beyond. Nothing where the gate judged every check.
+// One section naming each check the gate left unasked, under what it was
+// not asked for. Nothing where the gate judged every check.
 fn unasked(run: &GateRun) -> String {
     if run.unasked.is_empty() {
         return String::new();
     }
-    let mut told = format!("\n## not judged: beyond {}\n\n", run.asked.display());
+    let mut told = format!("\n## not judged: {}\n\n", run.asked.left_out());
     for unasked in &run.unasked {
         told.push_str(&unasked.named());
         told.push('\n');
