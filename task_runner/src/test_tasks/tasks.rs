@@ -51,6 +51,7 @@ use crate::test_tasks::values::Told;
 use crate::test_tasks::values::Tools;
 use crate::test_tasks::values::Total;
 use crate::test_tasks::values::Turns;
+use crate::test_tasks::values::TurnsTold;
 use crate::test_tasks::values::Undone;
 use crate::test_tasks::values::Unsummed;
 use crate::test_tasks::values::Variable;
@@ -286,7 +287,8 @@ pub fn answer() -> Task {
 // Runs a five second command with a tenth of a second allowed.
 pub fn sleeper() -> Task {
     Task::new("sleeper", |context: &mut TaskContext, _: In<Root>| {
-        context.command(Command::new("sleep").arg("5"))?;
+        let printed = context.dir().join("printed");
+        context.command(Command::new("sleep").arg("5"), &printed)?;
         Ok::<Slept, TaskFailure>(Slept)
     })
     .within(Duration::from_millis(100))
@@ -309,6 +311,20 @@ pub fn looper() -> Task {
             taken += 1;
         }
         Ok::<Turns, TaskFailure>(Turns { taken })
+    })
+    .within(Duration::from_millis(50))
+}
+
+// Checks in as the looper does, with fifty milliseconds allowed, and tells
+// the turns it took once told to stop instead of failing.
+pub fn answerer() -> Task {
+    Task::new("answerer", |context: &mut TaskContext, _: In<Root>| {
+        let mut taken = 0;
+        while context.checkpoint().is_ok() && taken < 300 {
+            thread::sleep(Duration::from_millis(10));
+            taken += 1;
+        }
+        Ok::<TurnsTold, TaskFailure>(TurnsTold { taken })
     })
     .within(Duration::from_millis(50))
 }
@@ -495,6 +511,7 @@ pub fn listed() -> Vec<Task> {
         never(),
         answer(),
         sleeper(),
+        answerer(),
         quick(),
         looper(),
         deaf(),

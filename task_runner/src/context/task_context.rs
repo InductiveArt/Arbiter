@@ -1,12 +1,11 @@
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 use std::process::Output;
 use std::process::Stdio;
 use std::thread;
-use std::thread::JoinHandle;
 use std::time::Duration;
 use std::time::Instant;
 use std::time::SystemTime;
@@ -22,8 +21,16 @@ use crate::kernel::child::reap;
 use crate::kernel::clock::nanos;
 use crate::kernel::clock::thread_cpu;
 use crate::kernel::clock::unix_nanos;
+use crate::kernel::printed::STDERR_FILE;
+use crate::kernel::printed::STDOUT_FILE;
+use crate::kernel::pump::Pump;
 use crate::kernel::signal::terminated;
 use crate::record::task_failure::TaskFailure;
+
+// How often a running child is looked at, and how long the pipes of one that
+// was stopped are given to close.
+const TURN: Duration = Duration::from_millis(5);
+const DRAIN: Duration = Duration::from_millis(250);
 
 // What a body writes through, for its attempt or for one of its substeps:
 // notes and measures on its own record, substeps each measured and nested
@@ -91,9 +98,17 @@ impl TaskContext {
     // Runs the command to its end, or kills it the moment the attempt is told
     // to stop, so a child never outlives the attempt that spawned it. The child
     // is reaped with its account, recorded on this context whichever way it
-    // ended. Both pipes are drained as it runs, so a talkative child never
-    // stalls.
-    pub fn command(&mut self, command: &mut Command) -> Result<Output, TaskFailure> {
+    // ended. What it prints is written as it prints it, each stream to a file
+    // of the folder given, so it is there to read while the child runs and
+    // however it ends.
+    pub fn command(
+        &mut self,
+        command: &mut Command,
+        printed: &Path,
+    ) -> Result<Output, TaskFailure> {
+        fs::create_dir_all(printed).map_err(|error| {
+            TaskFailure::from(format!("{} could not be made: {error}", printed.display()))
+        })?;
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
         let program = command.get_program().to_string_lossy().into_owned();
         let args: Vec<String> = command
@@ -104,14 +119,15 @@ impl TaskContext {
         let mut child = command.spawn().map_err(|error| {
             TaskFailure::from(format!("{program} could not be started: {error}"))
         })?;
-        let stdout = drained(child.stdout.take());
-        let stderr = drained(child.stderr.take());
+        let files = [printed.join(STDOUT_FILE), printed.join(STDERR_FILE)];
+        let stdout = Pump::new(child.stdout.take(), files[0].clone(), u64::MAX);
+        let stderr = Pump::new(child.stderr.take(), files[1].clone(), u64::MAX);
         let mut stopped: Option<TaskFailure> = None;
         let reaped = loop {
             match reap(&mut child, false) {
                 Ok(Some(reaped)) => break reaped,
                 Ok(None) => match self.checkpoint() {
-                    Ok(()) => thread::sleep(Duration::from_millis(5)),
+                    Ok(()) => thread::sleep(TURN),
                     Err(failure) => {
                         let _ = child.kill();
                         stopped = Some(failure);
@@ -125,30 +141,56 @@ impl TaskContext {
                 Err(error) => return Err(TaskFailure::from(error.to_string())),
             }
         };
-        let stdout = stdout.join().unwrap_or_default();
-        let stderr = stderr.join().unwrap_or_default();
+        let stdout = self.drained(&stdout);
+        let stderr = self.drained(&stderr);
+        // The request to stop reaches the child too, and may end it before
+        // this attempt next looks.
+        let stopped = stopped.or_else(|| self.checkpoint().err());
         self.processes.push(ProcessRecord {
-            program,
+            program: program.clone(),
             args,
             wall_nanos: nanos(begun.elapsed()),
             startup_nanos: None,
             exit_code: reaped.exit_code,
             signal: reaped.signal,
             killed: stopped.is_some(),
-            stdout_bytes: stdout.len() as u64,
-            stdout_kept: stdout.len() as u64,
-            stderr_bytes: stderr.len() as u64,
-            stderr_kept: stderr.len() as u64,
+            stdout_bytes: stdout.0,
+            stdout_kept: stdout.1,
+            stderr_bytes: stderr.0,
+            stderr_kept: stderr.1,
             usage: Some(reaped.usage),
         });
         if let Some(failure) = stopped {
             return Err(failure);
         }
+        let read = |file: &Path, (seen, kept): (u64, u64)| match fs::read(file) {
+            Ok(bytes) if seen == kept => Ok(bytes),
+            Ok(_) => Err(TaskFailure::from(format!(
+                "{} holds {kept} of the {seen} bytes {program} printed",
+                file.display()
+            ))),
+            Err(error) => Err(TaskFailure::from(format!(
+                "what {program} printed could not be read from {}: {error}",
+                file.display()
+            ))),
+        };
         Ok(Output {
             status: reaped.status,
-            stdout,
-            stderr,
+            stdout: read(&files[0], stdout)?,
+            stderr: read(&files[1], stderr)?,
         })
+    }
+
+    // What a child that ended wrote to one pipe and what was kept of it. A
+    // process it left behind holds the pipe open, and is waited for until the
+    // attempt is told to stop.
+    fn drained(&self, pump: &Pump) -> (u64, u64) {
+        while self.checkpoint().is_ok() {
+            if let Some(counts) = pump.closed(TURN) {
+                return counts;
+            }
+        }
+        pump.finish(DRAIN)
     }
 
     // A failing substep is recorded and its failure still returned, so the
@@ -223,20 +265,12 @@ impl TaskContext {
     }
 }
 
-fn drained(pipe: Option<impl Read + Send + 'static>) -> JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_end(&mut bytes);
-        }
-        bytes
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use std::env;
+    use std::fs;
     use std::hint::black_box;
+    use std::path::PathBuf;
     use std::process::Command;
     use std::thread;
     use std::time::Duration;
@@ -257,6 +291,11 @@ mod tests {
             StopToken::new(),
             env::temp_dir(),
         )
+    }
+
+    // A folder of its own per test for what a command prints.
+    fn printed() -> PathBuf {
+        env::temp_dir().join(format!("task-runner-printed-{}", RunId::next()))
     }
 
     #[test]
@@ -378,7 +417,7 @@ mod tests {
         context.note("noted");
         context.measure("files", 3.0);
         context
-            .command(Command::new("echo").arg("hi"))
+            .command(Command::new("echo").arg("hi"), &printed())
             .expect("echo runs");
         context
             .substep("clippy", |_| Ok::<(), TaskFailure>(()))
@@ -415,7 +454,7 @@ mod tests {
     fn a_command_runs_to_its_end_with_its_output_read() {
         let mut context = context("gate/tools");
         let output = context
-            .command(Command::new("echo").arg("hi"))
+            .command(Command::new("echo").arg("hi"), &printed())
             .expect("echo runs");
         assert!(output.status.success());
         assert_eq!(String::from_utf8_lossy(&output.stdout), "hi\n");
@@ -425,7 +464,7 @@ mod tests {
     fn a_command_whose_program_cannot_be_started_fails_naming_the_program() {
         let mut context = context("gate/tools");
         let failed = context
-            .command(&mut Command::new("task-runner-no-such-program"))
+            .command(&mut Command::new("task-runner-no-such-program"), &printed())
             .expect_err("nothing ran");
         assert!(
             failed
@@ -440,7 +479,7 @@ mod tests {
     fn a_command_s_account_is_recorded_on_the_context_that_ran_it() {
         let mut context = context("gate/tools");
         context
-            .command(Command::new("echo").arg("hi"))
+            .command(Command::new("echo").arg("hi"), &printed())
             .expect("echo runs");
         let attempt = context.finished(RunRecord::passed());
         assert_eq!(attempt.resources().processes.len(), 1);
@@ -460,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn a_command_is_killed_once_the_attempt_is_told_to_stop() {
+    fn a_command_is_killed_once_the_attempt_is_told_to_stop_and_what_it_printed_is_kept() {
         let token = StopToken::new();
         let mut context = TaskContext::new(
             TaskAttemptId::new(RunId::next(), "gate/tools", 1),
@@ -468,11 +507,15 @@ mod tests {
             env::temp_dir(),
         );
         thread::spawn(move || {
-            thread::sleep(Duration::from_millis(50));
+            thread::sleep(Duration::from_millis(200));
             token.stop();
         });
         let begun = Instant::now();
-        let result = context.command(Command::new("sleep").arg("5"));
+        let folder = printed();
+        let result = context.command(
+            Command::new("sh").args(["-c", "echo began; echo waiting >&2; sleep 5"]),
+            &folder,
+        );
         assert_eq!(
             result.err().map(|failure| failure.reason),
             Some("cancelled".to_string())
@@ -486,5 +529,13 @@ mod tests {
         assert!(child.killed);
         assert_eq!(child.exit_code, None);
         assert_eq!(child.signal, Some(9));
+        assert_eq!((child.stdout_kept, child.stderr_kept), (6, 8));
+        let read = |file: &str| fs::read_to_string(folder.join(file)).expect("it is on disk");
+        assert_eq!(
+            (read("stdout").as_str(), read("stderr").as_str()),
+            ("began\n", "waiting\n"),
+            "what it printed before it was stopped is kept, a process it left holding the pipes"
+        );
+        let _ = fs::remove_dir_all(&folder);
     }
 }

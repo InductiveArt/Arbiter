@@ -6,12 +6,17 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
+use std::process::Stdio;
+use std::thread;
 use std::time::Duration;
+use std::time::Instant;
 
 use task_runner::context::task_context::TaskContext;
 use task_runner::declaration::pull::At;
 use task_runner::declaration::pull::In;
 use task_runner::declaration::task::Task;
+use task_runner::kernel::printed::STDERR_FILE;
+use task_runner::kernel::printed::STDOUT_FILE;
 use task_runner::record::task_failure::TaskFailure;
 
 use crate::digest::Digest;
@@ -25,6 +30,17 @@ use crate::subprocess::STAGED;
 use crate::toolchains::command;
 use crate::toolchains::lend;
 
+// The folders, in the one kept for a run, holding what its program, its setup
+// and its teardown print.
+const PROGRAM: &str = "output";
+const SETUP: &str = "setup";
+const TEARDOWN: &str = "teardown";
+
+// How long a program told to stop has its system torn down for, and how long
+// the run asking it to stop allows for that and for telling what it printed.
+const TEARDOWN_ONCE_STOPPED: Duration = Duration::from_secs(20);
+pub const STOP_GRACE: Duration = Duration::from_secs(30);
+
 pub fn run_subprocess_task() -> Task {
     Task::new(
         "run_subprocess",
@@ -36,22 +52,58 @@ pub fn run_subprocess_task() -> Task {
     .cached_when(SubprocessExit::exited_with_zero)
     .line(
         "starts one program in its folder where the repository stands, the configs it is \
-         handed written in its own folder, keeps all it prints and tells how it ended, with \
-         every file it left in the staging folder it was handed; an exit other than 0 is told, \
-         never failed, and only an exit with 0 is taken from the cache, wherever the \
-         repository stood when the program ran",
+         handed written in its own folder, keeps all it prints as it prints it and tells how it \
+         ended, with every file it left in the staging folder it was handed; an exit other than \
+         0 is told, never failed, as is one stopped before it ended, and only an exit with 0 is \
+         taken from the cache, wherever the repository stood when the program ran",
     )
 }
 
 // The program run with what it is handed and all it prints kept in the
-// attempt's own folder.
+// attempt's own folder. A run told to stop still tells its program's exit:
+// stopped before it ended, with all it had printed.
 fn run_subprocess(
     context: &mut TaskContext,
     subprocess: &Subprocess,
     place: &Place,
 ) -> Result<SubprocessExit, TaskFailure> {
     let kept = context.dir().to_path_buf();
-    run_subprocess_in(context, subprocess, place, &kept)
+    let begun = Instant::now();
+    run_subprocess_in(context, subprocess, place, &kept).or_else(|failure| {
+        if context.checkpoint().is_ok() {
+            return Err(failure);
+        }
+        let exit = stopped(subprocess, place, &kept, begun.elapsed());
+        context.note(format!("ended: {}", exit.ended(&subprocess.program)));
+        Ok(exit)
+    })
+}
+
+// The exit of a run told to stop, read from what its program had printed, or
+// from what its setup had where the program had not begun.
+fn stopped(subprocess: &Subprocess, place: &Place, kept: &Path, ran: Duration) -> SubprocessExit {
+    let printed = |phase: &str, file: &str| {
+        let bytes = fs::read(kept.join(phase).join(file)).unwrap_or_default();
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let read = |phase: &str| SubprocessExit {
+        code: None,
+        signal: None,
+        stdout: printed(phase, STDOUT_FILE),
+        stderr: printed(phase, STDERR_FILE),
+        staged: Vec::new(),
+        repository: fs::canonicalize(&place.repository)
+            .unwrap_or_else(|_| place.repository.clone()),
+        stopped_after: Some(ran),
+    };
+    match subprocess.setup.first() {
+        Some(setup) if !kept.join(PROGRAM).exists() => SubprocessExit {
+            stdout: String::new(),
+            stderr: told(SETUP, setup, &read(SETUP)),
+            ..read(SETUP)
+        },
+        _ => read(PROGRAM),
+    }
 }
 
 // Where a program and what runs around it start on this machine: the folder,
@@ -109,13 +161,20 @@ pub fn run_subprocess_in(
         let file = kept.join("handed");
         fs::write(&file, "").map_err(|error| unwritten(&file, &error))?;
         variables.insert(HANDED.to_string(), file.to_string_lossy().to_string());
-        let ended = phase(context, &stand, program, words, &variables)
-            .inspect_err(|_| torn_down_unheld(&stand, &subprocess.teardown, &variables))?;
+        let ended = phase(
+            context,
+            &stand,
+            program,
+            words,
+            &variables,
+            &kept.join(SETUP),
+        )
+        .inspect_err(|_| torn_down_unheld(&stand, &subprocess.teardown, &variables))?;
         variables.remove(HANDED);
         let written = fs::read_to_string(&file).map_err(|error| unread(&file, &error))?;
         fs::remove_file(&file).map_err(|error| unwritten(&file, &error))?;
         if !ended.exited_with_zero() {
-            beside.push(told("setup", program, &ended));
+            beside.push(told(SETUP, program, &ended));
             failed = Some((ended.code, ended.signal));
         } else {
             match handed_variables(&written) {
@@ -137,16 +196,27 @@ pub fn run_subprocess_in(
                 .map_err(TaskFailure::from)?;
             lend(&mut command, &subprocess.starts).map_err(TaskFailure::from)?;
             command.args(&arguments).envs(&variables);
-            let finished = context.command(&mut command).inspect_err(|_| {
+            let output = kept.join(PROGRAM);
+            for stream in [STDOUT_FILE, STDERR_FILE] {
+                context.note(format!("{stream}: {}", output.join(stream).display()));
+            }
+            let finished = context.command(&mut command, &output).inspect_err(|_| {
                 torn_down_unheld(&stand, &subprocess.teardown, &variables);
             })?;
             Some(finished)
         }
     };
     if let Some((program, words)) = subprocess.teardown.split_first() {
-        let ended = phase(context, &stand, program, words, &variables)?;
+        let ended = phase(
+            context,
+            &stand,
+            program,
+            words,
+            &variables,
+            &kept.join(TEARDOWN),
+        )?;
         if !ended.exited_with_zero() {
-            beside.push(told("teardown", program, &ended));
+            beside.push(told(TEARDOWN, program, &ended));
             failed = failed.or(Some((ended.code, ended.signal)));
         }
     }
@@ -168,10 +238,6 @@ pub fn run_subprocess_in(
     for told in beside {
         stderr.extend(told.into_bytes());
     }
-    let output = kept.join("output");
-    fs::create_dir_all(&output).map_err(|error| unwritten(&output, &error))?;
-    keep(context, &output.join("stdout"), "stdout", &stdout)?;
-    keep(context, &output.join("stderr"), "stderr", &stderr)?;
     let staged = if subprocess.stages() {
         let folder = staging_folder(kept);
         staged_files(&folder, &folder).map_err(|error| unread(&folder, &error))?
@@ -185,23 +251,26 @@ pub fn run_subprocess_in(
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
         staged,
         repository: stand.repository,
+        stopped_after: None,
     };
     context.note(format!("ended: {}", exit.ended(&subprocess.program)));
     Ok(exit)
 }
 
 // The setup or the teardown started where the program is, with the
-// variables given, and how it ended with all it printed.
+// variables given, and how it ended with all it printed, kept in the folder
+// given.
 fn phase(
     context: &mut TaskContext,
     stand: &Stand,
     program: &str,
     words: &[String],
     variables: &BTreeMap<String, String>,
+    printed: &Path,
 ) -> Result<SubprocessExit, TaskFailure> {
     let mut command = stand.command(program).map_err(TaskFailure::from)?;
     command.args(words).envs(variables);
-    let finished = context.command(&mut command)?;
+    let finished = context.command(&mut command, printed)?;
     Ok(SubprocessExit {
         code: finished.status.code(),
         signal: finished.status.signal(),
@@ -209,16 +278,37 @@ fn phase(
         stderr: String::from_utf8_lossy(&finished.stderr).into_owned(),
         staged: Vec::new(),
         repository: stand.repository.clone(),
+        stopped_after: None,
     })
 }
 
 // The teardown of a run that was stopped: started outside the attempt, which
 // would kill it at once, so what the setup may have brought up does not
-// outlive the run. How it ends is not told: the run has failed already.
+// outlive the run, and given a time of its own, so the run still tells its
+// exit before it is ended by force. How it ends is not told: the run has
+// failed already.
 fn torn_down_unheld(stand: &Stand, teardown: &[String], variables: &BTreeMap<String, String>) {
     if let Some((program, words)) = teardown.split_first() {
-        if let Ok(mut command) = stand.command(program) {
-            let _ = command.args(words).envs(variables).output();
+        let started = stand.command(program).ok().and_then(|mut command| {
+            command
+                .args(words)
+                .envs(variables)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok()
+        });
+        let Some(mut child) = started else {
+            return;
+        };
+        let due = Instant::now() + TEARDOWN_ONCE_STOPPED;
+        while matches!(child.try_wait(), Ok(None)) {
+            if Instant::now() >= due {
+                let _ = child.kill();
+                let _ = child.wait();
+                return;
+            }
+            thread::sleep(Duration::from_millis(5));
         }
     }
 }
@@ -339,19 +429,6 @@ fn plain(name: &str) -> bool {
     Path::new(name).file_name().and_then(OsStr::to_str) == Some(name)
 }
 
-// The whole of one stream, never a tail: a cut output hides everything
-// printed before the part kept.
-fn keep(
-    context: &mut TaskContext,
-    file: &Path,
-    stream: &str,
-    printed: &[u8],
-) -> Result<(), TaskFailure> {
-    fs::write(file, printed).map_err(|error| unwritten(file, &error))?;
-    context.note(format!("{stream}: {}", file.display()));
-    Ok(())
-}
-
 fn unwritten(path: &Path, error: &io::Error) -> TaskFailure {
     TaskFailure::from(format!("{} could not be written: {error}", path.display()))
 }
@@ -367,6 +444,8 @@ mod tests {
     use std::fs;
     use std::path::Path;
     use std::path::PathBuf;
+    use std::thread;
+    use std::time::Duration;
 
     use task_runner::context::stop_token::StopToken;
     use task_runner::context::task_context::TaskContext;
@@ -476,10 +555,9 @@ mod tests {
                     .to_string()
             })
             .collect();
-        assert_eq!(
-            kept,
-            ["output"],
-            "what the setup handed is not kept past the run"
+        assert!(
+            !kept.contains(&"handed".to_string()),
+            "what the setup handed is not kept past the run: {kept:?}"
         );
         let attempt = context.finished(RunRecord::passed());
         assert_eq!(
@@ -643,6 +721,7 @@ mod tests {
                 stderr: "warned\n".to_string(),
                 staged: Vec::new(),
                 repository: fs::canonicalize(root.join("work")).expect("the folder resolves"),
+                stopped_after: None,
             },
             "with where the repository stood, as the disk resolves it"
         );
@@ -828,10 +907,16 @@ mod tests {
         token.stop();
         let mut context = context(&root, token);
         let mut told = subprocess("a", &["sleep", "5"]);
-        told.setup = script("sleep 5");
         told.teardown = script("echo down >> log");
-        let failed = run_subprocess(&mut context, &told).expect_err("the attempt was stopped");
-        assert_eq!(failed.reason, "cancelled");
+        told.setup = script("echo pulling; sleep 5");
+        let exit = run_subprocess(&mut context, &told).expect("its exit is told all the same");
+        assert!(!exit.exited_with_zero());
+        assert!(
+            exit.stderr
+                .starts_with("the setup did not finish: sh was stopped after 0 s"),
+            "the program never began: {}",
+            exit.stderr
+        );
         assert_eq!(
             fs::read_to_string(root.join("work/a/log")).expect("the teardown wrote"),
             "down\n"
@@ -840,14 +925,33 @@ mod tests {
     }
 
     #[test]
-    fn an_attempt_told_to_stop_kills_the_program_and_fails_as_cancelled() {
+    fn an_attempt_told_to_stop_kills_the_program_and_tells_what_it_had_printed() {
         let root = ground("stopped", &[("a/x", "")]);
         let token = StopToken::new();
-        token.stop();
-        let mut context = context(&root, token);
-        let failed = run_subprocess(&mut context, &subprocess("a", &["sleep", "5"]))
-            .expect_err("the attempt was told to stop");
-        assert_eq!(failed.reason, "cancelled");
+        let mut context = context(&root, token.clone());
+        // Told to stop once the program has printed, which it is seen to do
+        // while it runs.
+        let printed = root.join("attempt/output/stderr");
+        thread::spawn(move || {
+            while fs::read_to_string(&printed).unwrap_or_default().is_empty() {
+                thread::sleep(Duration::from_millis(5));
+            }
+            token.stop();
+        });
+        let exit = run_subprocess(
+            &mut context,
+            &subprocess("a", &["sh", "-c", "echo began; echo waiting >&2; sleep 5"]),
+        )
+        .expect("its exit is told all the same");
+        assert_eq!(
+            (exit.stdout.as_str(), exit.stderr.as_str()),
+            ("began\n", "waiting\n")
+        );
+        assert!(!exit.exited_with_zero());
+        assert_eq!(
+            exit.ended("sh"),
+            "sh was stopped after 0 s, before it ended"
+        );
         let attempt = context.finished(RunRecord::cancelled());
         assert!(
             attempt.resources().processes[0].killed,

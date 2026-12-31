@@ -1,16 +1,10 @@
 use std::fs;
-use std::fs::File;
-use std::io::Read;
-use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Child;
 use std::process::Command;
 use std::process::Stdio;
-use std::sync::mpsc;
-use std::sync::mpsc::Receiver;
-use std::thread;
 use std::time::Duration;
 
 use crate::kernel::child::exited;
@@ -18,10 +12,11 @@ use crate::kernel::child::kill;
 use crate::kernel::child::own_group;
 use crate::kernel::child::reap;
 use crate::kernel::child::terminate;
+use crate::kernel::printed::STDERR_FILE;
+use crate::kernel::printed::STDOUT_FILE;
+use crate::kernel::pump::Pump;
 use crate::protocol::attempt_environment::SLOTS_HELD;
 use crate::protocol::attempt_folder::STARTED_FILE;
-use crate::protocol::attempt_folder::STDERR_FILE;
-use crate::protocol::attempt_folder::STDOUT_FILE;
 use crate::record::refusal::RefusalReason;
 use crate::runtime::ended::Ended;
 use crate::runtime::task_runtime::TaskRuntime;
@@ -96,8 +91,8 @@ impl TaskRuntime for ProcessRuntime {
         }
         own_group(&mut command);
         let mut child = command.spawn().map_err(|error| error.to_string())?;
-        let stdout = pump(child.stdout.take(), dir.join(STDOUT_FILE), self.cap);
-        let stderr = pump(child.stderr.take(), dir.join(STDERR_FILE), self.cap);
+        let stdout = Pump::new(child.stdout.take(), dir.join(STDOUT_FILE), self.cap);
+        let stderr = Pump::new(child.stderr.take(), dir.join(STDERR_FILE), self.cap);
         Ok(ProcessHandle {
             child,
             dir: dir.to_path_buf(),
@@ -137,14 +132,8 @@ impl TaskRuntime for ProcessRuntime {
                 Some(format!("the task process could not be reaped: {error}")),
             ),
         };
-        let stdout = handle
-            .stdout
-            .finish(self.drain)
-            .unwrap_or_else(|| sized(&handle.dir.join(STDOUT_FILE)));
-        let stderr = handle
-            .stderr
-            .finish(self.drain)
-            .unwrap_or_else(|| sized(&handle.dir.join(STDERR_FILE)));
+        let stdout = handle.stdout.finish(self.drain);
+        let stderr = handle.stderr.finish(self.drain);
         Some(Ended {
             program: self.task_executable.display().to_string(),
             args: vec![handle.dir.display().to_string()],
@@ -156,54 +145,4 @@ impl TaskRuntime for ProcessRuntime {
             fault,
         })
     }
-}
-
-// Carries one pipe to a file as the process writes it: everything is read so
-// the process never stalls, up to the cap is kept, and both counts come back
-// once the pipe closes.
-struct Pump {
-    counts: Receiver<(u64, u64)>,
-}
-
-impl Pump {
-    fn finish(&self, within: Duration) -> Option<(u64, u64)> {
-        self.counts.recv_timeout(within).ok()
-    }
-}
-
-fn pump(pipe: Option<impl Read + Send + 'static>, into: PathBuf, cap: u64) -> Pump {
-    let (send, counts) = mpsc::channel();
-    thread::spawn(move || {
-        let mut seen: u64 = 0;
-        let mut kept: u64 = 0;
-        if let Some(mut pipe) = pipe {
-            let mut file = File::create(&into).ok();
-            let mut chunk = [0u8; 65536];
-            loop {
-                let n = match pipe.read(&mut chunk) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => n,
-                };
-                seen += n as u64;
-                let room = usize::try_from(cap.saturating_sub(kept))
-                    .unwrap_or(usize::MAX)
-                    .min(n);
-                if room > 0 {
-                    if let Some(file) = file.as_mut() {
-                        if file.write_all(&chunk[..room]).is_ok() {
-                            kept += room as u64;
-                        }
-                    }
-                }
-            }
-        }
-        let _ = send.send((seen, kept));
-    });
-    Pump { counts }
-}
-
-// What a pump could not report is read from the file it filled.
-fn sized(file: &Path) -> (u64, u64) {
-    let bytes = fs::metadata(file).map(|meta| meta.len()).unwrap_or(0);
-    (bytes, bytes)
 }

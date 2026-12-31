@@ -158,15 +158,34 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
     use std::process;
+    use std::thread;
+    use std::time::Duration;
+    use std::time::Instant;
 
     use super::shared;
     use super::Held;
     use super::Slots;
+    use super::PACE;
 
     fn folder(name: &str) -> PathBuf {
         let folder = env::temp_dir().join(format!("task-runner-slots-{name}-{}", process::id()));
         let _ = fs::remove_dir_all(&folder);
         folder
+    }
+
+    // The machine's slots asked for as a run does, again after its pace, for
+    // five seconds at most. A program another test starts holds a copy of
+    // every open file until it begins, a lock let go among them, so a slot
+    // given back may be free only a moment later.
+    fn given(slots: &mut Slots, wanted: usize) -> Option<Held> {
+        let begun = Instant::now();
+        loop {
+            let held = slots.take(wanted, true).expect("the files lock");
+            if held.is_some() || begun.elapsed() > Duration::from_secs(5) {
+                return held;
+            }
+            thread::sleep(PACE);
+        }
     }
 
     #[test]
@@ -212,13 +231,12 @@ mod tests {
         );
         one.give_back(two);
         drop(own);
-        let gathered = other.take(2, true).expect("the files lock");
         assert!(
-            gathered.is_some_and(|held| held.count() == 2),
+            given(&mut other, 2).is_some_and(|held| held.count() == 2),
             "what it gathered and what came free make the two"
         );
         assert!(
-            one.take(1, true).expect("the files lock").is_some(),
+            given(&mut one, 1).is_some(),
             "the line is free once the run holding it was given its slots"
         );
         let _ = fs::remove_dir_all(&folder);
@@ -236,7 +254,7 @@ mod tests {
         assert!(other.take(2, true).expect("the files lock").is_none());
         other.let_go();
         assert!(
-            one.take(1, true).expect("the files lock").is_some(),
+            given(&mut one, 1).is_some(),
             "the slot it had gathered and the line are another's again"
         );
         drop(held);

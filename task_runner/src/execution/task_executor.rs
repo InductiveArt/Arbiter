@@ -28,12 +28,12 @@ use crate::execution::slots::Slots;
 use crate::kernel::clock::nanos;
 use crate::kernel::clock::unix_nanos;
 use crate::kernel::file_lock::try_locked;
+use crate::kernel::printed::STDERR_FILE;
 use crate::kernel::signal::terminated;
 use crate::protocol::attempt_folder::input_file;
 use crate::protocol::attempt_folder::ORDER_FILE;
 use crate::protocol::attempt_folder::OUTPUT_FILE;
 use crate::protocol::attempt_folder::RECORD_FILE;
-use crate::protocol::attempt_folder::STDERR_FILE;
 use crate::protocol::task_order::TaskOrder;
 use crate::protocol::task_order_input::TaskOrderInput;
 use crate::runtime::ended::Ended;
@@ -502,7 +502,9 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
     // An attempt ended: its record is read back if it left one, the run's
     // authority over its outcome applied, what only the run knows added: the
     // slot, the wait, the runtime's account of it, and the output it left by
-    // hash. The record is written whole before the output is kept, so a sweep
+    // hash. An attempt asked to stop because its time was spent, whose body
+    // answered all the same, is taken at its answer; a cancelled one never is.
+    // The record is written whole before the output is kept, so a sweep
     // never finds a kept output that no record names.
     fn finish(&mut self, live: Live<R::TaskHandle>, ended: Ended) {
         let now = Instant::now();
@@ -536,7 +538,13 @@ impl<'a, 'o, R: TaskRuntime> TaskExecutor<'a, 'o, R> {
                     .and_then(TaskAttempt::began)
                     .and_then(|at| at.duration_since(began).ok())
             });
+        let answered = |attempt: &TaskAttempt| *attempt.outcome() == RunRecord::passed();
         let outcome = match (&stopping, &record, &ended.fault) {
+            (Some((stopped, _)), Some(attempt), _)
+                if *stopped == RunRecord::timed_out() && answered(attempt) =>
+            {
+                RunRecord::passed()
+            }
             (Some((outcome, _)), _, _) => outcome.clone(),
             (None, Some(attempt), _) => attempt.outcome().clone(),
             (None, None, Some(fault)) => RunRecord::failed(fault.clone()),

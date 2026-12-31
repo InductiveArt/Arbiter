@@ -12,6 +12,7 @@ use crate::gate::seeds;
 use crate::report::dashboard;
 use crate::report::files;
 use program_runner::home::home;
+use program_runner::run_subprocess::STOP_GRACE;
 use program_runner::toolchains::machine_inherits;
 
 // The slots of a gate whose call says nothing: one a core but one, which is
@@ -110,11 +111,13 @@ pub fn run(arguments: &[String]) -> ExitCode {
             Ok(environments) => environments,
             Err(exit) => return exit,
         };
-        // This binary performs every attempt of the gate's plans, and the
-        // gates of the machine share the slots their programs run in.
+        // This binary performs every attempt of the gate's plans, the gates
+        // of the machine share the slots their programs run in, and a program
+        // told to stop has the time its teardown needs.
         let runner = Runner::new()
             .task_arguments(&["attempt"])
             .stopping_on_signal()
+            .grace(STOP_GRACE)
             .sharing_slots(home().join("slots"));
         let cores = thread::available_parallelism().map_or(1, NonZeroUsize::get);
         let runner = runner.slots(slots.unwrap_or_else(|| sparing_one(cores)));

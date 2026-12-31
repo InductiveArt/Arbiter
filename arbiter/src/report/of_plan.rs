@@ -73,6 +73,7 @@ pub fn gate_run(
     findings.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
     let mut notes = dials.notes;
     notes.extend(planned.notes);
+    notes.extend(read.notes);
     Ok(GateRun {
         graph,
         outcomes,

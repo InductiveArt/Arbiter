@@ -124,6 +124,11 @@ pub struct Turns {
 }
 
 #[derive(Serialize, Deserialize)]
+pub struct TurnsTold {
+    pub taken: u32,
+}
+
+#[derive(Serialize, Deserialize)]
 pub struct Deaf;
 
 #[derive(Serialize, Deserialize)]
