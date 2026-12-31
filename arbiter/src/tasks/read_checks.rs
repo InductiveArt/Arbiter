@@ -65,9 +65,17 @@ fn read_checks(
     let mut read = ReadChecks {
         verdicts: Vec::with_capacity(checks.len()),
         findings: Vec::new(),
+        notes: Vec::new(),
     };
     let mut unread: Vec<&str> = Vec::new();
     for (check, ran) in ended {
+        for exit in ran.iter().filter(|exit| exit.stopped_after.is_some()) {
+            read.notes.push(format!(
+                "{} did not finish: {}; the report holds what it printed",
+                check.subprocess.name,
+                exit.ended(&check.subprocess.program)
+            ));
+        }
         match read_check(folder, found, check, ran) {
             Ok((verdict, found)) => {
                 read.verdicts.push(verdict);
@@ -106,14 +114,14 @@ fn read_check(
         return Err(TaskFailure::from("no exit was handed for it"));
     };
     match &check.reading {
-        None => Ok((exited(exit, exit.printed()), Vec::new())),
+        None => Ok((exited(check, exit, exit.printed()), Vec::new())),
         Some(CheckReading::Findings {
             reader: Reader::CargoJson,
             root,
         }) => {
             let found = cargo_findings(folder, check, root.as_deref(), exit, rest.first())?;
             let printed = format!("{}{}", rendered(&exit.stdout), exit.stderr);
-            Ok((exited(exit, printed), found))
+            Ok((exited(check, exit, printed), found))
         }
         Some(CheckReading::Findings {
             reader: Reader::GithubAnnotations,
@@ -127,7 +135,7 @@ fn read_check(
                 &folder.path,
             )?;
             let printed = format!("{}{}", rendered_annotations(&exit.stdout), exit.stderr);
-            Ok((exited(exit, printed), found))
+            Ok((exited(check, exit, printed), found))
         }
         Some(CheckReading::Findings {
             reader: Reader::GithubAnnotations,
@@ -142,13 +150,18 @@ fn read_check(
 }
 
 // The verdict of a check its program's exit decides: passed on 0, else all
-// it told, as a person reads it.
-fn exited(exit: &SubprocessExit, told: String) -> CheckVerdict {
+// it told, as a person reads it, after how it was stopped where it never
+// ended.
+fn exited(check: &UnitCheck, exit: &SubprocessExit, told: String) -> CheckVerdict {
     let passed = exit.exited_with_zero();
-    CheckVerdict {
-        passed,
-        output: if passed { String::new() } else { told },
-    }
+    let output = if passed {
+        String::new()
+    } else if exit.stopped_after.is_some() {
+        format!("{}\n{told}", exit.ended(&check.subprocess.program))
+    } else {
+        told
+    };
+    CheckVerdict { passed, output }
 }
 
 // The verdict of a check staging generated code: a program that did not
@@ -162,7 +175,7 @@ fn generated(
     exit: &SubprocessExit,
 ) -> Result<CheckVerdict, TaskFailure> {
     if !exit.exited_with_zero() {
-        return Ok(exited(exit, exit.printed()));
+        return Ok(exited(check, exit, exit.printed()));
     }
     let Some(language) = crate::logic::packs::language(&check.language) else {
         return Err(TaskFailure::from(format!(
@@ -354,6 +367,7 @@ mod tests {
             stdout: stdout.to_string(),
             stderr: String::new(),
             staged: Vec::new(),
+            stopped_after: None,
         }
     }
 

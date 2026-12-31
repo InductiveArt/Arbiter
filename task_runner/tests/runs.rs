@@ -24,10 +24,10 @@ use task_runner::execution::run_folder::RUNS_DIR;
 use task_runner::execution::run_folder::RUN_FILE;
 use task_runner::execution::run_history;
 use task_runner::execution::runner::Runner;
+use task_runner::kernel::printed::STDERR_FILE;
+use task_runner::kernel::printed::STDOUT_FILE;
 use task_runner::protocol::attempt_environment::SLOTS_HELD;
 use task_runner::protocol::attempt_folder::RECORD_FILE;
-use task_runner::protocol::attempt_folder::STDERR_FILE;
-use task_runner::protocol::attempt_folder::STDOUT_FILE;
 use task_runner::record::refusal::RefusalReason;
 use task_runner::test_tasks::tasks::listed;
 use task_runner::test_tasks::tasks::square_cached_when_even;
@@ -53,6 +53,7 @@ use task_runner::test_tasks::values::Summary;
 use task_runner::test_tasks::values::Told;
 use task_runner::test_tasks::values::Total;
 use task_runner::test_tasks::values::Turns;
+use task_runner::test_tasks::values::TurnsTold;
 use task_runner::test_tasks::values::Unsummed;
 use task_runner::test_tasks::values::Variable;
 use task_runner::test_tasks::values::VariableValue;
@@ -560,6 +561,29 @@ fn a_body_that_checks_in_stops_at_its_next_checkpoint_once_out_of_time() {
         (process_record.signal, process_record.exit_code),
         (None, Some(1)),
         "a body that stopped at its checkpoint ended on its own"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_body_that_answers_once_out_of_time_is_taken_at_its_answer_and_its_record_tells_it_was_stopped()
+{
+    let root = root("answered");
+    let plan = Plan::new("gate", &listed(), &["answerer"]).expect("the plan is valid");
+    let (report, store) = runner()
+        .run(&plan, seeded("repo", true), &root)
+        .expect("the root is seeded");
+    assert!(report.seconds < 2.0, "the run took {}s", report.seconds);
+    assert_eq!(outcome_of(&report, "answerer"), Some(RunRecord::passed()));
+    let told = store.get::<TurnsTold>().expect("its answer is handed on");
+    assert!(told.taken < 300, "it was stopped before its last turn");
+    let answerer = report.attempt("answerer").expect("recorded");
+    assert!(
+        answerer
+            .process_record
+            .as_ref()
+            .is_some_and(|record| record.killed),
+        "the run asked it to stop"
     );
     let _ = fs::remove_dir_all(&root);
 }

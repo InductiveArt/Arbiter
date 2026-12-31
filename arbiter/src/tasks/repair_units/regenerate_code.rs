@@ -217,6 +217,7 @@ mod tests {
     fn staged(code: i32, content: &str) -> SubprocessExit {
         SubprocessExit {
             repository: PathBuf::new(),
+            stopped_after: None,
             code: Some(code),
             signal: None,
             stdout: String::new(),

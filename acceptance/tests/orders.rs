@@ -269,9 +269,14 @@ impl Repository {
     // rule of one above it, and git is shown its files as a user's would be.
     // The folder keeps its name from run to run: arbiter keeps the
     // environment it prepared for a folder for as long as the folder
-    // stands, and the next run finds it prepared.
+    // stands, and the next run finds it prepared. It is no temporary folder:
+    // a host empties those of files left unread for days and leaves the
+    // folders standing, an environment prepared in them hollow.
     fn copied(scenario: &str) -> Self {
-        let root = env::temp_dir().join(format!("arbiter-acceptance-{scenario}"));
+        let home = env::var_os("HOME").expect("the user has a home");
+        let root = Path::new(&home)
+            .join(".cache/arbiter-acceptance")
+            .join(scenario);
         fs::create_dir_all(&root).expect("the folder is made");
         let root = fs::canonicalize(root).expect("the folder resolves");
         emptied(&root);
@@ -337,7 +342,13 @@ impl Repository {
             .output()
             .expect("arbiter runs");
         let lines = fs::read_to_string(self.root.join(".arbiter/last/findings.jsonl"))
-            .expect("the run left its lines");
+            .unwrap_or_else(|error| {
+                panic!(
+                    "the run left no lines: {error}\n{}{}",
+                    String::from_utf8_lossy(&ran.stdout),
+                    String::from_utf8_lossy(&ran.stderr)
+                )
+            });
         Run {
             exit: ran.status.code(),
             told: String::from_utf8_lossy(&ran.stdout).into_owned(),

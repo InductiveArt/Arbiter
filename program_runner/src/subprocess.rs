@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde::Serialize;
@@ -108,7 +109,8 @@ impl Subprocess {
 // without holding them, so a later read compares by digest. It tells too
 // where the repository stood when the program ran, as the disk resolves it:
 // a run replayed where the repository stands elsewhere printed its paths
-// from there.
+// from there. A program stopped because its run was told to stop never ended:
+// it tells how long it had run, and what it had printed by then.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SubprocessExit {
     pub code: Option<i32>,
@@ -117,6 +119,8 @@ pub struct SubprocessExit {
     pub stderr: String,
     pub staged: Vec<File>,
     pub repository: PathBuf,
+    #[serde(default)]
+    pub stopped_after: Option<Duration>,
 }
 
 impl SubprocessExit {
@@ -135,10 +139,16 @@ impl SubprocessExit {
     }
 
     pub fn exited_with_zero(&self) -> bool {
-        self.code == Some(0)
+        self.code == Some(0) && self.stopped_after.is_none()
     }
 
     pub fn ended(&self, program: &str) -> String {
+        if let Some(ran) = self.stopped_after {
+            return format!(
+                "{program} was stopped after {} s, before it ended",
+                ran.as_secs()
+            );
+        }
         match (self.code, self.signal) {
             (Some(code), _) => format!("{program} exited with {code}"),
             (None, Some(signal)) => format!("{program} was ended by signal {signal}"),
@@ -192,6 +202,7 @@ mod tests {
                 .to_string(),
             staged: Vec::new(),
             repository: PathBuf::from("/work/copy"),
+            stopped_after: None,
         };
 
         let read = exit.told_at(Path::new("/other/place"));

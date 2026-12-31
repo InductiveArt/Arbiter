@@ -38,6 +38,7 @@ use arbiter::tasks::listed;
 use arbiter::tasks::load_ecosystems::load_ecosystems;
 use program_runner::file::File;
 use program_runner::place::Place;
+use program_runner::run_subprocess::STOP_GRACE;
 use program_runner::subprocess::Subprocess;
 use program_runner::subprocess::SubprocessExit;
 use task_runner::protocol::attempt_environment::SLOTS_HELD;
@@ -529,10 +530,10 @@ fn the_tasks_view_tells_what_each_task_leaves_reads_and_is_bounded_by() {
          \n\
          run_subprocess\n  \
          starts one program in its folder where the repository stands, the configs it is \
-         handed written in its own folder, keeps all it prints and tells how it ended, with \
-         every file it left in the staging folder it was handed; an exit other than 0 is told, \
-         never failed, and only an exit with 0 is taken from the cache, wherever the \
-         repository stood when the program ran\n  \
+         handed written in its own folder, keeps all it prints as it prints it and tells how it \
+         ended, with every file it left in the staging folder it was handed; an exit other than \
+         0 is told, never failed, as is one stopped before it ended, and only an exit with 0 is \
+         taken from the cache, wherever the repository stood when the program ran\n  \
          reads   Subprocess, Place as where it works\n  \
          leaves  SubprocessExit\n  \
          limits  1800s at most, one attempt, replayed for the same inputs once its cache test \
@@ -1705,9 +1706,13 @@ fn a_gate_asked_about_a_path_judges_what_stands_on_it_and_what_the_store_answers
 }
 
 fn gate_plan() -> Plan {
+    gate_plan_of(&listed())
+}
+
+fn gate_plan_of(tasks: &[Task]) -> Plan {
     Plan::fanned(
         "gate",
-        &listed(),
+        tasks,
         &GATE,
         &[
             FanOut::of::<LawName, LawFindings>("find_law_instances", |law| law.name.clone()),
@@ -1717,6 +1722,85 @@ fn gate_plan() -> Plan {
         ],
     )
     .expect("the tasks wire into a plan")
+}
+
+#[test]
+fn a_check_out_of_time_fails_alone_with_all_it_printed_and_every_other_check_is_judged() {
+    let repository = repository(
+        "out-of-time",
+        &[
+            ("Cargo.toml", "[package]\nname = \"top\"\n"),
+            ("src/lib.rs", "pub fn one() {}\n"),
+            ("libs/a/Cargo.toml", "[package]\nname = \"a\"\n"),
+            ("libs/a/src/lib.rs", "pub fn a() {}\n"),
+            (
+                ".arbiter/units.toml",
+                "[units.\"libs/a\".tests]\nsetup = ['true']\n\
+                 teardown = ['sh', '-c', 'sleep 1.5; echo down > torn']\n",
+            ),
+        ],
+    );
+    let stuck = "echo began; case $PWD in */libs/a) echo waiting >&2; sleep 60;; esac";
+    let mut ecosystems = load_ecosystems().expect("the records are read");
+    for tool in ecosystems
+        .iter_mut()
+        .flat_map(|ecosystem| ecosystem.tools.iter_mut())
+    {
+        let words: &[&str] = match tool.name.as_str() {
+            "format_rust" | "lint_rust" => &["true"],
+            "test_rust" => &["sh", "-c", stuck],
+            _ => continue,
+        };
+        tool.run = words.iter().map(|word| word.to_string()).collect();
+        tool.findings = None;
+    }
+    let mut seeds = seeded(&repository);
+    seeds.put(&ecosystems).expect("the ecosystems encode");
+    let mut tasks = listed();
+    for task in &mut tasks {
+        if task.name == "run_subprocess" {
+            task.timeout = Some(Duration::from_secs(2));
+        }
+    }
+    let runs = folder("runs");
+
+    let (record, store) = runner()
+        .grace(STOP_GRACE)
+        .run(&gate_plan_of(&tasks), seeds, &runs)
+        .expect("the plan is run");
+    let run = of_plan::gate_run(&store, &record, None).expect("every value is left");
+
+    let failed: Vec<&CheckOutcome> = run
+        .outcomes
+        .iter()
+        .filter(|outcome| !outcome.passed)
+        .collect();
+    assert_eq!(run.outcomes.len(), 6, "every check is judged");
+    assert_eq!(failed.len(), 1, "and only the one stuck failed: {failed:?}");
+    assert_eq!(
+        (failed[0].check.as_str(), failed[0].unit.as_path()),
+        ("test_rust", Path::new("libs/a"))
+    );
+    let lines: Vec<&str> = failed[0].output.lines().collect();
+    assert!(
+        lines[0].starts_with("sh was stopped after ") && lines[0].ends_with(" s, before it ended"),
+        "it tells first that it never ended: {lines:?}"
+    );
+    assert_eq!(lines[1..], ["began", "waiting"], "then all it printed");
+    assert!(
+        run.notes
+            .iter()
+            .any(|note| note
+                .starts_with("test_rust in libs/a did not finish: sh was stopped after ")),
+        "the dashboard names it: {:?}",
+        run.notes
+    );
+    assert!(
+        repository.join("libs/a/torn").is_file(),
+        "what its setup brought up is torn down, though that takes a while"
+    );
+    let _ = fs::remove_dir_all(&repository);
+    let _ = fs::remove_dir_all(&runs);
 }
 
 #[test]
